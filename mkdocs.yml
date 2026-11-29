@@ -8,10 +8,13 @@ theme:
 nav:
   - Home: index.md
   - Installation: install.md
+  - Lab books, cloning & screening a reaction: labbooks.md
   - Lab notebook (ELN): eln.md
   - Reaction screening: screening.md
   - Biology, plates & assays: bio.md
   - Instruments & spectra: instruments.md
+  - Structure studio & computational chemistry: studio.md
+  - Local AI assistant: assistant.md
   - Using the inventory: inventory.md
   - Scanning & stock-taking: scanning.md
   - Reagent orders: orders.md

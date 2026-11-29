@@ -16,7 +16,10 @@ import {
 } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import {
+  IconAtom2,
   IconBarcode,
+  IconBook2,
+  IconTool,
   IconFlask2,
   IconBox,
   IconBuildingWarehouse,
@@ -40,6 +43,7 @@ import { NavLink as RouterLink, Outlet, useLocation, useNavigate } from 'react-r
 
 import { logout } from '../api/auth'
 import { api, type InstanceConfig, type Me } from '../api/client'
+import { AssistantFab } from './AssistantCard'
 
 type Link = { to: string; label: string; icon: ReactNode; exact?: boolean; match?: string[] }
 const I = { size: 18, stroke: 1.6 }
@@ -49,15 +53,23 @@ const SECTIONS: { title: string; links: Link[] }[] = [
   {
     title: 'Notebook',
     links: [
-      { to: '/eln', label: 'Experiments', icon: <IconNotebook {...I} /> },
+      { to: '/labbooks', label: 'Lab books', icon: <IconBook2 {...I} /> },
+      { to: '/eln', label: 'All experiments', icon: <IconNotebook {...I} /> },
       { to: '/screening', label: 'Reaction screening', icon: <IconChartDots3 {...I} /> },
       { to: '/instruments', label: 'Instrument inbox', icon: <IconInbox {...I} /> },
     ],
   },
   {
+    title: 'Chemistry',
+    links: [
+      { to: '/studio', label: 'Structure studio', icon: <IconAtom2 {...I} /> },
+      { to: '/tools', label: 'Lab tools', icon: <IconTool {...I} /> },
+    ],
+  },
+  {
     title: 'Biology',
     links: [
-      { to: '/bio', label: 'Plasmids & strains', icon: <IconDna2 {...I} /> },
+      { to: '/bio', label: 'Plasmids, enzymes, strains', icon: <IconDna2 {...I} /> },
       { to: '/plates', label: 'Plates & assays', icon: <IconGridDots {...I} /> },
     ],
   },
@@ -257,6 +269,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
         <Box key={pathname.split('/').slice(0, 2).join('/')} className="ct-page" px={{ base: 'md', md: 40 }} py={{ base: 'md', md: 32 }} maw={1440} mx="auto">
           <Outlet context={{ config, me: me.data }} />
         </Box>
+        <AssistantFab />
       </AppShell.Main>
     </AppShell>
   )

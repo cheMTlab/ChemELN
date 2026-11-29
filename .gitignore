@@ -38,3 +38,7 @@ desktop.ini
 # Local Claude Code preview config (machine-specific paths)
 .claude/launch.json
 *.tsbuildinfo
+
+# Locally installed xtb/CREST binaries (keep the README)
+compute/bin/*
+!compute/bin/README.txt

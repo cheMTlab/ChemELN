@@ -36,6 +36,7 @@ import { hasRole, useApp } from '../../components/context'
 import { fmt, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
 import { ReactionScheme } from '../../components/SmilesImage'
 import { EQUIPMENT } from './Campaigns'
+import Relationships from './Relationships'
 
 const PLATE_SHAPES: Record<number, [number, number]> = { 6: [2, 3], 12: [3, 4], 24: [4, 6], 48: [6, 8], 96: [8, 12], 384: [16, 24] }
 
@@ -80,6 +81,9 @@ export default function CampaignPage() {
           </Group>
         </Group>
         <Text c="dimmed">{c.objective}</Text>
+        {c.source_experiment && (
+          <Anchor component={Link} to={`/eln/${c.source_experiment}`} size="sm">Screening of a lab-book reaction: open the source entry</Anchor>
+        )}
       </div>
       {c.reaction_smiles && <ReactionScheme smiles={c.reaction_smiles} />}
       <Tabs defaultValue={c.variables.length ? 'runs' : 'setup'} keepMounted={false}>
@@ -89,6 +93,7 @@ export default function CampaignPage() {
           <Tabs.Tab value="runs">3 · Runs ({allRuns.length})</Tabs.Tab>
           {c.equipment === 'hte_plate' && <Tabs.Tab value="plate">Plate map</Tabs.Tab>}
           <Tabs.Tab value="analysis">4 · Analysis</Tabs.Tab>
+          <Tabs.Tab value="links">Relationships</Tabs.Tab>
           <Tabs.Tab value="next">5 · What next?</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="setup" pt="md">
@@ -105,6 +110,9 @@ export default function CampaignPage() {
         </Tabs.Panel>
         <Tabs.Panel value="analysis" pt="md">
           <Analysis c={c} />
+        </Tabs.Panel>
+        <Tabs.Panel value="links" pt="md">
+          <Relationships c={c} />
         </Tabs.Panel>
         <Tabs.Panel value="next" pt="md">
           <Next c={c} canWrite={canWrite} onChange={refresh} />
@@ -327,6 +335,14 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
     },
     onError: notifyError,
   })
+  const toEntry = useMutation({
+    mutationFn: (id: string) => post<{ id: string; code: string }>(`/api/campaign-runs/${id}/to-experiment/`),
+    onSuccess: (r) => {
+      notifyOk(`Lab-book entry ${r.code} created with this run's settings`)
+      onChange()
+    },
+    onError: notifyError,
+  })
   const addManual = useMutation({
     mutationFn: () => post('/api/campaign-runs/', { campaign: c.id, factors: Object.fromEntries(c.variables.map((v) => [v.id, v.kind === 'continuous' ? v.low : v.levels[0]])), source: 'manual' }),
     onSuccess: onChange,
@@ -374,6 +390,7 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
               ))}
               <Table.Th>Status</Table.Th>
               <Table.Th>Lots / notes</Table.Th>
+              {c.source_experiment && <Table.Th>Lab book</Table.Th>}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -426,6 +443,15 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
                 <Table.Td>
                   <NotesCell run={run} disabled={!canWrite} onSave={(body) => save.mutate({ id: run.id, body })} />
                 </Table.Td>
+                {c.source_experiment && (
+                  <Table.Td>
+                    {run.experiment ? (
+                      <Anchor component={Link} to={`/eln/${run.experiment}`} size="xs" ff="ui-monospace, Menlo, monospace">{run.experiment_code}</Anchor>
+                    ) : canWrite ? (
+                      <Button size="compact-xs" variant="subtle" onClick={() => toEntry.mutate(run.id)}>→ entry</Button>
+                    ) : null}
+                  </Table.Td>
+                )}
               </Table.Tr>
             ))}
           </Table.Tbody>

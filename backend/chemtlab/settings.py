@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.screening",
     "apps.bio",
     "apps.instruments",
+    "apps.assistant",
 ]
 
 MIDDLEWARE = [
@@ -184,12 +185,19 @@ if not DEBUG:
 CELERY_BROKER_URL = env("REDIS_URL", default="redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=False)
+# Where xtb/CREST jobs run: "celery" (production, worker container), "thread" (development).
+CHEMTLAB_COMPUTE = env("CHEMTLAB_COMPUTE", default="thread" if DEBUG else "celery")
 
 # --- CheMTlab instance settings ---
 CHEMTLAB = {
     # Privacy: nothing leaves the server unless an admin turns it on.
     "ALLOW_EXTERNAL_LOOKUPS": env.bool("CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS", default=False),
-    "AI_PROVIDER": env("CHEMTLAB_AI_PROVIDER", default=""),
+    "AI_PROVIDER": env("CHEMTLAB_AI_PROVIDER", default=""),  # "", "ollama" or "openai"
+    # Local model server (Ollama by default). Remote URLs need AI_ALLOW_REMOTE=true.
+    "AI_URL": env("CHEMTLAB_AI_URL", default="http://ollama:11434"),
+    "AI_MODEL": env("CHEMTLAB_AI_MODEL", default="qwen2.5:7b-instruct"),
+    "AI_ALLOW_REMOTE": env.bool("CHEMTLAB_AI_ALLOW_REMOTE", default=False),
+    "AI_TIMEOUT": env.int("CHEMTLAB_AI_TIMEOUT", default=180),
     "STRUCTURE_EDITOR": env("STRUCTURE_EDITOR", default="ketcher"),
     "INSTANCE_NAME": env("CHEMTLAB_INSTANCE_NAME", default="CheMTlab"),
     # "instance": everyone signed in can find any container (who has X?);

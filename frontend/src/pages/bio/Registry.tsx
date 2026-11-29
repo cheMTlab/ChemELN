@@ -32,21 +32,34 @@ import type { BioSample, Feature, Oligo, Plasmid, Strain } from '../../api/modul
 import type { Page } from '../../api/types'
 import { hasRole, useApp } from '../../components/context'
 import { defaultGroup, Field, fmt, GroupPicker, LocationPicker, notifyError, notifyOk } from '../../components/pickers'
+import { BioOverview, BoxMap, Enzymes, PlasmidTrackingView } from './BioExtras'
 import PlasmidMap from './PlasmidMap'
 
 export default function Registry() {
   const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') ?? 'plasmids'
+  const tab = params.get('tab') ?? 'overview'
   return (
     <Stack>
-      <Title order={2}>Biology registry</Title>
-      <Tabs value={tab} onChange={(t) => setParams({ tab: t ?? 'plasmids' })} keepMounted={false}>
+      <Title order={1} fz={32}>Biology</Title>
+      <Tabs value={tab} onChange={(t) => setParams({ tab: t ?? 'overview' })} keepMounted={false}>
         <Tabs.List>
+          <Tabs.Tab value="overview">Overview</Tabs.Tab>
           <Tabs.Tab value="plasmids">Plasmids</Tabs.Tab>
+          <Tabs.Tab value="enzymes">Enzymes</Tabs.Tab>
           <Tabs.Tab value="strains">Strains & cell lines</Tabs.Tab>
           <Tabs.Tab value="oligos">Oligos / primers</Tabs.Tab>
           <Tabs.Tab value="samples">Samples & stocks</Tabs.Tab>
+          <Tabs.Tab value="boxes">Freezer boxes</Tabs.Tab>
         </Tabs.List>
+        <Tabs.Panel value="overview" pt="md">
+          <BioOverview />
+        </Tabs.Panel>
+        <Tabs.Panel value="enzymes" pt="md">
+          <Enzymes />
+        </Tabs.Panel>
+        <Tabs.Panel value="boxes" pt="md">
+          <BoxMap />
+        </Tabs.Panel>
         <Tabs.Panel value="plasmids" pt="md">
           <Plasmids />
         </Tabs.Panel>
@@ -135,7 +148,18 @@ function Plasmids() {
         </Table.Tbody>
       </Table>
       <Drawer opened={open !== null} onClose={() => setOpen(null)} position="right" size="xl" title={open === 'new' ? 'New plasmid' : 'Plasmid'}>
-        {open !== null && <PlasmidEditor id={open === 'new' ? null : open} onCreated={(id) => setOpen(id)} />}
+        {open !== null && (open === 'new' ? (
+          <PlasmidEditor id={null} onCreated={(id) => setOpen(id)} />
+        ) : (
+          <Tabs defaultValue="tracking" keepMounted={false}>
+            <Tabs.List>
+              <Tabs.Tab value="tracking">Tracking</Tabs.Tab>
+              <Tabs.Tab value="details">Map & details</Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel value="tracking" pt="md"><PlasmidTrackingView plasmidId={open} onOpen={(id) => setOpen(id)} /></Tabs.Panel>
+            <Tabs.Panel value="details" pt="md"><PlasmidEditor id={open} onCreated={(id) => setOpen(id)} /></Tabs.Panel>
+          </Tabs>
+        ))}
       </Drawer>
     </Stack>
   )
@@ -161,6 +185,7 @@ const EMPTY_PLASMID = {
   addgene_id: '',
   verified: false,
   notes: '',
+  parent: null as string | null,
 }
 
 function PlasmidEditor({ id, onCreated }: { id: string | null; onCreated: (id: string) => void }) {
@@ -267,6 +292,7 @@ function PlasmidEditor({ id, onCreated }: { id: string | null; onCreated: (id: s
             <TextInput label="Source" value={form.source} onChange={(e) => set({ source: e.target.value })} readOnly={!editable} />
             <TextInput label="Addgene ID" value={form.addgene_id} onChange={(e) => set({ addgene_id: e.target.value })} readOnly={!editable} />
           </Group>
+          <ParentSelect value={form.parent ?? null} exclude={id} onChange={(parent) => set({ parent })} readOnly={!editable} />
           <Group>
             <Checkbox label="Circular" checked={form.circular} onChange={(e) => set({ circular: e.currentTarget.checked })} disabled={!editable} />
             <Checkbox label="Sequence verified" checked={form.verified} onChange={(e) => set({ verified: e.currentTarget.checked })} disabled={!editable} />
@@ -547,5 +573,22 @@ function Samples() {
         </Table.Tbody>
       </Table>
     </Stack>
+  )
+}
+
+
+function ParentSelect({ value, exclude, onChange, readOnly }: { value: string | null; exclude: string | null; onChange: (v: string | null) => void; readOnly?: boolean }) {
+  const all = useQuery({ queryKey: ['plasmids', 'all'], queryFn: () => api<Page<Plasmid>>('/api/plasmids/?page_size=500') })
+  return (
+    <Select
+      label="Derived from (parent plasmid)"
+      description="Builds the lineage tree used for tracking"
+      clearable
+      searchable
+      readOnly={readOnly}
+      data={(all.data?.results ?? []).filter((p) => p.id !== exclude).map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
+      value={value}
+      onChange={onChange}
+    />
   )
 }

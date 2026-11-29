@@ -11,6 +11,7 @@ import Registry from './pages/bio/Registry'
 import ContainerDetail from './pages/ContainerDetail'
 import Dashboard from './pages/Dashboard'
 import ExperimentPage from './pages/eln/ExperimentPage'
+import LabBooks, { LabBookPage } from './pages/eln/LabBooks'
 import Notebook from './pages/eln/Notebook'
 import Import from './pages/Import'
 import Instruments from './pages/Instruments'
@@ -21,6 +22,8 @@ import NewContainer from './pages/NewContainer'
 import Orders from './pages/orders/Orders'
 import CampaignPage from './pages/screening/CampaignPage'
 import Stocktake from './pages/Stocktake'
+import Studio from './pages/Studio'
+import Tools from './pages/Tools'
 import Campaigns from './pages/screening/Campaigns'
 
 export default function App() {
@@ -53,6 +56,8 @@ export default function App() {
         element={loggedIn ? <Layout config={config.data} /> : <Navigate to="/login" replace />}
       >
         <Route index element={<Dashboard />} />
+        <Route path="labbooks" element={<LabBooks />} />
+        <Route path="labbooks/:id" element={<LabBookPage />} />
         <Route path="eln" element={<Notebook />} />
         <Route path="eln/:id" element={<ExperimentPage />} />
         <Route path="screening" element={<Campaigns />} />
@@ -69,6 +74,8 @@ export default function App() {
         <Route path="people" element={<Users />} />
         <Route path="stocktake" element={<Stocktake />} />
         <Route path="instruments" element={<Instruments />} />
+        <Route path="studio" element={<Studio />} />
+        <Route path="tools" element={<Tools />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

@@ -42,6 +42,38 @@ class Project(BaseModel):
         return self.name
 
 
+class NotebookVisibility(models.TextChoices):
+    GROUP = "group", "Readable by the whole group"
+    PRIVATE = "private", "Only the owner and the group's PIs/admins"
+
+
+class Notebook(BaseModel):
+    """A personal lab book, set up by a PI or user manager for a student or researcher."""
+
+    group = models.ForeignKey(
+        "orgs.ResearchGroup", on_delete=models.PROTECT, related_name="notebooks"
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="notebooks"
+    )
+    title = models.CharField(max_length=200)
+    prefix = models.CharField(max_length=8, help_text="Code prefix of entries, e.g. MR → MR-0001")
+    description = models.TextField(blank=True)
+    visibility = models.CharField(
+        max_length=8, choices=NotebookVisibility.choices, default=NotebookVisibility.GROUP
+    )
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["-is_active", "title"]
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.owner})"
+
+
 class ExperimentKind(models.TextChoices):
     SYNTHESIS = "synthesis", "Synthesis"
     ANALYSIS = "analysis", "Analysis"
@@ -86,6 +118,17 @@ class Experiment(BaseModel):
     )
     project = models.ForeignKey(
         Project, null=True, blank=True, on_delete=models.SET_NULL, related_name="experiments"
+    )
+    notebook = models.ForeignKey(
+        Notebook, null=True, blank=True, on_delete=models.PROTECT, related_name="experiments"
+    )
+    parent = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="clones",
+        help_text="Experiment this one was cloned from",
     )
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="experiments"
@@ -147,12 +190,12 @@ class Experiment(BaseModel):
 
     def save(self, *args, **kwargs):
         if not self.code:
-            self.code = next_code(self.owner)
+            self.code = next_code(self.owner, self.notebook.prefix if self.notebook_id else None)
         super().save(*args, **kwargs)
 
 
-def next_code(user) -> str:
-    prefix = user.notebook_prefix() + "-"
+def next_code(user, prefix: str | None = None) -> str:
+    prefix = (prefix or user.notebook_prefix()).upper() + "-"
     codes = Experiment.objects.filter(code__startswith=prefix).values_list("code", flat=True)
     nums = [int(c[len(prefix) :]) for c in codes if c[len(prefix) :].isdigit()]
     return f"{prefix}{(max(nums) + 1) if nums else 1:04d}"

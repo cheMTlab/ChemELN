@@ -370,3 +370,116 @@ class Measurement(BaseModel):
     class Meta:
         ordering = ["well", "channel", "timepoint"]
         indexes = [models.Index(fields=["well", "channel"])]
+
+
+class StorageTemp(models.TextChoices):
+    MINUS80 = "-80", "-80 °C"
+    MINUS20 = "-20", "-20 °C"
+    FRIDGE = "4", "4 °C"
+    RT = "rt", "Room temperature"
+    LN2 = "ln2", "Liquid nitrogen"
+
+
+class EnzymeForm(models.TextChoices):
+    LYOPHILISED = "lyophilised", "Lyophilised powder"
+    SOLUTION = "solution", "Solution"
+    GLYCEROL = "glycerol", "Glycerol stock (50 %)"
+    IMMOBILISED = "immobilised", "Immobilised"
+    LYSATE = "lysate", "Cell lysate / CFE"
+
+
+class Enzyme(BaseModel):
+    code = models.CharField(max_length=20, unique=True, editable=False)
+    group = models.ForeignKey(
+        "orgs.ResearchGroup", on_delete=models.PROTECT, related_name="enzymes"
+    )
+    name = models.CharField(max_length=255)
+    ec_number = models.CharField("EC number", max_length=20, blank=True, help_text="e.g. 3.1.1.3")
+    ec_class = models.CharField(max_length=2, blank=True, editable=False)
+    systematic_name = models.CharField(max_length=255, blank=True)
+    organism = models.CharField(max_length=150, blank=True, help_text="Source organism")
+    uniprot_id = models.CharField("UniProt ID", max_length=20, blank=True)
+    variant = models.CharField(max_length=150, blank=True, help_text="Mutations, e.g. F87A/A328V")
+    form = models.CharField(max_length=12, choices=EnzymeForm.choices, default=EnzymeForm.SOLUTION)
+    supplier = models.CharField(max_length=150, blank=True)
+    catalog_number = models.CharField(max_length=100, blank=True)
+    lot_number = models.CharField(max_length=100, blank=True)
+    concentration = models.FloatField(null=True, blank=True)
+    concentration_unit = models.CharField(max_length=20, blank=True, default="mg/mL")
+    activity = models.FloatField(null=True, blank=True)
+    activity_unit = models.CharField(max_length=20, blank=True, default="U/mL")
+    specific_activity = models.FloatField("specific activity (U/mg)", null=True, blank=True)
+    amount = models.FloatField(null=True, blank=True, help_text="Volume (µL) or mass (mg) left")
+    amount_unit = models.CharField(max_length=10, blank=True, default="µL")
+    storage_temperature = models.CharField(
+        max_length=4, choices=StorageTemp.choices, default=StorageTemp.MINUS20
+    )
+    location = models.ForeignKey(
+        "locations.Location", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    box_position = models.CharField(max_length=10, blank=True)
+    buffer = models.CharField(max_length=255, blank=True)
+    cofactors = models.CharField(
+        max_length=150, blank=True, help_text="e.g. NAD(P)H, PLP, FAD, Mg2+"
+    )
+    optimum_ph = models.FloatField(null=True, blank=True)
+    optimum_temperature = models.FloatField("optimum T (°C)", null=True, blank=True)
+    expression_plasmid = models.ForeignKey(
+        Plasmid, null=True, blank=True, on_delete=models.SET_NULL, related_name="enzymes"
+    )
+    expression_strain = models.ForeignKey(
+        Strain, null=True, blank=True, on_delete=models.SET_NULL, related_name="enzymes"
+    )
+    prepared_on = models.DateField(null=True, blank=True)
+    expiry_date = models.DateField(null=True, blank=True)
+    is_available = models.BooleanField(default=True)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["ec_number", "name"]
+
+    def __str__(self) -> str:
+        return f"{self.code} {self.name}"
+
+    def save(self, *args, **kwargs):
+        from .ec import classify
+
+        if not self.code:
+            self.code = _next_code(Enzyme, "EZ")
+        info = classify(self.ec_number)
+        self.ec_class = info.get("class", "") if info["valid"] else ""
+        super().save(*args, **kwargs)
+
+
+class PlasmidEventKind(models.TextChoices):
+    CREATED = "created", "Registered"
+    DERIVED = "derived", "Derived (cloned) from parent"
+    PREPPED = "prepped", "DNA prep made"
+    SEQUENCED = "sequenced", "Sequenced"
+    TRANSFORMED = "transformed", "Transformed into a strain"
+    SHIPPED = "shipped", "Shipped / shared"
+    RECEIVED = "received", "Received"
+    NOTE = "note", "Note"
+
+
+class PlasmidEvent(BaseModel):
+    plasmid = models.ForeignKey(Plasmid, on_delete=models.CASCADE, related_name="events")
+    kind = models.CharField(max_length=12, choices=PlasmidEventKind.choices)
+    date = models.DateField(null=True, blank=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    note = models.CharField(max_length=500, blank=True)
+    sample = models.ForeignKey(
+        BioSample, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    strain = models.ForeignKey(
+        Strain, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["-date", "-created_at"]

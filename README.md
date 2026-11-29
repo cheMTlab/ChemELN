@@ -34,6 +34,10 @@ Chemistry groups need to know what they have, where it is, how dangerous it is, 
 | M4 Screening & optimization ✓ (phase a) | Campaigns, designs (factorial, LHS…), HTE well maps, two-layer models, suggestions with extrapolation warnings; **bio screening**: plasmids, strains, oligos, plates, Z′, IC50 |
 | M5 Smart assist ✓ (rules) | Reaction safety check (GHS, structure alerts, conditions, PPE), storage conflicts, inventory alerts; next: email reminders, optional local LLM |
 | M6 Instruments ✓ (first version) | `chemtlab-agent` drop-folder uploader with tokens, auto-matching by notebook code, inbox, JCAMP-DX/CSV spectrum viewer; next: Bruker/mzML parsers |
+| Lab books ✓ | Personal lab books per researcher with one-step student onboarding, clone (as-is, with changes, series), screening launched from an entry with runs back as entries, automatic variable-relationship analysis |
+| Structure studio ✓ | ChemDraw/SMILES/molfile/InChI → identifiers, 3D (ETKDG/MMFF), ORCA & Gaussian inputs, local xtb/CREST jobs |
+| Lab tools ✓ | 160+ calculators, linearised plots (Stern–Volmer, Arrhenius, Eyring, Lineweaver–Burk…) and reference tables |
+| Local AI ✓ | Offline assistant (Ollama/llama.cpp) with permission-aware tools over notebooks, inventory, orders and screens |
 | M7 Federation & FAIR (started) | RO-Crate export of experiments; next: Zenodo/Chemotion publishing, cross-institution sharing |
 
 ## Structure editor

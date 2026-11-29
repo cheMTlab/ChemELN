@@ -28,6 +28,17 @@ class Campaign(BaseModel):
     project = models.ForeignKey(
         "eln.Project", null=True, blank=True, on_delete=models.SET_NULL, related_name="campaigns"
     )
+    notebook = models.ForeignKey(
+        "eln.Notebook", null=True, blank=True, on_delete=models.SET_NULL, related_name="campaigns"
+    )
+    source_experiment = models.ForeignKey(
+        "eln.Experiment",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="campaigns",
+        help_text="Reaction being screened",
+    )
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     title = models.CharField(max_length=255)
     objective = models.TextField(blank=True)
@@ -69,6 +80,12 @@ class Variable(BaseModel):
         help_text="Discrete numbers or category labels; categories may carry a compound id",
     )
     position = models.PositiveSmallIntegerField(default=0)
+    target = models.CharField(
+        max_length=80,
+        blank=True,
+        help_text="What it changes in the source experiment: temperature, duration, solvent, "
+        "atmosphere, component:<id>:equivalents|mmol|molarity",
+    )
 
     class Meta:
         ordering = ["campaign", "position", "created_at"]

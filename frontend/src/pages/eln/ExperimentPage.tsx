@@ -48,6 +48,8 @@ import Hazards from '../../components/Hazards'
 import { fmt, fmtDate, fmtDateTime, notifyError, notifyOk } from '../../components/pickers'
 import { ReactionScheme } from '../../components/SmilesImage'
 import StructureEditorModal from '../../components/StructureEditorModal'
+import AssistantCard from '../../components/AssistantCard'
+import { CloneDialog, ScreenDialog } from './CloneScreen'
 import { DataFiles, Discussion, Products, ReagentTables, RegisterProduct, Section, TextBlock } from './parts'
 
 const STATUS = [
@@ -86,6 +88,8 @@ export default function ExperimentPage() {
   const [registering, setRegistering] = useState<Component | null>(null)
   const [verify, setVerify] = useState<null | { intact: boolean | null; content_hash: string }>(null)
   const [smiles, setSmiles] = useState('')
+  const [cloning, setCloning] = useState(false)
+  const [screening, setScreening] = useState(false)
 
   const update = useMutation({
     mutationFn: (body: Partial<Experiment>) => patch<Experiment>(`/api/experiments/${id}/`, body),
@@ -125,8 +129,8 @@ export default function ExperimentPage() {
   return (
     <Box>
       {/* Header */}
-      <Anchor component={Link} to="/eln" size="sm" c="dimmed" className="ct-noprint">
-        <Group gap={4}><IconArrowLeft size={14} /> Notebook{e.project_name ? ` · ${e.project_name}` : ''}</Group>
+      <Anchor component={Link} to={e.notebook ? `/labbooks/${e.notebook}` : '/eln'} size="sm" c="dimmed" className="ct-noprint">
+        <Group gap={4}><IconArrowLeft size={14} /> {e.notebook_title || 'Notebook'}{e.project_name ? ` · ${e.project_name}` : ''}</Group>
       </Anchor>
       <Group justify="space-between" align="start" mt={6} mb="md" wrap="nowrap">
         <div style={{ minWidth: 0 }}>
@@ -137,6 +141,12 @@ export default function ExperimentPage() {
           <EditableTitle value={e.title} disabled={!editable} onSave={(title) => update.mutate({ title })} />
           <Text size="sm" c="dimmed" mt={4}>
             {e.owner_name} · {e.group_name} · created {fmtDate(e.created_at)} · last change {fmtDateTime(e.updated_at)}
+            {e.parent_code && (
+              <>
+                {' · cloned from '}
+                <Anchor component={Link} to={`/eln/${e.parent}`} size="sm">{e.parent_code}</Anchor>
+              </>
+            )}
           </Text>
         </div>
         <Group gap="xs" wrap="nowrap" className="ct-noprint">
@@ -157,7 +167,8 @@ export default function ExperimentPage() {
           <Menu position="bottom-end" shadow="lg" width={230}>
             <Menu.Target><Button variant="default">More</Button></Menu.Target>
             <Menu.Dropdown>
-              <Menu.Item leftSection={<IconCopy size={15} />} onClick={() => duplicate.mutate()}>Repeat / scale up</Menu.Item>
+              <Menu.Item leftSection={<IconCopy size={15} />} onClick={() => setCloning(true)}>Clone (as-is, with changes, series)…</Menu.Item>
+              <Menu.Item leftSection={<IconCopy size={15} />} onClick={() => duplicate.mutate()}>Quick repeat</Menu.Item>
               <Menu.Item leftSection={<IconPrinter size={15} />} onClick={() => window.print()}>Print or save as PDF</Menu.Item>
               <Menu.Item leftSection={<IconDownload size={15} />} component="a" href={`/api/experiments/${id}/rocrate/`}>Export RO-Crate (FAIR)</Menu.Item>
               <Menu.Item leftSection={<IconShieldCheck size={15} />} onClick={async () => setVerify(await api(`/api/experiments/${id}/verify/`))}>Verify signatures</Menu.Item>
@@ -172,6 +183,10 @@ export default function ExperimentPage() {
               )}
             </Menu.Dropdown>
           </Menu>
+          <Button variant="default" onClick={() => setCloning(true)}>Clone</Button>
+          {e.reaction_smiles && canWrite && (
+            <Button variant="light" onClick={() => setScreening(true)}>Screen this reaction</Button>
+          )}
           {!locked && isOwner && (
             <Button leftSection={<IconSignature size={16} />} onClick={() => confirm('Sign this experiment? Its content becomes permanent; later notes are added as addenda.') && action.mutate({ path: 'sign' })}>
               Sign
@@ -271,6 +286,8 @@ export default function ExperimentPage() {
 
             <SafetyCard s={safety.data} />
 
+            <AssistantCard experimentId={e.id} />
+
             {linked.length > 0 && (
               <Card>
                 <Text className="ct-eyebrow" mb="xs">Inventory</Text>
@@ -318,6 +335,8 @@ export default function ExperimentPage() {
         onSubmit={(rxn) => action.mutate({ path: 'import-reaction', body: { reaction: rxn, replace: true } })}
       />
       <RegisterProduct component={registering} onClose={() => setRegistering(null)} onDone={refresh} />
+      <CloneDialog e={e} opened={cloning} onClose={() => setCloning(false)} />
+      <ScreenDialog e={e} opened={screening} onClose={() => setScreening(false)} />
       <Modal opened={!!verify} onClose={() => setVerify(null)} title="Signature verification">
         {verify && (
           <Stack>

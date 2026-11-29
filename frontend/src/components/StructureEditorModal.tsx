@@ -39,16 +39,26 @@ export default function StructureEditorModal({
     registerDefaultEditors()
     setReady(false)
     setError(null)
-    createEditor(editorKind, host)
-      .then(async (editor) => {
-        if (cancelled) return editor.destroy()
-        editorRef.current = editor
-        if (initialMolfile) await editor.setMolfile(initialMolfile)
-        setReady(true)
-      })
-      .catch((e: Error) => !cancelled && setError(e.message))
+    // Start on the next tick: StrictMode's mount/unmount/mount then creates exactly one editor.
+    const timer = setTimeout(() => {
+      createEditor(editorKind, host)
+        .then(async (editor) => {
+          if (cancelled) return editor.destroy()
+          editorRef.current = editor
+          if (initialMolfile) {
+            try {
+              await editor.setMolfile(initialMolfile)
+            } catch {
+              // An unreadable drawing must not block the editor.
+            }
+          }
+          if (!cancelled) setReady(true)
+        })
+        .catch((e: Error) => !cancelled && setError(e.message))
+    }, 0)
     return () => {
       cancelled = true
+      clearTimeout(timer)
       editorRef.current?.destroy()
       editorRef.current = null
     }

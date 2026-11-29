@@ -102,3 +102,42 @@ class SafetyDataSheet(BaseModel):
                 digest.update(chunk)
             self.sha256 = digest.hexdigest()
         super().save(*args, **kwargs)
+
+
+class ComputeJob(BaseModel):
+    """A local xtb optimisation or CREST conformer search."""
+
+    KINDS = [("xtb_opt", "xtb geometry optimisation (GFN2)"), ("crest", "CREST conformer search")]
+    STATUSES = [
+        ("queued", "Queued"),
+        ("running", "Running"),
+        ("done", "Done"),
+        ("failed", "Failed"),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="compute_jobs"
+    )
+    kind = models.CharField(max_length=10, choices=KINDS)
+    title = models.CharField(max_length=200, blank=True)
+    smiles = models.TextField(blank=True)
+    input_xyz = models.TextField()
+    options = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=8, choices=STATUSES, default="queued")
+    error = models.CharField(max_length=500, blank=True)
+    log = models.TextField(blank=True)
+    result_xyz = models.TextField(blank=True)
+    energy_eh = models.FloatField(null=True, blank=True)
+    ensemble = models.JSONField(default=list, blank=True)
+    experiment = models.ForeignKey(
+        "eln.Experiment",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="compute_jobs",
+    )
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]

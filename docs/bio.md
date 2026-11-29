@@ -12,6 +12,27 @@
 - **Oligos** (`OL…`): sequence, purpose, target and modifications. The melting temperature (nearest-neighbour, SantaLucia 1998, with salt correction), GC content and reverse complement are calculated as you type.
 - **Samples & stocks**: glycerol stocks, DNA preps, frozen cells, proteins, antibodies and more. Each has a barcode (`BCT…`), a place in the shared location tree with its box position, concentration and volume.
 
+## Enzymes
+Enzyme registry (`EZ…`) with **EC classification**: the 7 classes and their subclasses are assigned from the EC number, and the list can be browsed as an EC tree. Each enzyme records:
+- source organism, UniProt ID and variant (mutations);
+- form, activity and specific activity, concentration;
+- cofactors, optimum pH and temperature;
+- storage temperature, location and box position;
+- expression plasmid and host strain.
+
+There is a quick-pick list of common laboratory and biocatalysis enzymes.
+
+## Plasmid tracking
+Open a plasmid to see:
+- **Lineage**: ancestors and every derivative, built from the "derived from" field.
+- **History**: registered or derived, DNA preps, transformations into strains and sequence verification are logged automatically. Shipping, receiving and notes are logged by hand.
+- **Stocks**: preps and glycerol stocks, with their freezer location and box position.
+- **Strains and enzymes** made with it.
+
+## Overview & freezer boxes
+- The **Overview** tab shows counts and charts: vector types, resistance markers, EC classes, biosafety levels, samples by type and per freezer, plus recent plasmid activity.
+- **Freezer boxes** draws a box as a grid (A1…I9). Each tube is coloured by type, and empty slots are easy to spot.
+
 ## Well plates
 - Formats: 6, 12, 24, 48, 96, 384 or 1536 wells. A new plate can copy the layout of an earlier one.
 - **Layout editor**:

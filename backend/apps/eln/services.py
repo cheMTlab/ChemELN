@@ -11,6 +11,7 @@ from rdkit import Chem
 from rdkit.Chem import rdChemReactions
 
 from apps.chemistry import rdkit_utils
+from apps.chemistry.common_names import common_name
 from apps.chemistry.models import Compound
 from apps.inventory import services as inventory
 from apps.inventory.models import Container, ContainerEvent, EventKind
@@ -167,6 +168,29 @@ def parse_reaction(text: str) -> tuple[list[str], list[str], list[str]]:
     )
 
 
+def rxn_from_smiles(reaction_smiles: str) -> str:
+    """MDL RXN (V2000, with 2D coordinates) for a reaction SMILES, so editors can load it
+    without a conversion service."""
+    from rdkit.Chem import AllChem
+
+    try:
+        rxn = rdChemReactions.ReactionFromSmarts(reaction_smiles, useSmiles=True)
+    except Exception:  # noqa: BLE001
+        return ""
+    if rxn is None:
+        return ""
+    for m in list(rxn.GetReactants()) + list(rxn.GetAgents()) + list(rxn.GetProducts()):
+        try:
+            m.UpdatePropertyCache(strict=False)
+            AllChem.Compute2DCoords(m)
+        except Exception:  # noqa: BLE001, S112
+            continue
+    try:
+        return rdChemReactions.ReactionToRxnBlock(rxn)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 @transaction.atomic
 def import_reaction(experiment: Experiment, text: str, replace: bool = True) -> None:
     reactants, agents, products = parse_reaction(text)
@@ -192,7 +216,7 @@ def import_reaction(experiment: Experiment, text: str, replace: bool = True) -> 
                 smiles=info.smiles,
                 mw=info.mw,
                 compound=compound,
-                name=compound.name if compound else info.formula,
+                name=compound.name if compound else (common_name(info.smiles) or info.formula),
                 equivalents=1.0,
                 is_limiting=role == ComponentRole.REACTANT and first,
             )
@@ -205,6 +229,8 @@ def import_reaction(experiment: Experiment, text: str, replace: bool = True) -> 
     )
     if "$RXN" in (text or ""):
         experiment.reaction_rxn = text
+    else:
+        experiment.reaction_rxn = rxn_from_smiles(experiment.reaction_smiles)
     experiment.save(update_fields=["reaction_smiles", "reaction_rxn", "updated_at"])
 
 

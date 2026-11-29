@@ -11,15 +11,23 @@ from apps.inventory.serializers import ContainerSerializer
 from apps.locations.models import Location
 from apps.orgs.permissions import GroupScopedPermission, visible_group_ids, writable_group_ids
 
-from . import rocrate, safety, services
+from . import cloning, rocrate, safety, services
 from .models import (
     Attachment,
     Comment,
     ComponentRole,
     Experiment,
     ExperimentTemplate,
+    Notebook,
     Project,
     ReactionComponent,
+)
+from .permissions import (
+    can_manage_notebooks,
+    can_read_notebook,
+    can_write_experiment,
+    can_write_notebook,
+    readable_notebook_filter,
 )
 from .serializers import (
     AttachmentSerializer,
@@ -27,6 +35,8 @@ from .serializers import (
     ComponentSerializer,
     ExperimentListSerializer,
     ExperimentSerializer,
+    NotebookSerializer,
+    OnboardSerializer,
     ProjectSerializer,
     SignatureSerializer,
     TemplateSerializer,
@@ -38,6 +48,120 @@ def _err(fn):
         return fn()
     except services.ElnError as e:
         raise ValidationError({"detail": str(e)}) from e
+
+
+class NotebookViewSet(viewsets.ModelViewSet):
+    """Personal lab books. PIs and user managers create them for students; the owner writes."""
+
+    serializer_class = NotebookSerializer
+    permission_classes = [GroupScopedPermission]
+
+    def object_group_id(self, obj):
+        return obj.group_id
+
+    def get_queryset(self):
+        qs = readable_notebook_filter(
+            Notebook.objects.select_related("group", "owner"), self.request.user
+        ).annotate(
+            experiment_count=Count("experiments", distinct=True),
+            campaign_count=Count("campaigns", distinct=True),
+            last_entry=Max("experiments__updated_at"),
+        )
+        p = self.request.query_params
+        if p.get("mine") in ("1", "true"):
+            qs = qs.filter(owner=self.request.user)
+        if g := p.get("group"):
+            qs = qs.filter(group=g)
+        if p.get("active") in ("1", "true"):
+            qs = qs.filter(is_active=True)
+        return qs
+
+    def get_object(self):
+        nb = super().get_object()
+        if not can_read_notebook(self.request.user, nb):
+            raise PermissionDenied()
+        return nb
+
+    def perform_create(self, serializer):
+        d = serializer.validated_data
+        user = self.request.user
+        if not can_manage_notebooks(user, d["group"]):
+            raise PermissionDenied("Only the group's PI or a user manager can create lab books.")
+        if not d["owner"].memberships.filter(group=d["group"]).exists():
+            raise ValidationError({"owner": "The owner must be a member of the group."})
+        serializer.save(created_by=user)
+
+    def perform_update(self, serializer):
+        nb = serializer.instance
+        if not can_manage_notebooks(self.request.user, nb.group):
+            allowed = {"title", "description"}
+            if nb.owner_id != self.request.user.id or set(serializer.validated_data) - allowed:
+                raise PermissionDenied("Only the PI or a user manager can change this.")
+        serializer.save()
+
+    def perform_destroy(self, nb):
+        if nb.experiments.exists():
+            raise ValidationError("Lab books with entries are archived, not deleted.")
+        if not can_manage_notebooks(self.request.user, nb.group):
+            raise PermissionDenied()
+        nb.delete()
+
+    @extend_schema(request=OnboardSerializer, responses=NotebookSerializer)
+    @action(detail=False, methods=["post"])
+    def onboard(self, request):
+        """One step for a new student: account (if needed), group membership, lab book."""
+        import secrets
+
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        from apps.accounts.models import User
+        from apps.orgs.models import Membership, ResearchGroup
+        from apps.orgs.permissions import has_group_role
+
+        s = OnboardSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        group = get_object_or_404(ResearchGroup, pk=d["group"])
+        if not can_manage_notebooks(request.user, group):
+            raise PermissionDenied("Only the group's PI or a user manager can onboard people.")
+        if d["role"] == "admin" and not (
+            request.user.has_capability("user_manager")
+            or has_group_role(request.user, group, "admin")
+        ):
+            raise PermissionDenied("Only group admins can grant the admin role.")
+        temp_password = None
+        user = User.objects.filter(email__iexact=d["email"]).first()
+        created = user is None
+        if created:
+            if d["password"]:
+                try:
+                    validate_password(d["password"])
+                except DjangoValidationError as e:
+                    raise ValidationError({"password": list(e.messages)}) from e
+                pw = d["password"]
+            else:
+                pw = temp_password = secrets.token_urlsafe(9)
+            user = User.objects.create_user(
+                email=d["email"],
+                password=pw,
+                first_name=d["first_name"],
+                last_name=d["last_name"],
+                initials=d["initials"].upper(),
+            )
+        Membership.objects.get_or_create(user=user, group=group, defaults={"role": d["role"]})
+        prefix = (d["initials"] or user.notebook_prefix())[:8].upper()
+        nb = Notebook.objects.create(
+            group=group,
+            owner=user,
+            prefix=prefix,
+            created_by=request.user,
+            title=d["notebook_title"] or f"Lab book of {user.display_name}",
+        )
+        data = dict(NotebookSerializer(nb).data)
+        data["temporary_password"] = temp_password  # shown once, to hand over
+        data["created_user"] = created
+        return Response(data, status=201)
 
 
 class ProjectViewSet(viewsets.ModelViewSet):
@@ -97,6 +221,12 @@ class ExperimentViewSet(viewsets.ModelViewSet):
         )
         if not user.is_staff:
             qs = qs.filter(group__in=visible_group_ids(user))
+            qs = qs.filter(
+                Q(notebook__isnull=True)
+                | Q(notebook__in=readable_notebook_filter(Notebook.objects.all(), user))
+            )
+        if self.action == "list" and (nb := self.request.query_params.get("notebook")):
+            qs = qs.filter(notebook=nb)
         if self.action == "list":
             p = self.request.query_params
             qs = qs.annotate(
@@ -160,7 +290,7 @@ class ExperimentViewSet(viewsets.ModelViewSet):
 
     def _writable(self) -> Experiment:
         exp = self.get_object()
-        if exp.group_id not in writable_group_ids(self.request.user):
+        if not can_write_experiment(self.request.user, exp):
             raise PermissionDenied("You cannot change this experiment.")
         return exp
 
@@ -227,49 +357,106 @@ class ExperimentViewSet(viewsets.ModelViewSet):
         resp["Content-Disposition"] = f'attachment; filename="{exp.code}-rocrate.zip"'
         return resp
 
+    def perform_update(self, serializer):
+        if not can_write_experiment(self.request.user, serializer.instance):
+            raise PermissionDenied("Only the owner of this lab book (or the PI) can change it.")
+        serializer.save()
+
+    def _target_notebook(self, request, src):
+        nb_id = request.data.get("notebook")
+        if not nb_id:
+            nb = src.notebook
+            if nb and not can_write_experiment(request.user, src):
+                # Cloning someone else's entry: use my own active lab book in that group.
+                nb = Notebook.objects.filter(
+                    owner=request.user, group=src.group, is_active=True
+                ).first()
+            return nb
+        nb = get_object_or_404(Notebook, pk=nb_id)
+        if not can_write_notebook(request.user, nb):
+            raise PermissionDenied("You cannot add entries to that lab book.")
+        return nb
+
+    def _check_clone_allowed(self, request, src, nb):
+        if nb is None and src.group_id not in writable_group_ids(request.user):
+            raise PermissionDenied("You are not a member of this group.")
+
     @action(detail=True, methods=["post"])
     def duplicate(self, request, pk=None):
-        """New draft with the same reaction and procedure (repeat or scale-up)."""
+        """Repeat as-is (kept for compatibility; see `clone` for options)."""
+        return self.clone(request, pk)
+
+    @extend_schema(request=serializers.Serializer, responses=ExperimentSerializer)
+    @action(detail=True, methods=["post"])
+    def clone(self, request, pk=None):
+        """Clone a reaction. Body (all optional): title, notebook, scale_factor, keep_amounts,
+        copy_text, conditions {temperature, duration, atmosphere, solvent},
+        changes {"component:<id>:equivalents": 1.5, "component:<id>:swap": "<compound>"}."""
         src = self.get_object()
-        if src.group_id not in writable_group_ids(request.user):
-            raise PermissionDenied("You are not a member of this group.")
-        copy = Experiment.objects.create(
-            group=src.group,
-            project=src.project,
-            owner=request.user,
-            title=f"{src.title} (repeat)",
-            kind=src.kind,
-            aim=src.aim,
-            procedure=src.procedure,
-            reaction_rxn=src.reaction_rxn,
-            reaction_smiles=src.reaction_smiles,
-            temperature=src.temperature,
-            duration=src.duration,
-            atmosphere=src.atmosphere,
-            solvent=src.solvent,
-            workup=src.workup,
-            tags=src.tags,
-        )
-        copy.references.add(src)
-        for c in src.components.all():
-            ReactionComponent.objects.create(
-                experiment=copy,
-                role=c.role,
-                position=c.position,
-                compound=c.compound,
-                name=c.name,
-                smiles=c.smiles,
-                mw=c.mw,
-                density=c.density,
-                purity=c.purity,
-                molarity=c.molarity,
-                equivalents=c.equivalents,
-                is_limiting=c.is_limiting,
-                mmol=c.mmol if c.is_limiting else None,
-                mass_mg=c.mass_mg if c.is_limiting else None,
+        nb = self._target_notebook(request, src)
+        self._check_clone_allowed(request, src, nb)
+        d = request.data
+        copy = _err(
+            lambda: cloning.clone(
+                src,
+                request.user,
+                title=d.get("title") or None,
+                notebook=nb,
+                scale_factor=float(d["scale_factor"]) if d.get("scale_factor") else None,
+                keep_amounts=bool(d.get("keep_amounts", True)),
+                copy_text=bool(d.get("copy_text", True)),
+                conditions=d.get("conditions") or {},
+                changes=d.get("changes") or {},
             )
-        services.recalculate(copy)
+        )
         return Response(ExperimentSerializer(copy, context={"request": request}).data, status=201)
+
+    @extend_schema(request=serializers.Serializer, responses=ExperimentListSerializer(many=True))
+    @action(detail=True, methods=["post"])
+    def variants(self, request, pk=None):
+        """A series of clones changing one parameter. Body: {target, values: [...]}"""
+        src = self.get_object()
+        nb = self._target_notebook(request, src)
+        self._check_clone_allowed(request, src, nb)
+        out = _err(
+            lambda: cloning.variants(
+                src,
+                request.user,
+                request.data.get("target", ""),
+                request.data.get("values") or [],
+                notebook=nb,
+            )
+        )
+        return Response(ExperimentListSerializer(out, many=True).data, status=201)
+
+    @action(detail=True, methods=["get"], url_path="screen-suggestions")
+    def screen_suggestions(self, request, pk=None):
+        """Variables worth screening for this reaction, pre-filled from its conditions."""
+        return Response(cloning.suggest_variables(self.get_object()))
+
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=True, methods=["post"])
+    def screen(self, request, pk=None):
+        """Create a screening campaign for this reaction inside its lab book."""
+        src = self.get_object()
+        if not can_write_experiment(request.user, src):
+            raise PermissionDenied("Only the owner of this lab book (or the PI) can screen it.")
+        d = request.data
+        camp = _err(
+            lambda: cloning.screen_reaction(
+                src,
+                request.user,
+                title=d.get("title", ""),
+                variables=d.get("variables") or [],
+                responses=d.get("responses") or [],
+                design=d.get("design", "full_factorial"),
+                n=int(d.get("n", 12)),
+                levels=int(d.get("levels", 3)),
+                equipment=d.get("equipment", "manual"),
+                plate_format=int(d.get("plate_format", 96)),
+            )
+        )
+        return Response({"id": str(camp.id), "runs": camp.runs.count()}, status=201)
 
 
 class ComponentViewSet(viewsets.ModelViewSet):
@@ -288,7 +475,7 @@ class ComponentViewSet(viewsets.ModelViewSet):
         return qs
 
     def _check(self, exp: Experiment):
-        if exp.group_id not in writable_group_ids(self.request.user):
+        if not can_write_experiment(self.request.user, exp):
             raise PermissionDenied("You cannot change this experiment.")
         if exp.is_locked:
             raise ValidationError({"detail": "Signed experiments cannot be changed."})
@@ -316,7 +503,7 @@ class ComponentViewSet(viewsets.ModelViewSet):
     def register(self, request, pk=None):
         """Put the isolated product into the inventory as a new container."""
         comp = self.get_object()
-        if comp.experiment.group_id not in writable_group_ids(request.user):
+        if not can_write_experiment(request.user, comp.experiment):
             raise PermissionDenied("You cannot change this experiment.")
         loc = request.data.get("location")
         location = get_object_or_404(Location, pk=loc) if loc else None
@@ -351,7 +538,7 @@ class AttachmentViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         exp = serializer.validated_data["experiment"]
-        if exp.group_id not in writable_group_ids(self.request.user):
+        if not can_write_experiment(self.request.user, exp):
             raise PermissionDenied("You cannot change this experiment.")
         if exp.is_locked:
             raise ValidationError({"detail": "Signed experiments cannot get new attachments."})

@@ -15,7 +15,7 @@ from rest_framework.response import Response as R
 
 from apps.orgs.permissions import GroupScopedPermission, visible_group_ids, writable_group_ids
 
-from . import analysis, design
+from . import analysis, design, relationships
 from .models import Campaign, Response, Run, RunStatus, Variable
 from .serializers import (
     CampaignSerializer,
@@ -80,7 +80,7 @@ class CampaignViewSet(viewsets.ModelViewSet):
         )
         if not self.request.user.is_staff:
             qs = qs.filter(group__in=visible_group_ids(self.request.user))
-        for f in ("group", "status", "project", "equipment"):
+        for f in ("group", "status", "project", "equipment", "notebook", "source_experiment"):
             if v := self.request.query_params.get(f):
                 qs = qs.filter(**{f: v})
         return qs
@@ -144,6 +144,12 @@ class CampaignViewSet(viewsets.ModelViewSet):
                 "counts": {s: sum(1 for r in runs if r["status"] == s) for s in RunStatus.values},
             }
         )
+
+    @action(detail=True, methods=["get"], url_path="relationships")
+    def relationships_view(self, request, pk=None):
+        """Interactions between variables, design confounding and response trade-offs."""
+        c = self.get_object()
+        return R(relationships.relationships(_vars(c), _resps(c), _runs(c)))
 
     @action(detail=True, methods=["post"])
     def predict(self, request, pk=None):
@@ -294,6 +300,19 @@ class ResponseViewSet(_ChildViewSet):
 
 
 class RunViewSet(_ChildViewSet):
+    @action(detail=True, methods=["post"], url_path="to-experiment")
+    def to_experiment(self, request, pk=None):
+        """Create the lab-book entry for this run (source reaction with the run's settings)."""
+        from apps.eln.cloning import CloneError, run_to_experiment
+
+        run = self.get_object()
+        self._check(run.campaign)
+        try:
+            exp = run_to_experiment(run, request.user)
+        except CloneError as e:
+            raise ValidationError({"detail": str(e)}) from e
+        return R({"id": str(exp.id), "code": exp.code}, status=201)
+
     """Runs of a campaign (unpaginated: campaigns are a few hundred runs at most)."""
 
     serializer_class = RunSerializer

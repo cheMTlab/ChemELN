@@ -9,7 +9,18 @@ from .models import Campaign, Response, Run, Variable
 class VariableSerializer(serializers.ModelSerializer):
     class Meta:
         model = Variable
-        fields = ["id", "campaign", "name", "kind", "unit", "low", "high", "levels", "position"]
+        fields = [
+            "id",
+            "campaign",
+            "name",
+            "kind",
+            "unit",
+            "low",
+            "high",
+            "levels",
+            "position",
+            "target",
+        ]
 
     def validate(self, attrs):
         kind = attrs.get("kind", getattr(self.instance, "kind", None))
@@ -76,6 +87,8 @@ class CampaignSerializer(serializers.ModelSerializer):
             "group",
             "group_name",
             "project",
+            "notebook",
+            "source_experiment",
             "owner",
             "owner_name",
             "title",

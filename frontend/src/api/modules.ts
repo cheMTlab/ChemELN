@@ -153,6 +153,10 @@ export interface ExperimentSummary {
   group_name: string
   project: string | null
   project_name: string
+  notebook: string | null
+  notebook_title: string
+  parent: string | null
+  parent_code: string
   owner_name: string
   reaction_smiles: string
   is_locked: boolean
@@ -296,6 +300,7 @@ export interface Variable {
   high: number | null
   levels: (string | number)[]
   position: number
+  target: string
 }
 export interface ResponseDef {
   id: string
@@ -329,6 +334,8 @@ export interface Campaign {
   group: string
   group_name: string
   project: string | null
+  notebook: string | null
+  source_experiment: string | null
   owner_name: string
   title: string
   objective: string
@@ -574,4 +581,152 @@ export interface PlateAnalysis {
     } | null
   }[]
   plain: string[]
+}
+
+// --- lab books -----------------------------------------------------------------------------
+export interface Notebook {
+  id: string
+  group: string
+  group_name: string
+  owner: string
+  owner_name: string
+  owner_email: string
+  title: string
+  prefix: string
+  description: string
+  visibility: 'group' | 'private'
+  is_active: boolean
+  experiment_count: number
+  campaign_count: number
+  last_entry: string | null
+  created_at: string
+  temporary_password?: string | null
+  created_user?: boolean
+}
+export interface ScreenVariable {
+  name: string
+  kind: 'continuous' | 'discrete' | 'categorical'
+  unit: string
+  target: string
+  low?: number | null
+  high?: number | null
+  levels?: (string | number)[]
+  current?: number | string | null
+}
+export interface Relationships {
+  variables: string[]
+  design: number[][]
+  interactions: Record<string, { name: string; matrix: ({ strength: number; f: number; gain: number } | null)[][] }>
+  responses: { a: string; b: string; r: number; n: number }[]
+  plain: string[]
+}
+
+// --- structure studio ----------------------------------------------------------------------
+export interface StudioMolecule {
+  smiles: string
+  isomeric_smiles: string
+  kekule_smiles: string
+  inchi: string
+  inchikey: string
+  formula: string
+  mw: number
+  exact_mass: number
+  charge: number
+  multiplicity: number
+  heavy_atoms: number
+  rotatable_bonds: number
+  hbd: number
+  hba: number
+  tpsa: number
+  logp: number
+  molfile: string
+}
+export interface StudioResult {
+  molecules: StudioMolecule[]
+  charge: number
+  multiplicity: number
+  geometry?: { method: string; energy_kcal: number | null; conformers: number; atoms: number }
+  xyz?: string
+  orca?: string
+  gaussian?: string
+  xtb?: string
+  crest?: string
+  sdf3d?: string
+}
+export interface ComputeJob {
+  id: string
+  kind: 'xtb_opt' | 'crest'
+  title: string
+  smiles: string
+  input_xyz: string
+  options: Record<string, unknown>
+  status: 'queued' | 'running' | 'done' | 'failed'
+  error: string
+  log: string
+  result_xyz: string
+  energy_eh: number | null
+  ensemble: { energy_eh: number | null; xyz: string }[]
+  created_at: string
+  finished_at: string | null
+}
+
+// --- enzymes & plasmid tracking ------------------------------------------------------------
+export interface Enzyme {
+  id: string
+  code: string
+  group: string
+  group_name: string
+  name: string
+  ec_number: string
+  ec_class: string
+  ec_info: { valid: boolean; class?: string; class_name?: string; subclass?: string; subclass_name?: string }
+  systematic_name: string
+  organism: string
+  uniprot_id: string
+  variant: string
+  form: string
+  supplier: string
+  catalog_number: string
+  lot_number: string
+  concentration: number | null
+  concentration_unit: string
+  activity: number | null
+  activity_unit: string
+  specific_activity: number | null
+  amount: number | null
+  amount_unit: string
+  storage_temperature: string
+  location: string | null
+  location_path: string
+  box_position: string
+  buffer: string
+  cofactors: string
+  optimum_ph: number | null
+  optimum_temperature: number | null
+  expression_plasmid: string | null
+  plasmid_code: string
+  expression_strain: string | null
+  strain_code: string
+  expiry_date: string | null
+  is_available: boolean
+  notes: string
+}
+export interface PlasmidNode {
+  id: string
+  code: string
+  name: string
+  verified: boolean
+  size_bp: number | null
+  resistance: string[]
+  children?: PlasmidNode[]
+}
+export interface PlasmidTracking {
+  plasmid: PlasmidNode
+  ancestors: PlasmidNode[]
+  descendants: PlasmidNode[]
+  events: { id: string; kind: string; label: string; date: string | null; note: string; user: string }[]
+  stocks: { id: string; barcode: string; name: string; kind: string; location: string; box_position: string; concentration: number | null; concentration_unit: string; volume_ul: number | null; available: boolean }[]
+  strains: { id: string; code: string; name: string; organism: string }[]
+  enzymes: { id: string; code: string; name: string }[]
+  summary: { stocks_available: number; stocks_total: number; verified: boolean; last_event: string }
 }

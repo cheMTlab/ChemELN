@@ -7,6 +7,7 @@ from .models import (
     Comment,
     Experiment,
     ExperimentTemplate,
+    Notebook,
     Project,
     ReactionComponent,
     Signature,
@@ -18,6 +19,54 @@ class GroupWritableMixin:
         if group.id not in writable_group_ids(self.context["request"].user):
             raise serializers.ValidationError("You are not a member of this group.")
         return group
+
+
+class NotebookSerializer(serializers.ModelSerializer):
+    group_name = serializers.CharField(source="group.name", read_only=True)
+    owner_name = serializers.CharField(source="owner.display_name", read_only=True)
+    owner_email = serializers.CharField(source="owner.email", read_only=True)
+    experiment_count = serializers.IntegerField(read_only=True, default=0)
+    campaign_count = serializers.IntegerField(read_only=True, default=0)
+    last_entry = serializers.DateTimeField(read_only=True, default=None)
+
+    class Meta:
+        model = Notebook
+        fields = [
+            "id",
+            "group",
+            "group_name",
+            "owner",
+            "owner_name",
+            "owner_email",
+            "title",
+            "prefix",
+            "description",
+            "visibility",
+            "is_active",
+            "experiment_count",
+            "campaign_count",
+            "last_entry",
+            "created_at",
+        ]
+
+    def validate_prefix(self, v):
+        v = (v or "").upper().strip()
+        if not v.isalnum() or len(v) > 8:
+            raise serializers.ValidationError("Letters and digits only, up to 8.")
+        return v
+
+
+class OnboardSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    initials = serializers.CharField(max_length=6, required=False, allow_blank=True, default="")
+    group = serializers.UUIDField()
+    role = serializers.ChoiceField(choices=["viewer", "member", "pi", "admin"], default="member")
+    notebook_title = serializers.CharField(
+        max_length=200, required=False, allow_blank=True, default=""
+    )
+    password = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class ProjectSerializer(GroupWritableMixin, serializers.ModelSerializer):
@@ -133,6 +182,8 @@ class SignatureSerializer(serializers.ModelSerializer):
 class ExperimentListSerializer(serializers.ModelSerializer):
     owner_name = serializers.CharField(source="owner.display_name", read_only=True)
     project_name = serializers.CharField(source="project.name", read_only=True, default="")
+    notebook_title = serializers.CharField(source="notebook.title", read_only=True, default="")
+    parent_code = serializers.CharField(source="parent.code", read_only=True, default="")
     group_name = serializers.CharField(source="group.name", read_only=True)
     is_locked = serializers.BooleanField(read_only=True)
     best_yield = serializers.FloatField(read_only=True, default=None)
@@ -150,6 +201,10 @@ class ExperimentListSerializer(serializers.ModelSerializer):
             "group_name",
             "project",
             "project_name",
+            "notebook",
+            "notebook_title",
+            "parent",
+            "parent_code",
             "owner",
             "owner_name",
             "reaction_smiles",
@@ -170,6 +225,8 @@ LOCK_EXEMPT = {"status", "tags", "completed_on", "project"}
 class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
     owner_name = serializers.CharField(source="owner.display_name", read_only=True)
     project_name = serializers.CharField(source="project.name", read_only=True, default="")
+    notebook_title = serializers.CharField(source="notebook.title", read_only=True, default="")
+    parent_code = serializers.CharField(source="parent.code", read_only=True, default="")
     group_name = serializers.CharField(source="group.name", read_only=True)
     signed_by_name = serializers.CharField(
         source="signed_by.display_name", read_only=True, default=""
@@ -196,6 +253,10 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
             "group_name",
             "project",
             "project_name",
+            "notebook",
+            "notebook_title",
+            "parent",
+            "parent_code",
             "owner",
             "owner_name",
             "template",
@@ -233,6 +294,14 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
             "witnessed_at",
         ]
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not data.get("reaction_rxn") and data.get("reaction_smiles"):
+            from .services import rxn_from_smiles
+
+            data["reaction_rxn"] = rxn_from_smiles(data["reaction_smiles"])  # older records
+        return data
+
     def validate(self, attrs):
         if self.instance and self.instance.is_locked:
             blocked = set(attrs) - LOCK_EXEMPT
@@ -240,6 +309,15 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     "Signed experiments cannot be changed. Add a comment (addendum) instead."
                 )
+        notebook = attrs.get("notebook")
+        if notebook is not None and (not self.instance or notebook != self.instance.notebook):
+            from .permissions import can_write_notebook
+
+            if not can_write_notebook(self.context["request"].user, notebook):
+                raise serializers.ValidationError(
+                    {"notebook": "Only the owner of this lab book (or the PI) can add entries."}
+                )
+            attrs["group"] = notebook.group
         project = attrs.get("project")
         group = attrs.get("group", getattr(self.instance, "group", None))
         if project and group and project.group_id != group.id:

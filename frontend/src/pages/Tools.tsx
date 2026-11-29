@@ -1,0 +1,258 @@
+import { ScatterChart } from '@mantine/charts'
+import {
+  Alert,
+  Badge,
+  Box,
+  Card,
+  CopyButton,
+  Grid,
+  Group,
+  NavLink,
+  NumberInput,
+  ScrollArea,
+  Select,
+  SimpleGrid,
+  Stack,
+  Table,
+  Text,
+  Textarea,
+  TextInput,
+  Title,
+  UnstyledButton,
+} from '@mantine/core'
+import { useDebouncedValue } from '@mantine/hooks'
+import { IconCalculator, IconChartLine, IconSearch, IconTable } from '@tabler/icons-react'
+import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+
+import { CATEGORIES, TOOLS, type Tool } from '../tools'
+import { linearFit } from '../tools/fits'
+import type { CalcTool, FitTool, Out, TableTool, Vals } from '../tools/types'
+
+const fmtOut = (o: Out) => {
+  if (typeof o.value === 'string') return o.value
+  if (!Number.isFinite(o.value)) return '—'
+  const a = Math.abs(o.value)
+  if (a !== 0 && (a < 1e-3 || a >= 1e6)) return o.value.toExponential(Math.max(2, Math.min(o.digits ?? 4, 6)))
+  return o.value.toLocaleString(undefined, { maximumFractionDigits: o.digits ?? 4 })
+}
+
+const ICON = { calc: <IconCalculator size={14} />, fit: <IconChartLine size={14} />, table: <IconTable size={14} /> }
+
+export default function Tools() {
+  const [params, setParams] = useSearchParams()
+  const [q, setQ] = useState('')
+  const [dq] = useDebouncedValue(q, 150)
+  const [cat, setCat] = useState<string | null>(null)
+  const current = TOOLS.find((t) => t.id === params.get('tool')) ?? null
+  const list = useMemo(() => {
+    const s = dq.toLowerCase()
+    return TOOLS.filter((t) => (!cat || t.category === cat) && (!s || `${t.name} ${t.description} ${t.keywords ?? ''} ${t.category}`.toLowerCase().includes(s)))
+  }, [dq, cat])
+  return (
+    <Stack gap="lg">
+      <Group justify="space-between" align="end">
+        <div>
+          <Title order={1} fz={32}>Lab tools</Title>
+          <Text c="dimmed">{TOOLS.length} calculators, plots and reference tables. Everything runs in your browser.</Text>
+        </div>
+        <TextInput leftSection={<IconSearch size={16} />} placeholder="Search: dilution, Stern–Volmer, pKa, qPCR…" value={q} onChange={(e) => setQ(e.target.value)} w={360} radius="xl" />
+      </Group>
+      <Grid gutter="lg">
+        <Grid.Col span={{ base: 12, md: 3 }}>
+          <Card padding="xs">
+            <NavLink label="All tools" active={!cat} onClick={() => setCat(null)} rightSection={<Badge size="sm" variant="light" color="gray">{TOOLS.length}</Badge>} />
+            {CATEGORIES.map((c) => (
+              <NavLink key={c} label={c} active={cat === c} onClick={() => setCat(c)} rightSection={<Badge size="sm" variant="light" color="gray">{TOOLS.filter((t) => t.category === c).length}</Badge>} />
+            ))}
+          </Card>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, md: 9 }}>
+          {current ? (
+            <ToolPanel tool={current} onBack={() => setParams({})} />
+          ) : (
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+              {list.map((t) => (
+                <UnstyledButton key={t.id} onClick={() => setParams({ tool: t.id })}>
+                  <Card padding="md" style={{ height: '100%' }}>
+                    <Group gap={6} mb={4}>
+                      <Badge size="xs" variant="light" leftSection={ICON[t.kind]} color={t.kind === 'fit' ? 'grape' : t.kind === 'table' ? 'gray' : 'apple'}>{t.kind === 'fit' ? 'plot' : t.kind}</Badge>
+                      <Text size="10px" c="dimmed" tt="uppercase" fw={600}>{t.category}</Text>
+                    </Group>
+                    <Text fw={600} size="sm">{t.name}</Text>
+                    <Text size="xs" c="dimmed" lineClamp={2}>{t.description}</Text>
+                  </Card>
+                </UnstyledButton>
+              ))}
+              {!list.length && <Text c="dimmed">No tool matches.</Text>}
+            </SimpleGrid>
+          )}
+        </Grid.Col>
+      </Grid>
+    </Stack>
+  )
+}
+
+function ToolPanel({ tool, onBack }: { tool: Tool; onBack: () => void }) {
+  return (
+    <Stack>
+      <UnstyledButton onClick={onBack}><Text size="sm" c="apple">← All tools</Text></UnstyledButton>
+      <div>
+        <Text size="xs" c="dimmed" tt="uppercase" fw={600}>{tool.category}</Text>
+        <Title order={2}>{tool.name}</Title>
+        {tool.description && <Text c="dimmed">{tool.description}</Text>}
+      </div>
+      {tool.kind === 'calc' && <CalcPanel key={tool.id} tool={tool} />}
+      {tool.kind === 'fit' && <FitPanel key={tool.id} tool={tool} />}
+      {tool.kind === 'table' && <TablePanel tool={tool} />}
+    </Stack>
+  )
+}
+
+function CalcPanel({ tool }: { tool: CalcTool }) {
+  const [v, setV] = useState<Vals>(() => Object.fromEntries(tool.inputs.map((i) => [i.key, i.default ?? ''])))
+  let outs: Out[] = []
+  let error = ''
+  try {
+    outs = tool.compute(v)
+  } catch (e) {
+    error = (e as Error).message
+  }
+  return (
+    <Grid gutter="lg">
+      <Grid.Col span={{ base: 12, md: 6 }}>
+        <Card>
+          <Stack gap="sm">
+            {tool.inputs.map((i) =>
+              i.type === 'text' ? (
+                <TextInput key={i.key} label={i.label} value={String(v[i.key] ?? '')} onChange={(e) => setV({ ...v, [i.key]: e.target.value })} ff="ui-monospace, Menlo, monospace" />
+              ) : i.type === 'select' ? (
+                <Select key={i.key} label={i.label} data={i.options ?? []} value={String(v[i.key])} onChange={(x) => x && setV({ ...v, [i.key]: x })} />
+              ) : (
+                <NumberInput key={i.key} label={i.label} rightSection={i.unit ? <Text size="xs" c="dimmed" pr={8}>{i.unit}</Text> : undefined} rightSectionWidth={i.unit ? Math.max(40, i.unit.length * 8 + 16) : undefined} value={v[i.key] as number} onChange={(x) => setV({ ...v, [i.key]: x === '' ? '' : Number(x) })} decimalScale={10} />
+              ),
+            )}
+          </Stack>
+        </Card>
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, md: 6 }}>
+        <Card style={{ background: 'linear-gradient(180deg,#f5f9ff,#ffffff)' }}>
+          <Text className="ct-eyebrow" mb="sm">Result</Text>
+          {error ? <Alert color="orange">{error}</Alert> : (
+            <Stack gap="xs">
+              {outs.map((o, i) => (
+                <Group key={i} justify="space-between" wrap="nowrap" style={{ borderBottom: i < outs.length - 1 ? '1px solid var(--ct-line)' : undefined, paddingBottom: 6 }}>
+                  <Text size="sm" c="dimmed">{o.label}</Text>
+                  <CopyButton value={fmtOut(o)}>
+                    {({ copy, copied }) => (
+                      <UnstyledButton onClick={copy} title="Copy">
+                        <Text fw={700} fz={i === 0 ? 24 : 16} ff="ui-monospace, Menlo, monospace" c={copied ? 'teal' : undefined}>
+                          {fmtOut(o)} {o.unit && <Text span size="sm" c="dimmed" fw={400}>{o.unit}</Text>}
+                        </Text>
+                      </UnstyledButton>
+                    )}
+                  </CopyButton>
+                </Group>
+              ))}
+            </Stack>
+          )}
+        </Card>
+      </Grid.Col>
+    </Grid>
+  )
+}
+
+function FitPanel({ tool }: { tool: FitTool }) {
+  const [raw, setRaw] = useState(tool.example)
+  const [p, setP] = useState<Vals>(() => Object.fromEntries((tool.params ?? []).map((i) => [i.key, i.default ?? 0])))
+  const rows = raw.split(/\n/).map((l) => l.trim().split(/[\s,;\t]+/).map(Number)).filter((r) => r.length >= 2 && r.every(Number.isFinite)) as [number, number][]
+  const params: Vals = { ...p }
+  for (const k of ['i0', 'k0']) if (k in params && Number(params[k]) === 0 && rows.length) params[k] = rows[0][1]
+  let pts: [number, number][] = []
+  let res: ReturnType<typeof linearFit> | null = null
+  let error = ''
+  try {
+    pts = rows.map(([x, y]) => tool.transform(x, y, params)).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
+    if (pts.length >= 2) res = linearFit(pts)
+    else error = 'Enter at least two data rows (x y).'
+  } catch (e) {
+    error = (e as Error).message
+  }
+  const xs = pts.map((q) => q[0])
+  const lo = xs.length ? Math.min(...xs) : 0
+  const hi = xs.length ? Math.max(...xs) : 0
+  const line = res ? Array.from({ length: 30 }, (_, k) => { const x = lo + ((hi - lo) * k) / 29; return { x, y: res!.slope * x + res!.intercept } }) : []
+  return (
+    <Grid gutter="lg">
+      <Grid.Col span={{ base: 12, md: 4 }}>
+        <Card>
+          <Text size="sm" fw={600}>Data: {tool.xLabel} and {tool.yLabel}</Text>
+          <Text size="xs" c="dimmed" mb="xs">One pair per line, separated by space, tab, comma or semicolon. Paste from Excel works.</Text>
+          <Textarea autosize minRows={8} ff="ui-monospace, Menlo, monospace" value={raw} onChange={(e) => setRaw(e.target.value)} />
+          {(tool.params ?? []).map((i) => (
+            <NumberInput key={i.key} mt="xs" label={i.label} rightSection={i.unit ? <Text size="xs" c="dimmed" pr={8}>{i.unit}</Text> : undefined} value={p[i.key] as number} onChange={(x) => setP({ ...p, [i.key]: Number(x) || 0 })} />
+          ))}
+        </Card>
+      </Grid.Col>
+      <Grid.Col span={{ base: 12, md: 8 }}>
+        <Card>
+          {error ? <Alert color="orange">{error}</Alert> : (
+            <>
+              <ScatterChart
+                h={300}
+                data={[
+                  { name: 'data', color: 'apple.6', data: pts.map(([x, y]) => ({ x, y })) },
+                  { name: 'fit', color: 'orange.5', data: line },
+                ]}
+                dataKey={{ x: 'x', y: 'y' }}
+                xAxisLabel={tool.xAxis}
+                yAxisLabel={tool.yAxis}
+                valueFormatter={{ x: (v: number) => v.toPrecision(4), y: (v: number) => v.toPrecision(4) }}
+              />
+              {res && (
+                <SimpleGrid cols={{ base: 2, md: 3 }} mt="md">
+                  <Res label="Slope" value={res.slope} />
+                  <Res label="Intercept" value={res.intercept} />
+                  <Res label="R²" value={res.r2} accent={res.r2 > 0.99 ? 'teal' : res.r2 > 0.95 ? 'orange' : 'red'} />
+                  {tool.results(res.slope, res.intercept, params).map((o, i) => (
+                    <Box key={i} p="sm" style={{ background: '#f5f9ff', borderRadius: 12 }}>
+                      <Text size="xs" c="dimmed">{o.label}</Text>
+                      <Text fw={700} ff="ui-monospace, Menlo, monospace">{fmtOut(o)} {o.unit && <Text span size="xs" c="dimmed">{o.unit}</Text>}</Text>
+                    </Box>
+                  ))}
+                </SimpleGrid>
+              )}
+            </>
+          )}
+        </Card>
+      </Grid.Col>
+    </Grid>
+  )
+}
+
+function Res({ label, value, accent }: { label: string; value: number; accent?: string }) {
+  return (
+    <Box p="sm" style={{ background: '#f5f5f7', borderRadius: 12 }}>
+      <Text size="xs" c="dimmed">{label}</Text>
+      <Text fw={700} c={accent} ff="ui-monospace, Menlo, monospace">{Math.abs(value) < 1e-3 || Math.abs(value) > 1e6 ? value.toExponential(4) : value.toPrecision(6)}</Text>
+    </Box>
+  )
+}
+
+function TablePanel({ tool }: { tool: TableTool }) {
+  const [f, setF] = useState('')
+  const rows = tool.rows.filter((r) => !f || r.join(' ').toLowerCase().includes(f.toLowerCase()))
+  return (
+    <Card padding="md">
+      <TextInput placeholder="Filter…" value={f} onChange={(e) => setF(e.target.value)} mb="sm" maw={300} />
+      <ScrollArea>
+        <Table striped highlightOnHover>
+          <Table.Thead><Table.Tr>{tool.columns.map((c) => <Table.Th key={c}>{c}</Table.Th>)}</Table.Tr></Table.Thead>
+          <Table.Tbody>
+            {rows.map((r, i) => <Table.Tr key={i}>{r.map((c, j) => <Table.Td key={j} fw={j === 0 ? 500 : undefined}>{c}</Table.Td>)}</Table.Tr>)}
+          </Table.Tbody>
+        </Table>
+      </ScrollArea>
+    </Card>
+  )
+}

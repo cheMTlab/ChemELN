@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from . import views
 
 router = DefaultRouter()
+router.register("notebooks", views.NotebookViewSet, basename="notebook")
 router.register("projects", views.ProjectViewSet, basename="project")
 router.register("experiment-templates", views.TemplateViewSet, basename="experiment-template")
 router.register("experiments", views.ExperimentViewSet, basename="experiment")
