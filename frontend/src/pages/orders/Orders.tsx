@@ -25,7 +25,7 @@ import {
 } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, patch, post } from '../../api/client'
 import type { CostCentre, Order, OrderEvent, Supplier } from '../../api/modules'
@@ -70,7 +70,8 @@ export default function Orders() {
   const { me } = useApp()
   const [view, setView] = useState('open')
   const [q, setQ] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [sp] = useSearchParams()
+  const [creating, setCreating] = useState(sp.get('new') === '1')
   const [openId, setOpenId] = useState<string | null>(null)
   const summary = useQuery({
     queryKey: ['orders', 'summary'],

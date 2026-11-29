@@ -11,7 +11,7 @@ from apps.inventory.serializers import ContainerSerializer
 from apps.locations.models import Location
 from apps.orgs.permissions import GroupScopedPermission, visible_group_ids, writable_group_ids
 
-from . import services
+from . import rocrate, safety, services
 from .models import (
     Attachment,
     Comment,
@@ -212,6 +212,21 @@ class ExperimentViewSet(viewsets.ModelViewSet):
     def verify(self, request, pk=None):
         return Response(services.verify_experiment(self.get_object()))
 
+    @action(detail=True, methods=["get"], url_path="safety")
+    def safety_check(self, request, pk=None):
+        """Rule-based hazard warnings for the reaction (GHS data, structures, conditions)."""
+        return Response(safety.assess(self.get_object()))
+
+    @action(detail=True, methods=["get"])
+    def rocrate(self, request, pk=None):
+        """Download the experiment as an RO-Crate zip (FAIR, repository-ready)."""
+        from django.http import HttpResponse
+
+        exp = self.get_object()
+        resp = HttpResponse(rocrate.build(exp), content_type="application/zip")
+        resp["Content-Disposition"] = f'attachment; filename="{exp.code}-rocrate.zip"'
+        return resp
+
     @action(detail=True, methods=["post"])
     def duplicate(self, request, pk=None):
         """New draft with the same reaction and procedure (repeat or scale-up)."""
@@ -376,3 +391,79 @@ class CommentViewSet(viewsets.ModelViewSet):
 def ledger_status(request):
     """Integrity check of the whole signature chain."""
     return Response(services.verify_ledger())
+
+
+@api_view(["GET"])
+def dashboard(request):
+    """Everything the home page needs in one call: my work, things waiting for me, activity."""
+    from apps.orders.models import Order, OrderStatus
+    from apps.screening.models import Campaign
+
+    user = request.user
+    groups = visible_group_ids(user)
+    exps = (
+        Experiment.objects.filter(group__in=groups)
+        if not user.is_staff
+        else Experiment.objects.all()
+    )
+    mine = exps.filter(owner=user)
+    to_witness = exps.filter(signed_at__isnull=False, witnessed_at__isnull=True).exclude(owner=user)
+    to_witness = to_witness.filter(group__in=writable_group_ids(user))
+    to_sign = mine.filter(signed_at__isnull=True, status__in=["completed", "failed"])
+    orders = Order.objects.filter(group__in=groups)
+    from apps.orgs.models import Role
+    from apps.orgs.permissions import group_ids_with_role
+
+    approvable = Order.objects.filter(status=OrderStatus.SUBMITTED)
+    if not user.has_capability("order_approver"):
+        approvable = approvable.filter(group__in=group_ids_with_role(user, Role.PI))
+    try:
+        from apps.instruments.models import InboxFile, InboxStatus
+
+        inbox = InboxFile.objects.filter(status=InboxStatus.PENDING)
+        if not user.is_staff:
+            inbox = inbox.filter(
+                Q(instrument__group__isnull=True) | Q(instrument__group__in=groups)
+            )
+        inbox_count = inbox.count()
+    except Exception:  # noqa: BLE001 - optional module
+        inbox_count = 0
+
+    def brief(e):
+        return {
+            "id": str(e.id),
+            "code": e.code,
+            "title": e.title,
+            "status": e.status,
+            "owner": e.owner.display_name,
+            "updated_at": e.updated_at,
+            "reaction_smiles": e.reaction_smiles,
+        }
+
+    campaigns = Campaign.objects.filter(group__in=groups, status="running").annotate(
+        runs_total=Count("runs"), runs_done=Count("runs", filter=Q(runs__status="done"))
+    )[:5]
+    return Response(
+        {
+            "counts": {
+                "my_open": mine.filter(status__in=["planned", "in_progress"]).count(),
+                "to_sign": to_sign.count(),
+                "to_witness": to_witness.count(),
+                "orders_to_approve": approvable.count(),
+                "deliveries": orders.filter(
+                    status__in=[OrderStatus.ORDERED, OrderStatus.PARTIAL]
+                ).count(),
+                "my_orders_open": orders.filter(
+                    requested_by=user, status__in=OrderStatus.OPEN
+                ).count(),
+                "inbox": inbox_count,
+            },
+            "recent": [brief(e) for e in mine.select_related("owner").order_by("-updated_at")[:6]],
+            "to_witness": [brief(e) for e in to_witness.select_related("owner")[:5]],
+            "to_sign": [brief(e) for e in to_sign.select_related("owner")[:5]],
+            "campaigns": [
+                {"id": str(c.id), "title": c.title, "done": c.runs_done, "total": c.runs_total}
+                for c in campaigns
+            ],
+        }
+    )

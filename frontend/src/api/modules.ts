@@ -160,6 +160,7 @@ export interface ExperimentSummary {
   witnessed_at: string | null
   best_yield: number | null
   created_at: string
+  updated_at: string
 }
 export type ComponentRole = 'reactant' | 'reagent' | 'catalyst' | 'solvent' | 'product'
 export interface Component {
@@ -188,6 +189,49 @@ export interface Component {
   registered_barcode: string
   consumed: boolean
   notes: string
+  characterization: Partial<Record<CharKey, string>>
+}
+export type CharKey = 'appearance' | 'mp' | 'rf' | 'nmr_1h' | 'nmr_13c' | 'hrms' | 'ir' | 'other'
+export interface SafetyReport {
+  warnings: { level: 'danger' | 'warning' | 'info'; title: string; detail: string; components: string[] }[]
+  pictograms: string[]
+  h_statements: string[]
+  ppe: string[]
+  summary: string
+}
+export interface Spectrum {
+  title: string
+  data_type: string
+  x_units: string
+  y_units: string
+  reverse_x: boolean
+  n: number
+  points: { x: number; y: number }[]
+}
+export interface Instrument {
+  id: string
+  group: string | null
+  group_name: string
+  name: string
+  kind: string
+  token_prefix: string
+  is_active: boolean
+  last_seen: string | null
+  pending: number
+  token?: string
+}
+export interface InboxFile {
+  id: string
+  instrument: string
+  instrument_name: string
+  file: string
+  name: string
+  size: number
+  sha256: string
+  status: 'pending' | 'assigned' | 'ignored'
+  experiment: string | null
+  experiment_code: string
+  created_at: string
 }
 export interface Attachment {
   id: string

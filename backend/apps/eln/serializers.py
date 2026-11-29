@@ -83,6 +83,7 @@ class ComponentSerializer(serializers.ModelSerializer):
             "registered_barcode",
             "consumed",
             "notes",
+            "characterization",
         ]
         read_only_fields = ["yield_percent", "registered_container", "consumed"]
 

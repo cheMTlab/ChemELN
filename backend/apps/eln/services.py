@@ -325,6 +325,9 @@ def content_snapshot(experiment: Experiment) -> dict:
                 "volume_ml": c.volume_ml,
                 "actual_mass_mg": c.actual_mass_mg,
                 "yield_percent": c.yield_percent,
+                "characterization": json.dumps(c.characterization, sort_keys=True)
+                if c.characterization
+                else None,
                 "container": c.container.barcode if c.container else None,
             }.items()
         }

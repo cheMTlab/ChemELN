@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "apps.eln",
     "apps.screening",
     "apps.bio",
+    "apps.instruments",
 ]
 
 MIDDLEWARE = [

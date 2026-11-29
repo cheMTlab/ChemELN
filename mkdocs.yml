@@ -11,7 +11,9 @@ nav:
   - Lab notebook (ELN): eln.md
   - Reaction screening: screening.md
   - Biology, plates & assays: bio.md
+  - Instruments & spectra: instruments.md
   - Using the inventory: inventory.md
+  - Scanning & stock-taking: scanning.md
   - Reagent orders: orders.md
   - People & permissions: permissions.md
   - Data safety: data-safety.md

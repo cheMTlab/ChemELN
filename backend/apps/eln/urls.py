@@ -13,5 +13,6 @@ router.register("comments", views.CommentViewSet, basename="comment")
 
 urlpatterns = [
     path("eln/ledger/", views.ledger_status, name="eln-ledger"),
+    path("dashboard/", views.dashboard, name="dashboard"),
     path("", include(router.urls)),
 ]

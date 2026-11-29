@@ -13,12 +13,14 @@ import Dashboard from './pages/Dashboard'
 import ExperimentPage from './pages/eln/ExperimentPage'
 import Notebook from './pages/eln/Notebook'
 import Import from './pages/Import'
+import Instruments from './pages/Instruments'
 import Inventory from './pages/Inventory'
 import Locations from './pages/Locations'
 import Login from './pages/Login'
 import NewContainer from './pages/NewContainer'
 import Orders from './pages/orders/Orders'
 import CampaignPage from './pages/screening/CampaignPage'
+import Stocktake from './pages/Stocktake'
 import Campaigns from './pages/screening/Campaigns'
 
 export default function App() {
@@ -65,6 +67,8 @@ export default function App() {
         <Route path="import" element={<Import />} />
         <Route path="orders" element={<Orders />} />
         <Route path="people" element={<Users />} />
+        <Route path="stocktake" element={<Stocktake />} />
+        <Route path="instruments" element={<Instruments />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

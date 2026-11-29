@@ -17,7 +17,7 @@ import {
 import { useDebouncedValue } from '@mantine/hooks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { api, post } from '../../api/client'
 import type { Experiment, ExperimentSummary, Project, Template } from '../../api/modules'
@@ -34,12 +34,13 @@ const KINDS = [
 ]
 
 export default function Notebook() {
+  const [params0, setParams0] = useSearchParams()
   const [project, setProject] = useState<string | null>(null)
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(params0.get('q') ?? '')
   const [dq] = useDebouncedValue(q, 250)
   const [status, setStatus] = useState<string | null>(null)
-  const [mine, setMine] = useState(false)
-  const [newExp, setNewExp] = useState(false)
+  const [mine, setMine] = useState(params0.get('mine') === '1')
+  const [newExp, setNewExp] = useState(params0.get('new') === '1')
   const [newProject, setNewProject] = useState(false)
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => api<Page<Project>>('/api/projects/') })
   const params = new URLSearchParams({ q: dq })
@@ -143,7 +144,7 @@ export default function Notebook() {
           {exps.data?.count === 0 && <Text c="dimmed">No experiments yet.</Text>}
         </Stack>
       </Grid.Col>
-      <NewExperiment opened={newExp} onClose={() => setNewExp(false)} project={project} projects={projects.data?.results ?? []} />
+      <NewExperiment opened={newExp} onClose={() => { setNewExp(false); setParams0({}) }} project={project} projects={projects.data?.results ?? []} />
       <NewProject opened={newProject} onClose={() => setNewProject(false)} />
     </Grid>
   )

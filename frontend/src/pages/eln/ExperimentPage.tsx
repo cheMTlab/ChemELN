@@ -1,57 +1,70 @@
 import {
-  ActionIcon,
   Alert,
   Anchor,
   Badge,
+  Box,
   Button,
   Card,
   Code,
-  FileInput,
+  Divider,
+  Grid,
   Group,
   Menu,
   Modal,
-  NumberInput,
-  Radio,
   ScrollArea,
-  Select,
+  SegmentedControl,
+  SimpleGrid,
   Stack,
-  Table,
-  Tabs,
   TagsInput,
   Text,
   TextInput,
-  Textarea,
-  Timeline,
+  ThemeIcon,
   Title,
-  Tooltip,
+  UnstyledButton,
 } from '@mantine/core'
+import {
+  IconAlertTriangle,
+  IconArrowLeft,
+  IconCheck,
+  IconChevronDown,
+  IconCopy,
+  IconDownload,
+  IconInfoCircle,
+  IconLock,
+  IconPencil,
+  IconPrinter,
+  IconShieldCheck,
+  IconSignature,
+  IconTrash,
+} from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { api, del, patch, post } from '../../api/client'
-import type { Component, ComponentRole, Experiment } from '../../api/modules'
+import type { Component, Experiment, SafetyReport } from '../../api/modules'
 import { hasRole, useApp } from '../../components/context'
-import {
-  CompoundPicker,
-  ContainerPicker,
-  fmt,
-  fmtDateTime,
-  LocationPicker,
-  notifyError,
-  notifyOk,
-  StatusBadge,
-} from '../../components/pickers'
-import { ReactionScheme, SmilesImage } from '../../components/SmilesImage'
+import Hazards from '../../components/Hazards'
+import { fmt, fmtDate, fmtDateTime, notifyError, notifyOk } from '../../components/pickers'
+import { ReactionScheme } from '../../components/SmilesImage'
 import StructureEditorModal from '../../components/StructureEditorModal'
+import { DataFiles, Discussion, Products, ReagentTables, RegisterProduct, Section, TextBlock } from './parts'
 
-const ROLE_LABEL: Record<ComponentRole, string> = {
-  reactant: 'Reactant',
-  reagent: 'Reagent',
-  catalyst: 'Catalyst',
-  solvent: 'Solvent',
-  product: 'Product',
-}
+const STATUS = [
+  { value: 'planned', label: 'Planned' },
+  { value: 'in_progress', label: 'Running' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'failed', label: 'Failed' },
+]
+
+const NAV = [
+  { id: 'reaction', label: 'Reaction' },
+  { id: 'reagents', label: 'Reagents' },
+  { id: 'procedure', label: 'Procedure' },
+  { id: 'results', label: 'Results' },
+  { id: 'data', label: 'Data' },
+  { id: 'discussion', label: 'Discussion' },
+]
 
 export default function ExperimentPage() {
   const { id } = useParams()
@@ -60,9 +73,19 @@ export default function ExperimentPage() {
   const navigate = useNavigate()
   const key = ['experiment', id]
   const exp = useQuery({ queryKey: key, queryFn: () => api<Experiment>(`/api/experiments/${id}/`) })
-  const refresh = () => qc.invalidateQueries({ queryKey: key })
+  const safety = useQuery({
+    queryKey: ['safety', id, exp.data?.updated_at],
+    queryFn: () => api<SafetyReport>(`/api/experiments/${id}/safety/`),
+    enabled: !!exp.data,
+  })
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: key })
+    qc.invalidateQueries({ queryKey: ['safety', id] })
+  }
   const [drawing, setDrawing] = useState(false)
+  const [registering, setRegistering] = useState<Component | null>(null)
   const [verify, setVerify] = useState<null | { intact: boolean | null; content_hash: string }>(null)
+  const [smiles, setSmiles] = useState('')
 
   const update = useMutation({
     mutationFn: (body: Partial<Experiment>) => patch<Experiment>(`/api/experiments/${id}/`, body),
@@ -76,12 +99,7 @@ export default function ExperimentPage() {
     mutationFn: ({ path, body }: { path: string; body?: unknown }) => post<unknown>(`/api/experiments/${id}/${path}/`, body),
     onSuccess: (_d, { path }) => {
       notifyOk(
-        {
-          sign: 'Signed. The record is now locked.',
-          witness: 'Witnessed.',
-          'deduct-inventory': 'Amounts booked out of the inventory.',
-          'import-reaction': 'Reaction imported.',
-        }[path] ?? 'Done',
+        { sign: 'Signed. The record is now locked.', witness: 'Witnessed. Thank you.', 'deduct-inventory': 'Amounts booked out of the inventory.', 'import-reaction': 'Reaction imported.' }[path] ?? 'Done',
       )
       refresh()
     },
@@ -99,663 +117,316 @@ export default function ExperimentPage() {
   const locked = e.is_locked
   const editable = canWrite && !locked
   const isOwner = e.owner === me?.id
+  const limiting = e.components.find((c) => c.is_limiting)
+  const products = e.components.filter((c) => c.role === 'product')
+  const linked = e.components.filter((c) => c.container && c.role !== 'product')
+  const pendingDeduct = linked.filter((c) => !c.consumed)
 
   return (
-    <Stack>
-      <Group justify="space-between" align="start">
-        <div>
-          <Group gap="xs">
-            <Anchor component={Link} to="/eln" size="sm">
-              Notebook
-            </Anchor>
-            <Text size="sm" c="dimmed">
-              / {e.project_name || e.group_name}
-            </Text>
+    <Box>
+      {/* Header */}
+      <Anchor component={Link} to="/eln" size="sm" c="dimmed" className="ct-noprint">
+        <Group gap={4}><IconArrowLeft size={14} /> Notebook{e.project_name ? ` · ${e.project_name}` : ''}</Group>
+      </Anchor>
+      <Group justify="space-between" align="start" mt={6} mb="md" wrap="nowrap">
+        <div style={{ minWidth: 0 }}>
+          <Group gap="xs" mb={4}>
+            <Badge size="lg" variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{e.code}</Badge>
+            {locked && <Badge size="lg" color="teal" leftSection={<IconLock size={12} />}>{e.witnessed_at ? 'Signed & witnessed' : 'Signed'}</Badge>}
           </Group>
-          <Title order={2}>
-            {e.code} · {e.title}
-          </Title>
-          <Text size="sm" c="dimmed">
-            {e.owner_name} · {e.kind} · created {fmtDateTime(e.created_at)}
+          <EditableTitle value={e.title} disabled={!editable} onSave={(title) => update.mutate({ title })} />
+          <Text size="sm" c="dimmed" mt={4}>
+            {e.owner_name} · {e.group_name} · created {fmtDate(e.created_at)} · last change {fmtDateTime(e.updated_at)}
           </Text>
         </div>
-        <Group>
-          <Select
-            data={['planned', 'in_progress', 'completed', 'failed'].map((s) => ({ value: s, label: s.replace('_', ' ') }))}
-            value={e.status}
-            onChange={(s) => s && update.mutate({ status: s as Experiment['status'] })}
-            disabled={!canWrite}
-            w={150}
-          />
-          <Menu>
+        <Group gap="xs" wrap="nowrap" className="ct-noprint">
+          <Menu position="bottom-end" shadow="lg">
             <Menu.Target>
-              <Button variant="default">More</Button>
+              <Button variant="default" rightSection={<IconChevronDown size={14} />}>
+                {STATUS.find((s) => s.value === e.status)?.label}
+              </Button>
             </Menu.Target>
             <Menu.Dropdown>
-              <Menu.Item onClick={() => duplicate.mutate()}>Repeat / scale up (duplicate)</Menu.Item>
-              <Menu.Item onClick={() => window.print()}>Print / save as PDF</Menu.Item>
-              <Menu.Item
-                onClick={async () => setVerify(await api(`/api/experiments/${id}/verify/`))}
-              >
-                Verify signatures
-              </Menu.Item>
-              {!locked && isOwner && (
-                <Menu.Item
-                  color="red"
-                  onClick={async () => {
-                    if (!confirm('Delete this draft experiment?')) return
-                    try {
-                      await del(`/api/experiments/${id}/`)
-                      navigate('/eln')
-                    } catch (err) {
-                      notifyError(err)
-                    }
-                  }}
-                >
-                  Delete draft
+              {STATUS.map((s) => (
+                <Menu.Item key={s.value} disabled={!canWrite} onClick={() => update.mutate({ status: s.value as Experiment['status'] })} rightSection={s.value === e.status ? <IconCheck size={14} /> : null}>
+                  {s.label}
                 </Menu.Item>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
+          <Menu position="bottom-end" shadow="lg" width={230}>
+            <Menu.Target><Button variant="default">More</Button></Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item leftSection={<IconCopy size={15} />} onClick={() => duplicate.mutate()}>Repeat / scale up</Menu.Item>
+              <Menu.Item leftSection={<IconPrinter size={15} />} onClick={() => window.print()}>Print or save as PDF</Menu.Item>
+              <Menu.Item leftSection={<IconDownload size={15} />} component="a" href={`/api/experiments/${id}/rocrate/`}>Export RO-Crate (FAIR)</Menu.Item>
+              <Menu.Item leftSection={<IconShieldCheck size={15} />} onClick={async () => setVerify(await api(`/api/experiments/${id}/verify/`))}>Verify signatures</Menu.Item>
+              {!locked && isOwner && (
+                <>
+                  <Menu.Divider />
+                  <Menu.Item color="red" leftSection={<IconTrash size={15} />} onClick={async () => {
+                    if (!confirm('Delete this draft experiment?')) return
+                    try { await del(`/api/experiments/${id}/`); navigate('/eln') } catch (err) { notifyError(err) }
+                  }}>Delete draft</Menu.Item>
+                </>
               )}
             </Menu.Dropdown>
           </Menu>
           {!locked && isOwner && (
-            <Button
-              color="teal"
-              onClick={() =>
-                confirm('Sign this experiment? Its content becomes permanent; later notes go in as addenda.') &&
-                action.mutate({ path: 'sign' })
-              }
-            >
+            <Button leftSection={<IconSignature size={16} />} onClick={() => confirm('Sign this experiment? Its content becomes permanent; later notes are added as addenda.') && action.mutate({ path: 'sign' })}>
               Sign
             </Button>
           )}
           {locked && !e.witnessed_at && !isOwner && canWrite && (
-            <Button color="green" onClick={() => action.mutate({ path: 'witness' })}>
-              Witness
-            </Button>
+            <Button color="teal" leftSection={<IconSignature size={16} />} onClick={() => action.mutate({ path: 'witness' })}>Witness</Button>
           )}
         </Group>
       </Group>
-      {locked && (
-        <Alert color="teal" title="Signed record">
-          Signed by {e.signed_by_name} on {fmtDateTime(e.signed_at)}
-          {e.witnessed_at ? `, witnessed by ${e.witnessed_by_name} on ${fmtDateTime(e.witnessed_at)}` : ', waiting for a witness'}
-          . Content can no longer change. Use comments for addenda.
-        </Alert>
-      )}
-      <TagsInput
-        label="Tags"
-        value={e.tags}
-        onChange={(tags) => update.mutate({ tags })}
-        disabled={!canWrite}
-        placeholder="Add tag and press Enter"
-        maw={600}
-      />
-      <Tabs defaultValue={e.kind === 'synthesis' ? 'reaction' : 'procedure'} keepMounted={false}>
-        <Tabs.List>
-          <Tabs.Tab value="reaction">Reaction & stoichiometry</Tabs.Tab>
-          <Tabs.Tab value="procedure">Procedure & results</Tabs.Tab>
-          <Tabs.Tab value="files">Attachments ({e.attachments.length})</Tabs.Tab>
-          <Tabs.Tab value="audit">Signatures & comments ({e.comments.length})</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="reaction" pt="md">
-          <ReactionTab e={e} editable={editable} canWrite={canWrite} onDraw={() => setDrawing(true)} onChange={refresh} onUpdate={(b) => update.mutate(b)} onAction={(path, body) => action.mutate({ path, body })} />
-        </Tabs.Panel>
-        <Tabs.Panel value="procedure" pt="md">
-          <ProcedureTab e={e} editable={editable} onSave={(b) => update.mutate(b, { onSuccess: () => notifyOk('Saved') })} />
-        </Tabs.Panel>
-        <Tabs.Panel value="files" pt="md">
-          <Attachments e={e} editable={editable} onChange={refresh} />
-        </Tabs.Panel>
-        <Tabs.Panel value="audit" pt="md">
-          <Audit e={e} onChange={refresh} />
-        </Tabs.Panel>
-      </Tabs>
+
+      {/* Section navigation */}
+      <Box className="ct-noprint" mb="xl" style={{ position: 'sticky', top: 56, zIndex: 5, background: 'rgba(255,255,255,0.85)', backdropFilter: 'blur(12px)', marginInline: -8, paddingInline: 8, paddingBlock: 8 }}>
+        <ScrollArea type="never">
+          <SegmentedControl
+            size="sm"
+            value=""
+            onChange={(v) => document.getElementById(v)?.scrollIntoView({ behavior: 'smooth' })}
+            data={NAV.map((n) => ({ value: n.id, label: n.label }))}
+          />
+        </ScrollArea>
+      </Box>
+
+      <Grid gutter={32}>
+        <Grid.Col span={{ base: 12, lg: 8.5 }}>
+          <Section id="reaction" title="Reaction" subtitle="Draw it once: reagents and products are filled in from the drawing."
+            action={editable && (
+              <Button size="sm" variant="light" leftSection={<IconPencil size={15} />} onClick={() => setDrawing(true)}>
+                {e.reaction_smiles ? 'Edit drawing' : 'Draw reaction'}
+              </Button>
+            )}>
+            <Card>
+              {e.reaction_smiles ? (
+                <ScrollArea>
+                  <Box py="sm" style={{ display: 'flex', justifyContent: 'center' }}>
+                    <ReactionScheme smiles={e.reaction_smiles} />
+                  </Box>
+                </ScrollArea>
+              ) : (
+                <Stack align="center" py="xl" gap="xs">
+                  <Text c="dimmed">No reaction drawn yet.</Text>
+                  {editable && (
+                    <Group gap="xs">
+                      <Button onClick={() => setDrawing(true)}>Open the structure editor</Button>
+                      <TextInput placeholder="or paste reaction SMILES  A.B>>C" value={smiles} onChange={(ev) => setSmiles(ev.target.value)} w={280} />
+                      <Button variant="default" disabled={!smiles.includes('>')} onClick={() => action.mutate({ path: 'import-reaction', body: { reaction: smiles } })}>Import</Button>
+                    </Group>
+                  )}
+                </Stack>
+              )}
+              <Divider my="md" />
+              <Conditions e={e} editable={editable} onUpdate={(b) => update.mutate(b)} />
+            </Card>
+          </Section>
+
+          <Section id="reagents" title="Reagents" subtitle={limiting ? `Scale: ${fmt(limiting.mmol, 3)} mmol of ${limiting.name}` : 'Mark a limiting reagent and give its amount.'}>
+            <ReagentTables e={e} editable={editable} onChange={refresh} />
+          </Section>
+
+          <Section id="procedure" title="Procedure">
+            <TextBlock label="Aim" value={e.aim} editable={editable} placeholder="What should this experiment achieve?" minRows={2} onSave={(aim) => update.mutate({ aim })} />
+            <TextBlock label="Procedure" value={e.procedure} editable={editable} placeholder="Step by step, as you did it: order of addition, times, temperatures, colour changes…" minRows={6} onSave={(procedure) => update.mutate({ procedure })} />
+            <TextBlock label="Work-up & purification" value={e.workup} editable={editable} placeholder="Quench, extraction, drying, chromatography (eluent, Rf)…" onSave={(workup) => update.mutate({ workup })} />
+          </Section>
+
+          <Section id="results" title="Results">
+            <Products e={e} editable={editable} canWrite={canWrite} onChange={refresh} onRegister={setRegistering} />
+            <Box mt="md">
+              <TextBlock label="Observations" value={e.observations} editable={editable} placeholder="What did you see? TLC, colour, precipitate, gas evolution…" onSave={(observations) => update.mutate({ observations })} />
+              <TextBlock label="Conclusion" value={e.conclusion} editable={editable} placeholder="Outcome and next steps." minRows={2} onSave={(conclusion) => update.mutate({ conclusion })} />
+            </Box>
+          </Section>
+
+          <Section id="data" title="Data" subtitle="Spectra, chromatograms and photos. JCAMP-DX and CSV files open in the viewer.">
+            <DataFiles e={e} editable={editable} onChange={refresh} />
+          </Section>
+
+          <Section id="discussion" title="Discussion & signatures">
+            <Discussion e={e} onChange={refresh} />
+          </Section>
+        </Grid.Col>
+
+        {/* Sidebar */}
+        <Grid.Col span={{ base: 12, lg: 3.5 }} className="ct-noprint">
+          <Stack style={{ position: 'sticky', top: 120 }} gap="md">
+            <Card>
+              <Text className="ct-eyebrow" mb="xs">Summary</Text>
+              <SimpleGrid cols={2} spacing="xs">
+                <Stat label="Scale" value={limiting?.mmol ? `${fmt(limiting.mmol, 2)} mmol` : '—'} />
+                <Stat label="Yield" value={products[0]?.yield_percent != null ? `${fmt(products[0].yield_percent, 1)} %` : '—'} accent />
+                <Stat label="Isolated" value={products[0]?.actual_mass_mg ? `${fmt(products[0].actual_mass_mg, 0)} mg` : '—'} />
+                <Stat label="Theoretical" value={products[0]?.mass_mg ? `${fmt(products[0].mass_mg, 0)} mg` : '—'} />
+              </SimpleGrid>
+              <Divider my="sm" />
+              <TagsInput size="xs" placeholder="Add tag" value={e.tags} onChange={(tags) => update.mutate({ tags })} disabled={!canWrite} />
+            </Card>
+
+            <SafetyCard s={safety.data} />
+
+            {linked.length > 0 && (
+              <Card>
+                <Text className="ct-eyebrow" mb="xs">Inventory</Text>
+                <Text size="sm">{linked.length - pendingDeduct.length} of {linked.length} bottle(s) booked out.</Text>
+                {canWrite && pendingDeduct.length > 0 && (
+                  <Button fullWidth mt="sm" variant="light" onClick={() => action.mutate({ path: 'deduct-inventory' })}>Book out used amounts</Button>
+                )}
+              </Card>
+            )}
+
+            <Card>
+              <Text className="ct-eyebrow" mb="xs">Record</Text>
+              {locked ? (
+                <Stack gap={4}>
+                  <Text size="sm">Signed by <b>{e.signed_by_name}</b></Text>
+                  <Text size="xs" c="dimmed">{fmtDateTime(e.signed_at)}</Text>
+                  {e.witnessed_at ? (
+                    <>
+                      <Text size="sm" mt={4}>Witnessed by <b>{e.witnessed_by_name}</b></Text>
+                      <Text size="xs" c="dimmed">{fmtDateTime(e.witnessed_at)}</Text>
+                    </>
+                  ) : (
+                    <Text size="sm" c="orange" mt={4}>Waiting for a witness</Text>
+                  )}
+                </Stack>
+              ) : (
+                <Text size="sm" c="dimmed">Draft. Sign when complete to make it permanent.</Text>
+              )}
+              <Button fullWidth mt="sm" variant="default" leftSection={<IconDownload size={15} />} component="a" href={`/api/experiments/${id}/rocrate/`}>
+                Export RO-Crate
+              </Button>
+            </Card>
+          </Stack>
+        </Grid.Col>
+      </Grid>
+
       <StructureEditorModal
         opened={drawing}
         onClose={() => setDrawing(false)}
         editorKind={config.structure_editor}
         initialMolfile={e.reaction_rxn || undefined}
         mode="reaction"
-        title="Draw the reaction (reactants → products)"
+        title="Draw the reaction: reactants → products"
         submitLabel="Use reaction"
         onSubmit={(rxn) => action.mutate({ path: 'import-reaction', body: { reaction: rxn, replace: true } })}
       />
+      <RegisterProduct component={registering} onClose={() => setRegistering(null)} onDone={refresh} />
       <Modal opened={!!verify} onClose={() => setVerify(null)} title="Signature verification">
         {verify && (
           <Stack>
-            {verify.intact === null ? (
-              <Text>Not signed yet.</Text>
-            ) : verify.intact ? (
-              <Alert color="green">The stored content matches every signature.</Alert>
+            {verify.intact === null ? <Text>Not signed yet.</Text> : verify.intact ? (
+              <Alert color="teal" icon={<IconShieldCheck />}>The stored content matches every signature.</Alert>
             ) : (
-              <Alert color="red">The content has changed since it was signed!</Alert>
+              <Alert color="red" icon={<IconAlertTriangle />}>The content has changed since it was signed!</Alert>
             )}
-            <Text size="xs">Current content hash:</Text>
+            <Text size="xs" c="dimmed">Current content hash</Text>
             <Code block>{verify.content_hash}</Code>
           </Stack>
         )}
       </Modal>
-    </Stack>
+    </Box>
   )
 }
 
-// --- reaction ----------------------------------------------------------------------------
-
-function ReactionTab({
-  e,
-  editable,
-  canWrite,
-  onDraw,
-  onChange,
-  onUpdate,
-  onAction,
-}: {
-  e: Experiment
-  editable: boolean
-  canWrite: boolean
-  onDraw: () => void
-  onChange: () => void
-  onUpdate: (b: Partial<Experiment>) => void
-  onAction: (path: string, body?: unknown) => void
-}) {
-  const [smiles, setSmiles] = useState('')
-  const [registering, setRegistering] = useState<Component | null>(null)
-  const linked = e.components.filter((c) => c.container && !c.consumed && c.role !== 'product')
+function EditableTitle({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value)
+  useEffect(() => setV(value), [value])
+  if (disabled) return <Title order={1} fz={30}>{value}</Title>
   return (
-    <Stack>
-      <Card withBorder>
-        <Group justify="space-between" mb="xs">
-          <Text fw={600}>Reaction scheme</Text>
-          {editable && (
-            <Group>
-              <Button size="xs" onClick={onDraw}>
-                {e.reaction_smiles ? 'Edit drawing' : 'Draw reaction'}
-              </Button>
-              <TextInput
-                size="xs"
-                placeholder="…or paste reaction SMILES  A.B>>C"
-                value={smiles}
-                onChange={(ev) => setSmiles(ev.target.value)}
-                w={260}
-              />
-              <Button size="xs" variant="light" disabled={!smiles.includes('>')} onClick={() => onAction('import-reaction', { reaction: smiles })}>
-                Import
-              </Button>
-            </Group>
-          )}
-        </Group>
-        {e.reaction_smiles ? (
-          <ScrollArea>
-            <ReactionScheme smiles={e.reaction_smiles} />
-          </ScrollArea>
-        ) : (
-          <Text c="dimmed" size="sm">
-            Draw the reaction in the structure editor: reactants and products become rows of the
-            stoichiometry table, with molar masses filled in.
-          </Text>
-        )}
-        <Group grow mt="md">
-          <Conditions e={e} editable={editable} onUpdate={onUpdate} />
-        </Group>
-      </Card>
-      <Stoichiometry e={e} editable={editable} onChange={onChange} onRegister={setRegistering} />
-      {canWrite && linked.length > 0 && (
-        <Alert color="blue" title="Inventory">
-          <Group justify="space-between">
-            <Text size="sm">
-              {linked.length} row(s) are linked to bottles in the inventory. When you have weighed them out, book
-              the amounts out so stock levels stay correct.
-            </Text>
-            <Button onClick={() => onAction('deduct-inventory')}>Deduct from inventory</Button>
-          </Group>
-        </Alert>
-      )}
-      <RegisterProduct component={registering} onClose={() => setRegistering(null)} onDone={onChange} />
-    </Stack>
+    <TextInput
+      variant="unstyled"
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => v.trim() && v !== value && onSave(v)}
+      styles={{ input: { fontSize: 30, fontWeight: 600, letterSpacing: '-0.02em', height: 44, padding: 0 } }}
+    />
+  )
+}
+
+function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+  return (
+    <Box p="xs" style={{ background: '#f5f5f7', borderRadius: 10 }}>
+      <Text size="11px" c="dimmed">{label}</Text>
+      <Text fw={600} c={accent ? 'apple' : undefined}>{value}</Text>
+    </Box>
   )
 }
 
 function Conditions({ e, editable, onUpdate }: { e: Experiment; editable: boolean; onUpdate: (b: Partial<Experiment>) => void }) {
-  const [v, setV] = useState({ temperature: e.temperature, duration: e.duration, atmosphere: e.atmosphere, solvent: e.solvent })
-  useEffect(() => setV({ temperature: e.temperature, duration: e.duration, atmosphere: e.atmosphere, solvent: e.solvent }), [e])
-  const field = (k: keyof typeof v, label: string, ph: string) => (
-    <TextInput
-      label={label}
-      placeholder={ph}
-      value={v[k]}
-      disabled={!editable}
-      onChange={(ev) => setV({ ...v, [k]: ev.target.value })}
-      onBlur={() => v[k] !== e[k] && onUpdate({ [k]: v[k] })}
-    />
-  )
-  return (
-    <>
-      {field('temperature', 'Temperature', 'e.g. 80 °C, reflux')}
-      {field('duration', 'Time', 'e.g. 16 h')}
-      {field('atmosphere', 'Atmosphere', 'N₂, Ar, air')}
-      {field('solvent', 'Solvent (summary)', 'e.g. THF (0.2 M)')}
-    </>
-  )
-}
-
-const NUM_FIELDS: { key: keyof Component; label: string; digits: number; tip?: string }[] = [
-  { key: 'mw', label: 'MW', digits: 2, tip: 'g/mol' },
-  { key: 'equivalents', label: 'Eq.', digits: 3 },
-  { key: 'mmol', label: 'mmol', digits: 3 },
-  { key: 'mass_mg', label: 'Mass (mg)', digits: 2 },
-  { key: 'volume_ml', label: 'Vol. (mL)', digits: 3 },
-  { key: 'density', label: 'ρ (g/mL)', digits: 3 },
-  { key: 'molarity', label: 'c (M)', digits: 3, tip: 'For solutions' },
-  { key: 'purity', label: 'Purity %', digits: 1 },
-]
-
-function Stoichiometry({
-  e,
-  editable,
-  onChange,
-  onRegister,
-}: {
-  e: Experiment
-  editable: boolean
-  onChange: () => void
-  onRegister: (c: Component) => void
-}) {
-  const save = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: Partial<Component> }) => patch(`/api/reaction-components/${id}/`, body),
-    onSuccess: onChange,
-    onError: notifyError,
-  })
-  const remove = useMutation({
-    mutationFn: (id: string) => del(`/api/reaction-components/${id}/`),
-    onSuccess: onChange,
-    onError: notifyError,
-  })
-  const [adding, setAdding] = useState(false)
-  const rows = e.components
-  const limiting = rows.find((r) => r.is_limiting)?.id ?? ''
-  return (
-    <Card withBorder>
-      <Group justify="space-between" mb="xs">
-        <div>
-          <Text fw={600}>Stoichiometry</Text>
-          <Text size="xs" c="dimmed">
-            Set the scale on the limiting reagent (mass, volume or mmol) and equivalents on the others;
-            everything else is calculated. Products: enter the isolated mass to get the yield.
-          </Text>
-        </div>
-        {editable && (
-          <Button size="xs" variant="light" onClick={() => setAdding(true)}>
-            Add row
-          </Button>
-        )}
-      </Group>
-      <ScrollArea>
-        <Radio.Group value={limiting} onChange={(id) => save.mutate({ id, body: { is_limiting: true } })}>
-          <Table withColumnBorders fz="sm" miw={1100}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Lim.</Table.Th>
-                <Table.Th>Role</Table.Th>
-                <Table.Th>Substance</Table.Th>
-                <Table.Th>Bottle</Table.Th>
-                {NUM_FIELDS.map((f) => (
-                  <Table.Th key={f.key}>
-                    <Tooltip label={f.tip} disabled={!f.tip}>
-                      <span>{f.label}</span>
-                    </Tooltip>
-                  </Table.Th>
-                ))}
-                <Table.Th>Isolated (mg)</Table.Th>
-                <Table.Th>Yield</Table.Th>
-                <Table.Th />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {rows.map((c) => (
-                <Table.Tr key={c.id} bg={c.role === 'product' ? 'var(--mantine-color-green-light)' : undefined}>
-                  <Table.Td>{c.role !== 'product' && <Radio value={c.id} disabled={!editable} />}</Table.Td>
-                  <Table.Td>
-                    <Badge variant="light" size="sm" color={c.role === 'product' ? 'green' : 'gray'}>
-                      {ROLE_LABEL[c.role]}
-                    </Badge>
-                  </Table.Td>
-                  <Table.Td>
-                    <Group gap="xs" wrap="nowrap">
-                      {c.smiles && <SmilesImage smiles={c.smiles} width={70} height={50} />}
-                      <EditableText value={c.name} disabled={!editable} onSave={(name) => save.mutate({ id: c.id, body: { name } })} />
-                    </Group>
-                  </Table.Td>
-                  <Table.Td>
-                    {c.container_barcode ? (
-                      <Text size="xs">
-                        {c.container_barcode}
-                        <br />
-                        <Text span c="dimmed" size="xs">
-                          {c.consumed ? 'deducted' : `${c.container_left} left`}
-                        </Text>
-                      </Text>
-                    ) : (
-                      c.role !== 'product' && editable && (
-                        <ContainerPicker size="xs" value={null} w={170} onChange={(container) => container && save.mutate({ id: c.id, body: { container } })} />
-                      )
-                    )}
-                    {c.registered_barcode && <Badge color="green" size="xs">{c.registered_barcode}</Badge>}
-                  </Table.Td>
-                  {NUM_FIELDS.map((f) => (
-                    <Table.Td key={f.key}>
-                      <NumCell
-                        value={c[f.key] as number | null}
-                        digits={f.digits}
-                        disabled={!editable || (c.role === 'product' && ['volume_ml', 'density', 'molarity'].includes(f.key))}
-                        onSave={(val) => save.mutate({ id: c.id, body: { [f.key]: val } })}
-                      />
-                    </Table.Td>
-                  ))}
-                  <Table.Td>
-                    {c.role === 'product' && (
-                      <NumCell value={c.actual_mass_mg} digits={2} disabled={!editable} onSave={(val) => save.mutate({ id: c.id, body: { actual_mass_mg: val } })} />
-                    )}
-                  </Table.Td>
-                  <Table.Td>
-                    {c.yield_percent !== null && <b>{fmt(c.yield_percent, 1)} %</b>}
-                  </Table.Td>
-                  <Table.Td>
-                    <Group gap={4} wrap="nowrap">
-                      {c.role === 'product' && !c.registered_barcode && c.actual_mass_mg && (
-                        <Button size="compact-xs" variant="light" color="green" onClick={() => onRegister(c)}>
-                          To inventory
-                        </Button>
-                      )}
-                      {editable && !c.consumed && (
-                        <ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove.mutate(c.id)} title="Remove row">
-                          ×
-                        </ActionIcon>
-                      )}
-                    </Group>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Radio.Group>
-      </ScrollArea>
-      <AddComponent experimentId={e.id} opened={adding} onClose={() => setAdding(false)} onDone={onChange} />
-    </Card>
-  )
-}
-
-function NumCell({ value, digits, disabled, onSave }: { value: number | null; digits: number; disabled?: boolean; onSave: (v: number | null) => void }) {
-  const [v, setV] = useState<string | number>(value ?? '')
-  useEffect(() => setV(value === null ? '' : Number(value.toFixed(digits))), [value, digits])
-  if (disabled) return <Text size="sm">{fmt(value, digits)}</Text>
-  return (
-    <NumberInput
-      size="xs"
-      w={90}
-      hideControls
-      value={v}
-      decimalScale={digits + 2}
-      onChange={setV}
-      onBlur={() => {
-        const next = v === '' ? null : Number(v)
-        if (next !== value && !(next !== null && value !== null && Math.abs(next - value) < 10 ** -digits)) onSave(next)
-      }}
-    />
-  )
-}
-
-function EditableText({ value, disabled, onSave }: { value: string; disabled?: boolean; onSave: (v: string) => void }) {
-  const [v, setV] = useState(value)
-  useEffect(() => setV(value), [value])
-  if (disabled) return <Text size="sm">{value}</Text>
-  return <TextInput size="xs" value={v} w={150} onChange={(e) => setV(e.target.value)} onBlur={() => v !== value && onSave(v)} />
-}
-
-function AddComponent({ experimentId, opened, onClose, onDone }: { experimentId: string; opened: boolean; onClose: () => void; onDone: () => void }) {
-  const [v, setV] = useState({ role: 'reagent' as ComponentRole, compound: null as string | null, container: null as string | null, name: '', smiles: '', equivalents: 1 as number | '' })
-  const add = useMutation({
-    mutationFn: () => post('/api/reaction-components/', { experiment: experimentId, ...v, equivalents: v.equivalents === '' ? null : v.equivalents }),
-    onSuccess: () => {
-      onDone()
-      onClose()
-      setV({ ...v, compound: null, container: null, name: '', smiles: '' })
-    },
-    onError: notifyError,
-  })
-  return (
-    <Modal opened={opened} onClose={onClose} title="Add a row">
-      <Stack>
-        <Select label="Role" data={Object.entries(ROLE_LABEL).map(([value, label]) => ({ value, label }))} value={v.role} onChange={(r) => r && setV({ ...v, role: r as ComponentRole })} />
-        {v.role !== 'product' && (
-          <ContainerPicker label="From a bottle in the inventory (recommended)" value={v.container} onChange={(c) => setV({ ...v, container: c })} />
-        )}
-        <CompoundPicker label="…or a compound" value={v.compound} onChange={(c) => setV({ ...v, compound: c })} />
-        <Group grow>
-          <TextInput label="…or a name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />
-          <TextInput label="SMILES" value={v.smiles} onChange={(e) => setV({ ...v, smiles: e.target.value })} />
-        </Group>
-        <NumberInput label="Equivalents" value={v.equivalents} onChange={(x) => setV({ ...v, equivalents: x === '' ? '' : Number(x) })} />
-        <Button onClick={() => add.mutate()} disabled={!v.container && !v.compound && !v.name && !v.smiles}>
-          Add
-        </Button>
-      </Stack>
-    </Modal>
-  )
-}
-
-function RegisterProduct({ component, onClose, onDone }: { component: Component | null; onClose: () => void; onDone: () => void }) {
-  const [name, setName] = useState('')
-  const [location, setLocation] = useState<string | null>(null)
-  const reg = useMutation({
-    mutationFn: () => post<{ barcode: string }>(`/api/reaction-components/${component!.id}/register/`, { name, location }),
-    onSuccess: (c) => {
-      notifyOk(`Product stored as ${c.barcode}`)
-      onDone()
-      onClose()
-    },
-    onError: notifyError,
-  })
-  return (
-    <Modal opened={!!component} onClose={onClose} title="Put the product into the inventory">
-      {component && (
-        <Stack>
-          {component.smiles && <SmilesImage smiles={component.smiles} width={200} height={140} />}
-          <Text size="sm">
-            {fmt(component.actual_mass_mg, 1)} mg {component.yield_percent !== null && `(${fmt(component.yield_percent, 1)} % yield)`} will be
-            stored as a new container labelled with this experiment's code.
-          </Text>
-          {!component.compound && (
-            <TextInput label="Compound name (new compound)" placeholder={component.name} value={name} onChange={(e) => setName(e.target.value)} />
-          )}
-          <LocationPicker label="Location" value={location} onChange={setLocation} />
-          <Button onClick={() => reg.mutate()} loading={reg.isPending}>
-            Create container
-          </Button>
-        </Stack>
-      )}
-    </Modal>
-  )
-}
-
-// --- procedure ---------------------------------------------------------------------------
-
-function ProcedureTab({ e, editable, onSave }: { e: Experiment; editable: boolean; onSave: (b: Partial<Experiment>) => void }) {
-  const pick = (x: Experiment) => ({
-    aim: x.aim,
-    procedure: x.procedure,
-    observations: x.observations,
-    workup: x.workup,
-    conclusion: x.conclusion,
-    started_on: x.started_on,
-    completed_on: x.completed_on,
-  })
+  const pick = (x: Experiment) => ({ temperature: x.temperature, duration: x.duration, atmosphere: x.atmosphere, solvent: x.solvent })
   const [v, setV] = useState(pick(e))
   useEffect(() => setV(pick(e)), [e])
-  const dirty = JSON.stringify(v) !== JSON.stringify(pick(e))
-  const area = (k: 'aim' | 'procedure' | 'observations' | 'workup' | 'conclusion', label: string, rows = 4) => (
-    <Textarea label={label} autosize minRows={rows} value={v[k]} readOnly={!editable} onChange={(ev) => setV({ ...v, [k]: ev.target.value })} />
-  )
+  const fields: { k: keyof typeof v; label: string; ph: string }[] = [
+    { k: 'temperature', label: 'Temperature', ph: '80 °C, reflux' },
+    { k: 'duration', label: 'Time', ph: '16 h' },
+    { k: 'atmosphere', label: 'Atmosphere', ph: 'N₂, Ar, air' },
+    { k: 'solvent', label: 'Solvent / concentration', ph: 'THF, 0.2 M' },
+  ]
   return (
-    <Stack>
-      <Group grow>
-        <TextInput label="Started" type="date" value={v.started_on ?? ''} readOnly={!editable} onChange={(ev) => setV({ ...v, started_on: ev.target.value || null })} />
-        <TextInput label="Finished" type="date" value={v.completed_on ?? ''} onChange={(ev) => setV({ ...v, completed_on: ev.target.value || null })} />
-      </Group>
-      {area('aim', 'Aim', 2)}
-      {area('procedure', 'Procedure', 8)}
-      {area('observations', 'Observations', 4)}
-      {area('workup', 'Work-up & purification', 3)}
-      {area('conclusion', 'Results & conclusion', 3)}
-      {(editable || dirty) && (
-        <Group>
-          <Button onClick={() => onSave(editable ? v : { completed_on: v.completed_on })} disabled={!dirty}>
-            Save
-          </Button>
-          {dirty && <Text size="sm" c="orange">Unsaved changes</Text>}
-        </Group>
-      )}
-    </Stack>
-  )
-}
-
-// --- attachments -------------------------------------------------------------------------
-
-function Attachments({ e, editable, onChange }: { e: Experiment; editable: boolean; onChange: () => void }) {
-  const [file, setFile] = useState<File | null>(null)
-  const [kind, setKind] = useState<string | null>('NMR')
-  const [description, setDescription] = useState('')
-  const upload = useMutation({
-    mutationFn: () => {
-      const fd = new FormData()
-      fd.append('experiment', e.id)
-      fd.append('file', file!)
-      fd.append('kind', kind ?? '')
-      fd.append('description', description)
-      return post('/api/attachments/', fd)
-    },
-    onSuccess: () => {
-      setFile(null)
-      setDescription('')
-      onChange()
-    },
-    onError: notifyError,
-  })
-  return (
-    <Stack>
-      {editable && (
-        <Group align="end">
-          <FileInput label="File" placeholder="Spectrum, chromatogram, photo…" value={file} onChange={setFile} w={280} />
-          <Select label="Type" data={['NMR', 'MS', 'IR', 'UV-Vis', 'HPLC', 'GC', 'X-ray', 'Photo', 'Other']} value={kind} onChange={setKind} w={120} />
-          <TextInput label="Description" value={description} onChange={(ev) => setDescription(ev.target.value)} w={260} />
-          <Button onClick={() => upload.mutate()} disabled={!file} loading={upload.isPending}>
-            Upload
-          </Button>
-        </Group>
-      )}
-      <Table>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>File</Table.Th>
-            <Table.Th>Type</Table.Th>
-            <Table.Th>Size</Table.Th>
-            <Table.Th>SHA-256</Table.Th>
-            <Table.Th>Uploaded</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {e.attachments.map((a) => (
-            <Table.Tr key={a.id}>
-              <Table.Td>
-                <Anchor href={a.file} target="_blank">
-                  {a.name}
-                </Anchor>
-                {a.description && <Text size="xs" c="dimmed">{a.description}</Text>}
-              </Table.Td>
-              <Table.Td>{a.kind}</Table.Td>
-              <Table.Td>{(a.size / 1024).toFixed(1)} kB</Table.Td>
-              <Table.Td>
-                <Code>{a.sha256.slice(0, 12)}…</Code>
-              </Table.Td>
-              <Table.Td>
-                <Text size="xs">
-                  {a.uploaded_by_name}, {fmtDateTime(a.created_at)}
-                </Text>
-              </Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-      {e.attachments.length === 0 && <Text c="dimmed">No files yet.</Text>}
-    </Stack>
-  )
-}
-
-// --- audit -------------------------------------------------------------------------------
-
-function Audit({ e, onChange }: { e: Experiment; onChange: () => void }) {
-  const [text, setText] = useState('')
-  const add = useMutation({
-    mutationFn: () => post('/api/comments/', { experiment: e.id, text }),
-    onSuccess: () => {
-      setText('')
-      onChange()
-    },
-    onError: notifyError,
-  })
-  return (
-    <Stack>
-      <Card withBorder>
-        <Text fw={600} mb="xs">
-          Signatures
-        </Text>
-        {e.signatures.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            Not signed. The author signs when the record is complete; a group colleague then witnesses it.
-          </Text>
+    <SimpleGrid cols={{ base: 2, md: 4 }} spacing="sm">
+      {fields.map((f) =>
+        editable ? (
+          <TextInput key={f.k} label={f.label} placeholder={f.ph} value={v[f.k]} onChange={(ev) => setV({ ...v, [f.k]: ev.target.value })} onBlur={() => v[f.k] !== e[f.k] && onUpdate({ [f.k]: v[f.k] })} />
         ) : (
-          <Timeline bulletSize={16}>
-            {e.signatures.map((s) => (
-              <Timeline.Item key={s.id} title={`${s.kind === 'sign' ? 'Signed' : 'Witnessed'} by ${s.user_name}`}>
-                <Text size="xs" c="dimmed">
-                  {fmtDateTime(s.created_at)} · ledger #{s.seq}
-                </Text>
-                <Text size="sm">“{s.meaning}”</Text>
-                <Code>{s.hash.slice(0, 24)}…</Code>
-              </Timeline.Item>
-            ))}
-          </Timeline>
-        )}
-      </Card>
-      <Card withBorder>
-        <Text fw={600} mb="xs">
-          Discussion {e.is_locked && '& addenda'}
-        </Text>
-        <Stack gap="xs">
-          {e.comments.map((c) => (
-            <Card key={c.id} padding="xs" bg="var(--mantine-color-default-hover)">
-              <Group gap="xs">
-                <Text size="sm" fw={500}>
-                  {c.author_name}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {fmtDateTime(c.created_at)}
-                </Text>
-                {c.is_addendum && <Badge size="xs">addendum</Badge>}
-              </Group>
-              <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-                {c.text}
-              </Text>
-            </Card>
-          ))}
-          <Textarea placeholder={e.is_locked ? 'Add an addendum (correction, extra observation)…' : 'Comment…'} value={text} onChange={(ev) => setText(ev.target.value)} autosize />
-          <Group>
-            <Button size="xs" onClick={() => add.mutate()} disabled={!text.trim()}>
-              Post
-            </Button>
-          </Group>
-        </Stack>
-      </Card>
-      <StatusBadge status={e.status} />
-    </Stack>
+          <div key={f.k}>
+            <Text size="xs" c="dimmed">{f.label}</Text>
+            <Text size="sm" fw={500}>{e[f.k] || '—'}</Text>
+          </div>
+        ),
+      )}
+    </SimpleGrid>
+  )
+}
+
+const LEVEL = {
+  danger: { color: 'red', icon: <IconAlertTriangle size={14} /> },
+  warning: { color: 'orange', icon: <IconAlertTriangle size={14} /> },
+  info: { color: 'blue', icon: <IconInfoCircle size={14} /> },
+}
+
+function SafetyCard({ s }: { s?: SafetyReport }) {
+  const [open, setOpen] = useState<number | null>(null)
+  if (!s) return null
+  return (
+    <Card>
+      <Group justify="space-between" mb="xs">
+        <Text className="ct-eyebrow">Safety check</Text>
+        {s.warnings.length === 0 && <ThemeIcon size="sm" radius="xl" color="teal" variant="light"><IconCheck size={12} /></ThemeIcon>}
+      </Group>
+      <Text size="sm" mb="xs">{s.summary}</Text>
+      <Stack gap={6}>
+        {s.warnings.map((w, i) => (
+          <UnstyledButton key={i} onClick={() => setOpen(open === i ? null : i)} style={{ borderRadius: 10, padding: 8, background: `var(--mantine-color-${LEVEL[w.level].color}-light)` }}>
+            <Group gap={6} wrap="nowrap" align="start">
+              <ThemeIcon size={20} radius="xl" color={LEVEL[w.level].color} variant="filled">{LEVEL[w.level].icon}</ThemeIcon>
+              <div>
+                <Text size="sm" fw={600} lh={1.3}>{w.title}</Text>
+                {open === i && (
+                  <>
+                    <Text size="xs" mt={2}>{w.detail}</Text>
+                    {w.components.length > 0 && <Text size="xs" c="dimmed" mt={2}>{w.components.join(', ')}</Text>}
+                  </>
+                )}
+              </div>
+            </Group>
+          </UnstyledButton>
+        ))}
+      </Stack>
+      {s.pictograms.length > 0 && (
+        <Group gap={4} mt="sm">
+          <Hazards pictograms={s.pictograms} />
+        </Group>
+      )}
+      <Group gap={4} mt="sm">
+        {s.ppe.map((p) => <Badge key={p} size="sm" color="gray">{p}</Badge>)}
+      </Group>
+    </Card>
   )
 }

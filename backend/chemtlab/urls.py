@@ -17,6 +17,7 @@ urlpatterns = [
     path("api/", include("apps.eln.urls")),
     path("api/", include("apps.screening.urls")),
     path("api/", include("apps.bio.urls")),
+    path("api/", include("apps.instruments.urls")),
 ]
 
 admin.site.site_header = "CheMTlab administration"

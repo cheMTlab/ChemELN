@@ -29,12 +29,12 @@ Chemistry groups need to know what they have, where it is, how dangerous it is, 
 |---|---|
 | M0 Foundations ✓ | Repo, Docker stack, accounts, institutions/groups/roles, API, CI |
 | M1 Inventory core ✓ | Compounds (RDKit), containers, locations, PubChem autofill, GHS, structure search, labels, import, **reagent orders** with approvals and budgets |
-| M2 Mobile PWA | Camera scanning, stock-taking, offline queue |
+| M2 Mobile PWA ✓ (first version) | Camera barcode/QR scanning, universal lookup, stock-taking with reconciliation, scans kept offline on the device |
 | M3 ELN ✓ (first version) | Projects, experiments, reaction drawing, stoichiometry linked to inventory, product registration, attachments, hash-chained signing/witnessing |
 | M4 Screening & optimization ✓ (phase a) | Campaigns, designs (factorial, LHS…), HTE well maps, two-layer models, suggestions with extrapolation warnings; **bio screening**: plasmids, strains, oligos, plates, Z′, IC50 |
-| M5 Smart assist | Storage incompatibility checks, hazard warnings, reminders, optional LLM features |
-| M6 Instruments | Drop-folder agent, JCAMP-DX/Bruker/mzML, spectra viewer |
-| M7 Federation & FAIR | RO-Crate, Zenodo/Chemotion publishing, cross-institution sharing |
+| M5 Smart assist ✓ (rules) | Reaction safety check (GHS, structure alerts, conditions, PPE), storage conflicts, inventory alerts; next: email reminders, optional local LLM |
+| M6 Instruments ✓ (first version) | `chemtlab-agent` drop-folder uploader with tokens, auto-matching by notebook code, inbox, JCAMP-DX/CSV spectrum viewer; next: Bruker/mzML parsers |
+| M7 Federation & FAIR (started) | RO-Crate export of experiments; next: Zenodo/Chemotion publishing, cross-institution sharing |
 
 ## Structure editor
 The default is **Ketcher** (Apache-2.0). Institutions that hold a ChemAxon licence can switch to **Marvin JS** (the editor Reaxys uses) by setting `STRUCTURE_EDITOR=marvinjs` and supplying the licensed files. CheMTlab cannot ship Marvin JS itself because it is proprietary.

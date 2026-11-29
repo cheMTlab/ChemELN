@@ -14,14 +14,17 @@ export function SmilesImage({ smiles, width = 140, height = 100 }: { smiles: str
   })
   if (!smiles) return null
   if (!q.data) return <Box w={width} h={height} />
+  // Scale the RDKit SVG to the box (it carries a viewBox), never overflowing narrow columns.
+  const svg = q.data.svg
+    .replace(/width='[^']*'/, "width='100%'")
+    .replace(/height='[^']*'/, "height='100%'")
+    .replace(/<rect[^>]*style='opacity:1.0;fill:#FFFFFF[^>]*><\/rect>/, '')
   return (
     <Box
       w={width}
-      h={height}
-      style={{ background: 'white', borderRadius: 6 }}
-      dangerouslySetInnerHTML={{
-        __html: q.data.svg.replace(/width='[^']*'/, `width='${width}'`).replace(/height='[^']*'/, `height='${height}'`),
-      }}
+      maw="100%"
+      style={{ aspectRatio: `${width} / ${height}` }}
+      dangerouslySetInnerHTML={{ __html: svg }}
     />
   )
 }

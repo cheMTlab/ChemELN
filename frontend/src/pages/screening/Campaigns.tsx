@@ -1,7 +1,7 @@
 import { Badge, Button, Card, Group, Modal, Progress, Select, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { api, post } from '../../api/client'
 import type { Campaign } from '../../api/modules'
@@ -17,7 +17,8 @@ export const EQUIPMENT = [
 ]
 
 export default function Campaigns() {
-  const [creating, setCreating] = useState(false)
+  const [sp] = useSearchParams()
+  const [creating, setCreating] = useState(sp.get('new') === '1')
   const list = useQuery({ queryKey: ['campaigns'], queryFn: () => api<Page<Campaign>>('/api/campaigns/') })
   return (
     <Stack>

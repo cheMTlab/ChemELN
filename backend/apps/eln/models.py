@@ -202,6 +202,11 @@ class ReactionComponent(BaseModel):
     )
     consumed = models.BooleanField(default=False, editable=False)
     notes = models.CharField(max_length=255, blank=True)
+    characterization = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Products: appearance, mp, rf, nmr_1h, nmr_13c, hrms, ir, other",
+    )
 
     class Meta:
         ordering = ["experiment", "position", "created_at"]

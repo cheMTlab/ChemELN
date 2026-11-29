@@ -27,7 +27,7 @@ import {
 } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { api, post } from '../../api/client'
 import type { Assay, Plate, PlateAnalysis, Well, WellRole } from '../../api/modules'
@@ -58,7 +58,8 @@ export function PlateList() {
   const qc = useQueryClient()
   const plates = useQuery({ queryKey: ['plates'], queryFn: () => api<Page<Plate>>('/api/plates/') })
   const assays = useQuery({ queryKey: ['assays'], queryFn: () => api<Page<Assay>>('/api/assays/') })
-  const [creating, setCreating] = useState(false)
+  const [sp] = useSearchParams()
+  const [creating, setCreating] = useState(sp.get('new') === '1')
   const [assayOpen, setAssayOpen] = useState(false)
   const [v, setV] = useState({ group: defaultGroup(me), name: '', format: '96', kind: 'assay', assay: null as string | null, template: null as string | null })
   const [a, setA] = useState({ group: defaultGroup(me), name: '', readout: 'absorbance', wavelength: '', unit: '', target: '', higher_is_active: false })

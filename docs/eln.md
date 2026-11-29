@@ -17,6 +17,35 @@
 8. **Attachments.** Upload NMR, MS, HPLC and other files. Each file is stored with its SHA-256 checksum.
 9. **Sign.** The record becomes immutable. A colleague from the group then **witnesses** it.
 
+## Page layout
+An experiment reads like a paper notebook page, from top to bottom: **Reaction → Reagents → Procedure → Results → Data → Discussion**. Use the bar under the title to jump between sections. The sidebar always shows:
+- **Summary**: scale, yield, isolated and theoretical mass, tags.
+- **Safety check** (rule-based). It warns about:
+  - pyrophoric or water-reactive reagents, especially when water is also present;
+  - an oxidiser combined with flammable materials;
+  - azides, diazo compounds, peroxides, polynitro compounds and isocyanates, detected from the structure;
+  - CMR and acutely toxic substances;
+  - extremely flammable solvents;
+  - old bottles of peroxide formers;
+  - high-temperature, cryogenic or pressurised conditions;
+  - large scale.
+
+  It also suggests PPE. It is a checklist aid, not a replacement for your risk assessment.
+- **Inventory**: how many linked bottles have been booked out.
+- **Record**: signature status, and **RO-Crate export**.
+
+## Characterisation
+Each product has fields for appearance, melting point, Rf, ¹H and ¹³C NMR, HRMS, IR and other data. These fields are part of the signed content.
+
+## FAIR export (RO-Crate)
+**Export RO-Crate** downloads a zip that contains:
+- `ro-crate-metadata.json` (JSON-LD/schema.org). It describes the experiment, its author (with ORCID), every chemical substance (SMILES, InChIKey, CAS, amounts, yield, characterisation), the files and the licence (CC BY 4.0);
+- the full notebook record as JSON, with the signature hashes;
+- the RXN file;
+- every attachment.
+
+It can be uploaded to Zenodo, the Chemotion Repository or any other RO-Crate-aware repository.
+
 ## Signatures and integrity
 - Signing stores a SHA-256 hash of the experiment's content in an append-only **signature ledger**. Each ledger entry includes the hash of the previous one (a hash chain).
 - **Verify signatures** recomputes the hash. Any change made behind the application's back, for example directly in the database, shows up as "content has changed".
