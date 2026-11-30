@@ -1,7 +1,6 @@
 /** Building blocks of the experiment page: reagent tables, products, data, discussion. */
 import {
   ActionIcon,
-  Anchor,
   Badge,
   Box,
   Button,
@@ -17,12 +16,10 @@ import {
   Select,
   SimpleGrid,
   Stack,
-  Table,
   Text,
   Textarea,
   TextInput,
   Timeline,
-  Tooltip,
 } from '@mantine/core'
 import {
   IconChartLine,
@@ -33,12 +30,11 @@ import {
   IconPaperclip,
   IconPlus,
   IconSignature,
-  IconTrash,
 } from '@tabler/icons-react'
 import { useMutation } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
 
-import { del, patch, post } from '../../api/client'
+import { patch, post } from '../../api/client'
 import type { CharKey, Component, ComponentRole, Experiment } from '../../api/modules'
 import { CompoundPicker, ContainerPicker, fmt, fmtDateTime, LocationPicker, notifyError, notifyOk } from '../../components/pickers'
 import { SmilesImage } from '../../components/SmilesImage'
@@ -99,138 +95,24 @@ export function NumCell({ value, digits, disabled, unit, onSave, w = 92 }: { val
 function EditableText({ value, disabled, onSave, placeholder }: { value: string; disabled?: boolean; onSave: (v: string) => void; placeholder?: string }) {
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
-  if (disabled) return <Text size="sm" fw={500}>{value || '—'}</Text>
-  return <TextInput size="xs" variant="unstyled" fw={500} placeholder={placeholder} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => v !== value && onSave(v)} styles={{ input: { fontWeight: 500, fontSize: 14 } }} />
-}
-
-// --- reagents ----------------------------------------------------------------------------
-
-const GROUPS: { roles: ComponentRole[]; title: string; addRole: ComponentRole; hint: string }[] = [
-  { roles: ['reactant'], title: 'Starting materials', addRole: 'reactant', hint: 'The limiting reagent sets the scale.' },
-  { roles: ['reagent', 'catalyst'], title: 'Reagents & catalysts', addRole: 'reagent', hint: 'Equivalents relative to the limiting reagent.' },
-  { roles: ['solvent'], title: 'Solvents', addRole: 'solvent', hint: 'Volume or concentration.' },
-]
-
-export function ReagentTables({ e, editable, onChange }: { e: Experiment; editable: boolean; onChange: () => void }) {
-  const save = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: Partial<Component> }) => patch(`/api/reaction-components/${id}/`, body),
-    onSuccess: onChange,
-    onError: notifyError,
-  })
-  const remove = useMutation({ mutationFn: (id: string) => del(`/api/reaction-components/${id}/`), onSuccess: onChange, onError: notifyError })
-  const [adding, setAdding] = useState<ComponentRole | null>(null)
-  const S = (c: Component, body: Partial<Component>) => save.mutate({ id: c.id, body })
-
+  if (disabled) return <Text size="md" fw={600} style={{ wordBreak: 'break-word' }}>{value || '—'}</Text>
   return (
-    <Stack gap="lg">
-      {GROUPS.map((g) => {
-        const rows = e.components.filter((c) => g.roles.includes(c.role))
-        const isSolvent = g.roles.includes('solvent')
-        if (!rows.length && !editable) return null
-        return (
-          <Card key={g.title} padding={0}>
-            <Group justify="space-between" px="lg" pt="md" pb="xs">
-              <div>
-                <Text fw={600}>{g.title}</Text>
-                <Text size="xs" c="dimmed">{g.hint}</Text>
-              </div>
-              {editable && (
-                <Button size="compact-sm" variant="subtle" leftSection={<IconPlus size={14} />} onClick={() => setAdding(g.addRole)}>
-                  Add
-                </Button>
-              )}
-            </Group>
-            {rows.length > 0 && (
-              <Table.ScrollContainer minWidth={860}>
-                <Table verticalSpacing={8} highlightOnHover>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Substance</Table.Th>
-                      <Table.Th ta="right">M (g/mol)</Table.Th>
-                      {!isSolvent && <Table.Th ta="right">Equiv.</Table.Th>}
-                      {!isSolvent && <Table.Th ta="right">n</Table.Th>}
-                      {!isSolvent && <Table.Th ta="right">m</Table.Th>}
-                      <Table.Th ta="right">V</Table.Th>
-                      <Table.Th ta="right">{isSolvent ? 'ρ' : 'ρ / c / purity'}</Table.Th>
-                      <Table.Th>Bottle</Table.Th>
-                      <Table.Th w={36} />
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {rows.map((c) => (
-                      <Table.Tr key={c.id}>
-                        <Table.Td>
-                          <Group gap="sm" wrap="nowrap">
-                            {c.smiles ? (
-                              <Box className="ct-structure" p={2}>
-                                <SmilesImage smiles={c.smiles} width={64} height={46} />
-                              </Box>
-                            ) : (
-                              <Box w={68} h={50} className="ct-structure" style={{ display: 'grid', placeItems: 'center' }}>
-                                <IconFlask size={18} color="#aeaeb2" />
-                              </Box>
-                            )}
-                            <div>
-                              <EditableText value={c.name} disabled={!editable} onSave={(name) => S(c, { name })} placeholder="Name" />
-                              <Group gap={4}>
-                                {c.is_limiting && <Badge size="xs" color="apple">limiting</Badge>}
-                                {c.role === 'catalyst' && <Badge size="xs" color="grape">catalyst</Badge>}
-                                {!c.is_limiting && editable && c.role === 'reactant' && (
-                                  <Anchor size="xs" c="dimmed" onClick={() => S(c, { is_limiting: true })}>set as limiting</Anchor>
-                                )}
-                              </Group>
-                            </div>
-                          </Group>
-                        </Table.Td>
-                        <Table.Td ta="right"><NumCell value={c.mw} digits={2} disabled={!editable} onSave={(mw) => S(c, { mw })} w={80} /></Table.Td>
-                        {!isSolvent && (
-                          <Table.Td ta="right">
-                            <NumCell value={c.equivalents} digits={2} disabled={!editable || c.is_limiting} onSave={(equivalents) => S(c, { equivalents })} w={70} />
-                          </Table.Td>
-                        )}
-                        {!isSolvent && <Table.Td ta="right"><NumCell value={c.mmol} digits={3} unit="mmol" disabled={!editable || (!c.is_limiting && c.equivalents !== null)} onSave={(mmol) => S(c, { mmol })} w={110} /></Table.Td>}
-                        {!isSolvent && <Table.Td ta="right"><NumCell value={c.mass_mg} digits={1} unit="mg" disabled={!editable || (!c.is_limiting && c.equivalents !== null)} onSave={(mass_mg) => S(c, { mass_mg })} w={110} /></Table.Td>}
-                        <Table.Td ta="right"><NumCell value={c.volume_ml} digits={3} unit="mL" disabled={!editable || (!isSolvent && !c.is_limiting && c.equivalents !== null)} onSave={(volume_ml) => S(c, { volume_ml })} w={100} /></Table.Td>
-                        <Table.Td ta="right">
-                          <Group gap={4} justify="flex-end" wrap="nowrap">
-                            <Tooltip label="Density (g/mL)"><span><NumCell value={c.density} digits={3} disabled={!editable} onSave={(density) => S(c, { density })} w={64} /></span></Tooltip>
-                            {!isSolvent && <Tooltip label="Concentration (mol/L), for solutions"><span><NumCell value={c.molarity} digits={2} unit="M" disabled={!editable} onSave={(molarity) => S(c, { molarity })} w={72} /></span></Tooltip>}
-                            {!isSolvent && <Tooltip label="Purity (%)"><span><NumCell value={c.purity} digits={1} unit="%" disabled={!editable} onSave={(purity) => S(c, { purity })} w={66} /></span></Tooltip>}
-                          </Group>
-                        </Table.Td>
-                        <Table.Td>
-                          {c.container_barcode ? (
-                            <div>
-                              <Text size="xs" ff="ui-monospace, Menlo, monospace">{c.container_barcode}</Text>
-                              <Text size="xs" c={c.consumed ? 'teal' : 'dimmed'}>{c.consumed ? '✓ booked out' : `${c.container_left} left`}</Text>
-                            </div>
-                          ) : editable ? (
-                            <ContainerPicker size="xs" variant="filled" placeholder="Link bottle…" value={null} w={190} onChange={(container) => container && S(c, { container })} />
-                          ) : (
-                            <Text size="xs" c="dimmed">—</Text>
-                          )}
-                        </Table.Td>
-                        <Table.Td>
-                          {editable && !c.consumed && (
-                            <ActionIcon variant="subtle" color="gray" size="sm" onClick={() => remove.mutate(c.id)} aria-label="Remove">
-                              <IconTrash size={14} />
-                            </ActionIcon>
-                          )}
-                        </Table.Td>
-                      </Table.Tr>
-                    ))}
-                  </Table.Tbody>
-                </Table>
-              </Table.ScrollContainer>
-            )}
-            {!rows.length && <Text size="sm" c="dimmed" px="lg" pb="md">None yet.</Text>}
-          </Card>
-        )
-      })}
-      <AddComponent experimentId={e.id} role={adding} onClose={() => setAdding(null)} onDone={onChange} />
-    </Stack>
+    <Textarea
+      variant="unstyled"
+      autosize
+      minRows={1}
+      className="ct-inline-edit"
+      placeholder={placeholder}
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => v !== value && onSave(v)}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); (e.currentTarget as HTMLTextAreaElement).blur() } }}
+      styles={{ input: { fontWeight: 600, fontSize: 16, padding: '2px 4px' } }}
+    />
   )
 }
+
+// --- adding rows ------------------------------------------------------------------------
 
 const ROLE_OPTIONS = [
   { value: 'reactant', label: 'Starting material' },
@@ -240,13 +122,13 @@ const ROLE_OPTIONS = [
   { value: 'product', label: 'Product' },
 ]
 
-export function AddComponent({ experimentId, role, onClose, onDone }: { experimentId: string; role: ComponentRole | null; onClose: () => void; onDone: () => void }) {
+export function AddComponent({ experimentId, step = 1, role, onClose, onDone }: { experimentId: string; step?: number; role: ComponentRole | null; onClose: () => void; onDone: () => void }) {
   const [v, setV] = useState({ role: 'reagent' as ComponentRole, compound: null as string | null, container: null as string | null, name: '', smiles: '', equivalents: 1 as number | '' })
   useEffect(() => {
     if (role) setV((x) => ({ ...x, role, equivalents: role === 'solvent' ? '' : role === 'catalyst' ? 0.05 : 1 }))
   }, [role])
   const add = useMutation({
-    mutationFn: () => post('/api/reaction-components/', { experiment: experimentId, ...v, equivalents: v.equivalents === '' ? null : v.equivalents }),
+    mutationFn: () => post('/api/reaction-components/', { experiment: experimentId, step, ...v, equivalents: v.equivalents === '' ? null : v.equivalents }),
     onSuccess: () => {
       onDone()
       onClose()
@@ -255,7 +137,7 @@ export function AddComponent({ experimentId, role, onClose, onDone }: { experime
     onError: notifyError,
   })
   return (
-    <Modal opened={!!role} onClose={onClose} title="Add to the reaction" size="md">
+    <Modal opened={!!role} onClose={onClose} title={`Add to step ${step}`} size="md">
       <Stack>
         <Select label="Role" data={ROLE_OPTIONS} value={v.role} onChange={(r) => r && setV({ ...v, role: r as ComponentRole })} />
         {v.role !== 'product' && (
@@ -289,8 +171,10 @@ const CHAR_FIELDS: { key: CharKey; label: string; placeholder: string; long?: bo
   { key: 'other', label: 'Other', placeholder: '[α]D, ee (HPLC), X-ray…' },
 ]
 
-export function Products({ e, editable, canWrite, onChange, onRegister }: { e: Experiment; editable: boolean; canWrite: boolean; onChange: () => void; onRegister: (c: Component) => void }) {
+export function Products({ e, editable, canWrite, onChange, onRegister, numbers = {} }: { e: Experiment; editable: boolean; canWrite: boolean; onChange: () => void; onRegister: (c: Component) => void; numbers?: Record<string, number> }) {
   const products = e.components.filter((c) => c.role === 'product')
+  const nSteps = 1 + (e.steps?.length ?? 0)
+  const [addStep, setAddStep] = useState(nSteps)
   const save = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Partial<Component> }) => patch(`/api/reaction-components/${id}/`, body),
     onSuccess: onChange,
@@ -309,7 +193,11 @@ export function Products({ e, editable, canWrite, onChange, onRegister }: { e: E
             </Grid.Col>
             <Grid.Col span={{ base: 12, md: 9 }}>
               <Group justify="space-between" align="start">
-                <div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <Group gap={6}>
+                    {nSteps > 1 && <Badge size="sm" variant="light" color={p.step === nSteps ? 'apple' : 'gray'}>Step {p.step}{p.step < nSteps ? ' · intermediate' : ' · final'}</Badge>}
+                    {p.smiles && numbers[p.smiles] !== undefined && <Badge size="sm" variant="outline" color="dark">{numbers[p.smiles]}</Badge>}
+                  </Group>
                   <EditableText value={p.name} disabled={!editable} onSave={(name) => save.mutate({ id: p.id, body: { name } })} placeholder="Product name" />
                   <Text size="xs" c="dimmed">
                     M = {fmt(p.mw, 2)} g/mol · theoretical {fmt(p.mmol, 3)} mmol = {fmt(p.mass_mg, 1)} mg
@@ -354,9 +242,12 @@ export function Products({ e, editable, canWrite, onChange, onRegister }: { e: E
           <Button variant="subtle" leftSection={<IconPlus size={14} />} onClick={() => setAdding(true)}>
             Add product
           </Button>
+          {nSteps > 1 && (
+            <Select size="xs" w={110} value={String(addStep)} onChange={(v) => v && setAddStep(Number(v))} data={Array.from({ length: nSteps }, (_, i) => ({ value: String(i + 1), label: `to step ${i + 1}` }))} />
+          )}
         </Group>
       )}
-      <AddComponent experimentId={e.id} role={adding ? 'product' : null} onClose={() => setAdding(false)} onDone={onChange} />
+      <AddComponent experimentId={e.id} step={addStep} role={adding ? 'product' : null} onClose={() => setAdding(false)} onDone={onChange} />
     </Stack>
   )
 }
@@ -495,7 +386,7 @@ export function DataFiles({ e, editable, onChange }: { e: Experiment; editable: 
                   {isSpectrumFile(a.name) ? <IconChartLine size={18} color="#0071e3" /> : <IconFile size={18} color="#6e6e73" />}
                 </Box>
                 <div style={{ minWidth: 0 }}>
-                  <Text size="sm" fw={500} truncate>{a.name}</Text>
+                  <Text size="sm" fw={500} lineClamp={2} title={a.name} style={{ wordBreak: 'break-all' }}>{a.name}</Text>
                   <Text size="xs" c="dimmed">{a.kind} · {(a.size / 1024).toFixed(1)} kB · {fmtDateTime(a.created_at)}</Text>
                 </div>
               </Group>

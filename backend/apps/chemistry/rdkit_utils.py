@@ -89,6 +89,27 @@ def tanimoto(smiles: str, query_fp) -> float:
     return DataStructs.TanimotoSimilarity(fingerprint(mol), query_fp)
 
 
+def to_svg_fixed(smiles: str, bond_length: float = 26) -> tuple[str, int, int]:
+    """SVG with a fixed bond length, sized to the molecule, so a scheme looks uniform."""
+    import re
+
+    mol = mol_from_input(smiles)
+    drawer = rdMolDraw2D.MolDraw2DSVG(-1, -1)
+    opts = drawer.drawOptions()
+    opts.fixedBondLength = bond_length
+    opts.padding = 0.06
+    opts.clearBackground = False
+    opts.addStereoAnnotation = True
+    opts.bondLineWidth = 1.6
+    opts.minFontSize = 11
+    rdMolDraw2D.PrepareAndDrawMolecule(drawer, mol)
+    drawer.FinishDrawing()
+    svg = drawer.GetDrawingText()
+    m = re.search(r"width='(\d+)px' height='(\d+)px'", svg)
+    w, h = (int(m.group(1)), int(m.group(2))) if m else (200, 120)
+    return svg, w, h
+
+
 def to_svg(text: str, width: int = 300, height: int = 200) -> str:
     mol = mol_from_input(text)
     drawer = rdMolDraw2D.MolDraw2DSVG(width, height)

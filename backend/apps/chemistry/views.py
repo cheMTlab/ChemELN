@@ -132,6 +132,27 @@ class SafetyDataSheetViewSet(viewsets.ModelViewSet):
     parser_classes = [MultiPartParser, FormParser]
 
 
+class DepictInput(serializers.Serializer):
+    smiles = serializers.ListField(child=serializers.CharField(allow_blank=True), max_length=40)
+    bond_length = serializers.FloatField(default=26, min_value=10, max_value=60)
+
+
+@extend_schema(request=DepictInput, responses=serializers.DictField())
+@api_view(["POST"])
+def depict_many(request):
+    """Draw several structures at the same bond length (for reaction schemes)."""
+    ser = DepictInput(data=request.data)
+    ser.is_valid(raise_exception=True)
+    items = []
+    for smi in ser.validated_data["smiles"]:
+        try:
+            svg, w, h = rdkit_utils.to_svg_fixed(smi, ser.validated_data["bond_length"])
+            items.append({"svg": svg, "width": w, "height": h})
+        except (rdkit_utils.InvalidStructure, ValueError, RuntimeError):
+            items.append({"svg": "", "width": 0, "height": 0})
+    return Response({"items": items})
+
+
 class StructureInput(serializers.Serializer):
     structure = serializers.CharField()
 

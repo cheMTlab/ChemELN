@@ -32,45 +32,103 @@ def _r(x, nd=4):
     return None if x is None else round(x, nd)
 
 
-def recalculate(experiment: Experiment) -> None:
-    """Fill in mmol / mass / volume from the limiting reagent and equivalents.
+AMOUNT_FIELDS = ("mass_mg", "volume_ml", "mmol")
+STEP_FIELDS = (
+    "title",
+    "reaction_smiles",
+    "reaction_rxn",
+    "temperature",
+    "duration",
+    "atmosphere",
+    "solvent",
+    "procedure",
+)
+
+
+def empty_step(title: str = "") -> dict:
+    return {f: "" for f in STEP_FIELDS} | {"title": title}
+
+
+def step_count(experiment: Experiment) -> int:
+    return 1 + len(experiment.steps or [])
+
+
+def recalculate(
+    experiment: Experiment, typed: ReactionComponent | None = None, typed_field: str = ""
+) -> None:
+    """Fill in mmol / mass / volume from the limiting reagent and equivalents, step by step.
 
     Rules (as chemists do it on paper):
-    * The limiting reactant sets the scale: its mmol comes from mass (or volume) if given.
-    * Every other row with equivalents gets mmol = scale × eq; mass = mmol × MW / purity;
+    * In every step the limiting reactant sets the scale: its mmol comes from what was typed
+      (mass, volume or mmol), or from the previous step's product when it is carried over.
+    * Every other row with equivalents gets mmol = scale Ã— eq; mass = mmol Ã— MW / purity;
       volume = mass / density, or mmol / molarity for solutions.
-    * Products: theoretical mmol = scale × eq (default 1); yield = actual mass / theoretical.
+    * When an amount is typed for any other row, its equivalents are worked out instead.
+    * Products: theoretical mmol = scale Ã— eq (default 1); yield = actual mass / theoretical.
     """
-    rows = list(experiment.components.all())
+    # query afresh: the experiment may carry a prefetched (stale) component list
+    rows = list(ReactionComponent.objects.filter(experiment=experiment))
+    if typed is not None and typed_field in AMOUNT_FIELDS:
+        typed = next((c for c in rows if c.pk == typed.pk), None)
+        if typed is not None:
+            for f in AMOUNT_FIELDS:  # the typed amount wins over the stale ones
+                if f != typed_field:
+                    setattr(typed, f, None)
+            typed.from_previous = False
+    previous_products: dict[str, ReactionComponent] = {}
+    for n in sorted({c.step for c in rows} | {1}):
+        step_rows = [c for c in rows if c.step == n]
+        _recalculate_step(step_rows, typed, previous_products)
+        previous_products = {
+            c.smiles: c for c in step_rows if c.role == ComponentRole.PRODUCT and c.smiles
+        }
+    for c in rows:
+        c.mmol, c.mass_mg, c.volume_ml = _r(c.mmol), _r(c.mass_mg, 3), _r(c.volume_ml, 4)
+        if c.equivalents is not None:
+            c.equivalents = _r(c.equivalents, 4)
+        c.save()
+
+
+def _recalculate_step(rows, typed, previous_products) -> None:
     limiting = next((c for c in rows if c.is_limiting), None) or next(
         (c for c in rows if c.role == ComponentRole.REACTANT and (c.mmol or c.mass_mg)), None
     )
     scale = None
     if limiting:
+        prev = previous_products.get(limiting.smiles)
+        if limiting.from_previous and prev is not None:
+            purity = (prev.product_purity or 100.0) / 100.0
+            if prev.actual_mass_mg and prev.mw:
+                limiting.mmol = prev.actual_mass_mg * purity / prev.mw
+            else:
+                limiting.mmol = prev.mmol
+            limiting.mass_mg = limiting.volume_ml = None
         _fill_from_amount(limiting)
         limiting.equivalents = 1.0
         scale = limiting.mmol
     for c in rows:
-        if c is limiting or scale is None:
-            if c is not limiting:
-                _fill_from_amount(c)
+        if c is limiting:
+            continue
+        if scale is None:
+            _fill_from_amount(c)
         elif c.role == ComponentRole.PRODUCT:
             c.mmol = scale * (c.equivalents or 1.0)
-            if c.mw:
-                c.mass_mg = c.mmol * c.mw  # theoretical
+            c.mass_mg = c.mmol * c.mw if c.mw else None  # theoretical
+        elif c is typed or (c.equivalents is None and any(getattr(c, f) for f in AMOUNT_FIELDS)):
+            _fill_from_amount(c)
+            if c.mmol and c.role != ComponentRole.SOLVENT:
+                c.equivalents = c.mmol / scale
         elif c.equivalents is not None:
             c.mmol = scale * c.equivalents
             _fill_mass_volume(c)
         else:
             _fill_from_amount(c)
+    for c in rows:
         if c.role == ComponentRole.PRODUCT:
             c.yield_percent = None
             if c.actual_mass_mg and c.mass_mg:
                 purity = (c.product_purity or 100.0) / 100.0
                 c.yield_percent = _r(100.0 * c.actual_mass_mg * purity / c.mass_mg, 1)
-    for c in rows:
-        c.mmol, c.mass_mg, c.volume_ml = _r(c.mmol), _r(c.mass_mg, 3), _r(c.volume_ml, 4)
-        c.save()
 
 
 def _fill_from_amount(c: ReactionComponent) -> None:
@@ -127,7 +185,7 @@ def fill_from_compound(c: ReactionComponent) -> None:
 
 
 def _parse_molarity(text: str) -> float | None:
-    """'1.0 M in THF' → 1.0"""
+    """'1.0 M in THF' â†’ 1.0"""
     import re
 
     m = re.search(r"(\d+(?:[.,]\d+)?)\s*M\b", text)
@@ -138,7 +196,7 @@ def _parse_molarity(text: str) -> float | None:
 
 
 def parse_reaction(text: str) -> tuple[list[str], list[str], list[str]]:
-    """RXN block or reaction SMILES → (reactant SMILES, agent SMILES, product SMILES)."""
+    """RXN block or reaction SMILES â†’ (reactant SMILES, agent SMILES, product SMILES)."""
     text = text or ""
     try:
         if "$RXN" in text:
@@ -192,14 +250,22 @@ def rxn_from_smiles(reaction_smiles: str) -> str:
 
 
 @transaction.atomic
-def import_reaction(experiment: Experiment, text: str, replace: bool = True) -> None:
+def import_reaction(experiment: Experiment, text: str, replace: bool = True, step: int = 1) -> None:
+    if not 1 <= step <= step_count(experiment):
+        raise ElnError(f"There is no step {step}.")
     reactants, agents, products = parse_reaction(text)
     if not (reactants or products):
         raise ElnError("The drawing contains no reactants or products.")
     if replace:
-        experiment.components.filter(container__isnull=True, consumed=False).delete()
+        experiment.components.filter(step=step, container__isnull=True, consumed=False).delete()
     pos = experiment.components.aggregate(m=Max("position"))["m"] or 0
-    first = True
+    previous = {
+        c.smiles: c
+        for c in experiment.components.filter(step=step - 1, role=ComponentRole.PRODUCT)
+        if c.smiles
+    }
+    carried = next((s for s in reactants if rdkit_utils.analyse(s).smiles in previous), None)
+    first = carried is None
     for role, items in (
         (ComponentRole.REACTANT, reactants),
         (ComponentRole.REAGENT, agents),
@@ -209,29 +275,69 @@ def import_reaction(experiment: Experiment, text: str, replace: bool = True) -> 
             pos += 1
             info = rdkit_utils.analyse(smi)
             compound = Compound.objects.filter(inchikey=info.inchikey).first()
+            prev = previous.get(info.smiles) if role == ComponentRole.REACTANT else None
+            is_carried = smi == carried
             c = ReactionComponent(
                 experiment=experiment,
                 role=role,
+                step=step,
                 position=pos,
                 smiles=info.smiles,
                 mw=info.mw,
                 compound=compound,
-                name=compound.name if compound else (common_name(info.smiles) or info.formula),
+                name=(prev.name if prev else "")
+                or (compound.name if compound else (common_name(info.smiles) or info.formula)),
                 equivalents=1.0,
-                is_limiting=role == ComponentRole.REACTANT and first,
+                is_limiting=role == ComponentRole.REACTANT and (first or is_carried),
+                from_previous=is_carried,
             )
             if role == ComponentRole.REACTANT:
                 first = False
             fill_from_compound(c)
             c.save()
-    experiment.reaction_smiles = (
-        ".".join(reactants) + ">" + ".".join(agents) + ">" + ".".join(products)
-    )
-    if "$RXN" in (text or ""):
-        experiment.reaction_rxn = text
+    smiles = ".".join(reactants) + ">" + ".".join(agents) + ">" + ".".join(products)
+    rxn = text if "$RXN" in (text or "") else rxn_from_smiles(smiles)
+    if step == 1:
+        experiment.reaction_smiles, experiment.reaction_rxn = smiles, rxn
+        experiment.save(update_fields=["reaction_smiles", "reaction_rxn", "updated_at"])
     else:
-        experiment.reaction_rxn = rxn_from_smiles(experiment.reaction_smiles)
-    experiment.save(update_fields=["reaction_smiles", "reaction_rxn", "updated_at"])
+        steps = list(experiment.steps)
+        steps[step - 2] = {
+            **empty_step(),
+            **steps[step - 2],
+            "reaction_smiles": smiles,
+            "reaction_rxn": rxn,
+        }
+        experiment.steps = steps
+        experiment.save(update_fields=["steps", "updated_at"])
+
+
+@transaction.atomic
+def add_step(experiment: Experiment, title: str = "") -> int:
+    experiment.steps = [*(experiment.steps or []), empty_step(title)]
+    experiment.save(update_fields=["steps", "updated_at"])
+    return step_count(experiment)
+
+
+@transaction.atomic
+def remove_step(experiment: Experiment, n: int) -> None:
+    if n < 2 or n > step_count(experiment):
+        raise ElnError("Only steps 2 and later can be removed.")
+    rows = experiment.components.filter(step=n)
+    if (
+        rows.filter(consumed=True).exists()
+        or rows.filter(registered_container__isnull=False).exists()
+    ):
+        raise ElnError("This step has amounts booked out or products in the inventory.")
+    rows.delete()
+    for c in experiment.components.filter(step__gt=n):
+        c.step -= 1
+        c.save(update_fields=["step"])
+    steps = list(experiment.steps)
+    steps.pop(n - 2)
+    experiment.steps = steps
+    experiment.save(update_fields=["steps", "updated_at"])
+    recalculate(experiment)
 
 
 # --- inventory links -----------------------------------------------------------------------
@@ -336,12 +442,15 @@ def content_snapshot(experiment: Experiment) -> dict:
         "started_on",
     ]
     data = {f: str(getattr(experiment, f) or "") for f in fields}
+    if experiment.steps:  # only present for multi-step records, so older hashes still match
+        data["steps"] = json.dumps(experiment.steps, sort_keys=True, ensure_ascii=False)
     data["owner"] = experiment.owner.email
     data["components"] = [
         {
             k: (str(v) if v is not None else None)
             for k, v in {
                 "role": c.role,
+                **({"step": c.step} if c.step != 1 else {}),
                 "name": c.name,
                 "smiles": c.smiles,
                 "mw": c.mw,

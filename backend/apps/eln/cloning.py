@@ -65,6 +65,7 @@ def clone(
         duration=src.duration,
         atmosphere=src.atmosphere,
         solvent=src.solvent,
+        steps=[dict(s) for s in (src.steps or [])],
         tags=list(src.tags),
     )
     copy.references.add(src)
@@ -89,6 +90,8 @@ def clone(
             molarity=c.molarity,
             equivalents=c.equivalents,
             is_limiting=c.is_limiting,
+            step=c.step,
+            from_previous=c.from_previous,
             mmol=(c.mmol if c.is_limiting or c.role == ComponentRole.SOLVENT else None)
             if keep_amounts
             else None,

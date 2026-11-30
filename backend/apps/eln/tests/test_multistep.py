@@ -1,0 +1,104 @@
+import pytest
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def exp(api, make_user, member_of, group):
+    u = make_user("ms@example.org", first_name="Multi", last_name="Step")
+    member_of(u)
+    api.force_authenticate(u)
+    res = api.post(
+        "/api/experiments/", {"group": str(group.id), "title": "Two steps"}, format="json"
+    )
+    return res.json()
+
+
+def _rows(api, exp):
+    return api.get(f"/api/experiments/{exp['id']}/").json()["components"]
+
+
+def test_typing_an_amount_sets_equivalents(api, exp):
+    res = api.post(
+        f"/api/experiments/{exp['id']}/import-reaction/",
+        {"reaction": "CC(=O)O.OCC>>CC(=O)OCC"},
+        format="json",
+    )
+    acid, ethanol, _ = res.json()["components"]
+    api.patch(f"/api/reaction-components/{acid['id']}/", {"mmol": 10}, format="json")
+    # mass of ethanol typed: 3 eq at 46.07 g/mol
+    api.patch(f"/api/reaction-components/{ethanol['id']}/", {"mass_mg": 1382.1}, format="json")
+    rows = {c["id"]: c for c in _rows(api, exp)}
+    assert rows[ethanol["id"]]["equivalents"] == pytest.approx(3.0, abs=0.01)
+    # then a volume typed for the limiting reagent wins over its old mass
+    api.patch(f"/api/reaction-components/{acid['id']}/", {"density": 1.049}, format="json")
+    api.patch(f"/api/reaction-components/{acid['id']}/", {"volume_ml": 1.145}, format="json")
+    rows = {c["id"]: c for c in _rows(api, exp)}
+    assert rows[acid["id"]]["mmol"] == pytest.approx(1.145 * 1.049 * 1000 / 60.052, rel=1e-3)
+    # ethanol keeps 3 eq, so its amount follows the new scale
+    assert rows[ethanol["id"]]["mmol"] == pytest.approx(3 * rows[acid["id"]]["mmol"], rel=1e-3)
+    # and equivalents typed again drive the amount
+    api.patch(f"/api/reaction-components/{ethanol['id']}/", {"equivalents": 2}, format="json")
+    rows = {c["id"]: c for c in _rows(api, exp)}
+    assert rows[ethanol["id"]]["mmol"] == pytest.approx(2 * rows[acid["id"]]["mmol"], rel=1e-3)
+
+
+def test_two_step_sequence_carries_the_product(api, exp):
+    base = f"/api/experiments/{exp['id']}"
+    api.post(f"{base}/import-reaction/", {"reaction": "CC(=O)O.OCC>>CC(=O)OCC"}, format="json")
+    acid, _, ester = _rows(api, exp)
+    api.patch(f"/api/reaction-components/{acid['id']}/", {"mmol": 10}, format="json")
+    api.patch(f"/api/reaction-components/{ester['id']}/", {"actual_mass_mg": 704.8}, format="json")
+
+    r = api.post(f"{base}/add-step/", {"title": "Reduction"}, format="json")
+    assert r.status_code == 201 and r.json()["step"] == 2
+    r = api.post(
+        f"{base}/import-reaction/",
+        {"reaction": "CCOC(C)=O.[Li+].[AlH4-]>>CCO", "step": 2},
+        format="json",
+    )
+    assert r.status_code == 200, r.json()
+    data = r.json()
+    assert data["steps"][0]["title"] == "Reduction"
+    assert (
+        ">>" not in data["steps"][0]["reaction_smiles"]
+        or "CCO" in data["steps"][0]["reaction_smiles"]
+    )
+    step1 = [c for c in data["components"] if c["step"] == 1]
+    step2 = [c for c in data["components"] if c["step"] == 2]
+    assert len(step1) == 3  # step 1 untouched by importing step 2
+    carried = next(c for c in step2 if c["is_limiting"])
+    assert carried["from_previous"] and carried["smiles"] == ester["smiles"]
+    # 704.8 mg of ethyl acetate (88.106 g/mol) = 8.0 mmol
+    assert carried["mmol"] == pytest.approx(8.0, abs=0.01)
+    # one limiting reagent per step
+    assert sum(c["is_limiting"] for c in data["components"]) == 2
+
+    # changing the isolated mass of step 1 updates step 2
+    api.patch(f"/api/reaction-components/{ester['id']}/", {"actual_mass_mg": 440.5}, format="json")
+    carried = next(c for c in _rows(api, exp) if c["id"] == carried["id"])
+    assert carried["mmol"] == pytest.approx(5.0, abs=0.01)
+
+    # conditions per step are edited through the steps list
+    steps = data["steps"]
+    steps[0]["temperature"] = "0 °C"
+    steps[0]["reaction_smiles"] = "C>>C"  # ignored
+    r = api.patch(base + "/", {"steps": steps}, format="json")
+    assert r.status_code == 200
+    assert r.json()["steps"][0]["temperature"] == "0 °C"
+    assert r.json()["steps"][0]["reaction_smiles"] != "C>>C"
+
+    # removing step 2 deletes its rows
+    r = api.post(f"{base}/remove-step/", {"step": 2}, format="json")
+    assert r.status_code == 200
+    assert r.json()["steps"] == [] and all(c["step"] == 1 for c in r.json()["components"])
+    assert api.post(f"{base}/remove-step/", {"step": 1}, format="json").status_code == 400
+
+
+def test_depict_many_same_scale(api, exp):
+    r = api.post(
+        "/api/chem/depict/", {"smiles": ["CCO", "c1ccccc1", "not a smiles"]}, format="json"
+    )
+    items = r.json()["items"]
+    assert items[0]["width"] > 0 and items[1]["height"] > items[0]["height"]
+    assert items[2]["svg"] == ""

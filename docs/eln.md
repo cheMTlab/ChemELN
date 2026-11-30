@@ -6,10 +6,13 @@
 ## A synthesis, step by step
 1. **New experiment.** Pick the group and project. Optionally start from a **template** (for example "Fischer esterification") that pre-fills the procedure and reagent rows.
 2. **Draw the reaction** in the structure editor, or paste a reaction SMILES (`A.B>>C`). Reactants and products become rows of the stoichiometry table, with molar masses calculated by RDKit.
-3. **Set the scale** on the limiting reagent by entering its mass, volume or mmol. Give the other rows **equivalents**. CheMTlab calculates the amounts from molar mass, density, purity and molarity:
-   - mmol;
-   - mass;
-   - volume. For solutions, volume comes from molarity, e.g. "1.0 M in THF".
+3. **Set the scale** on the limiting reagent by entering its mass, volume or mmol. For every other row, type whatever you know: **equivalents, mmol, mass or volume**. CheMTlab works out the rest from molar mass, density, purity and molarity:
+   - typing equivalents fills in mmol, mass and volume;
+   - typing a mass, volume or mmol works out the equivalents. For example, "I weighed 276 mg of K₂CO₃" becomes 2.0 equiv;
+   - for solutions, volume comes from molarity, e.g. "1.0 M in THF";
+   - for solvents, the reaction concentration (limiting reagent / volume) is shown under the volume.
+
+   Press Enter or click away to apply a value. Molar mass, density, concentration, purity, role and bottle are under the ⚙ button of each row.
 4. **Link bottles.** Choose the actual inventory container for each reagent. Density, purity and molarity are filled in from the bottle.
 5. **Deduct from inventory** once you have weighed everything out. The used amounts are booked out of the bottles, once per row, and logged in each bottle's history.
 6. **Results.** Enter the isolated mass to get the yield, corrected for purity. Choose **To inventory** to register the product as a new barcoded container. Its lot number is the notebook code.
@@ -17,8 +20,19 @@
 8. **Attachments.** Upload NMR, MS, HPLC and other files. Each file is stored with its SHA-256 checksum.
 9. **Sign.** The record becomes immutable. A colleague from the group then **witnesses** it.
 
+## Multi-step sequences
+Choose **Make it multi-step** (or **Add step**) under the reaction. Each step has its own scheme, conditions, reagent table and procedure.
+
+- If a starting material of a step is the product of the previous step, CheMTlab links them. Its amount comes from the **isolated mass** of that product (or the theoretical amount until you weigh it), and it is marked *from step 1*. If you change the isolated mass of step 1, step 2 rescales.
+- The **sequence overview** shows the whole route on one line: compounds numbered **1, 2, 3…**, with each step's reagents above the arrow and its yield below. It also gives the **overall yield**.
+- Results list the intermediates and the final product, each labelled with its step.
+- Steps can be renamed (e.g. "Boc deprotection") and removed. Step 1 cannot be removed.
+
+## Schemes
+Schemes are drawn as in ChemDraw. Every structure is drawn at the same bond length, with its compound number and name underneath. Reagents and catalysts (with equivalents) go above the arrow; solvent, temperature, time and atmosphere go below. A wide scheme scales down to fit the page. On a narrow screen it wraps instead of being cut off.
+
 ## Page layout
-An experiment reads like a paper notebook page, from top to bottom: **Reaction → Reagents → Procedure → Results → Data → Discussion**. Use the bar under the title to jump between sections. The sidebar always shows:
+An experiment reads like a paper notebook page, from top to bottom: **Reaction & reagents → Procedure → Results → Data → Discussion**. Use the bar under the title to jump between sections. The sidebar always shows:
 - **Summary**: scale, yield, isolated and theoretical mass, tags.
 - **Safety check** (rule-based). It warns about:
   - pyrophoric or water-reactive reagents, especially when water is also present;

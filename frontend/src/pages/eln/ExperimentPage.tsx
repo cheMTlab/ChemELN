@@ -31,7 +31,6 @@ import {
   IconDownload,
   IconInfoCircle,
   IconLock,
-  IconPencil,
   IconPrinter,
   IconShieldCheck,
   IconSignature,
@@ -46,12 +45,11 @@ import type { Component, Experiment, SafetyReport } from '../../api/modules'
 import { hasRole, useApp } from '../../components/context'
 import Hazards from '../../components/Hazards'
 import { fmt, fmtDate, fmtDateTime, notifyError, notifyOk } from '../../components/pickers'
-import { ReactionScheme } from '../../components/SmilesImage'
-import StructureEditorModal from '../../components/StructureEditorModal'
 import AssistantCard from '../../components/AssistantCard'
 import { CloneDialog, ScreenDialog } from './CloneScreen'
 import { useFederationStatus, ZenodoDialog } from '../Federation'
-import { DataFiles, Discussion, Products, ReagentTables, RegisterProduct, Section, TextBlock } from './parts'
+import { DataFiles, Discussion, Products, RegisterProduct, Section, TextBlock } from './parts'
+import ReactionSteps, { compoundNumbers, stepLabels } from './Steps'
 
 const STATUS = [
   { value: 'planned', label: 'Planned' },
@@ -61,8 +59,7 @@ const STATUS = [
 ]
 
 const NAV = [
-  { id: 'reaction', label: 'Reaction' },
-  { id: 'reagents', label: 'Reagents' },
+  { id: 'reaction', label: 'Reaction & reagents' },
   { id: 'procedure', label: 'Procedure' },
   { id: 'results', label: 'Results' },
   { id: 'data', label: 'Data' },
@@ -85,12 +82,10 @@ export default function ExperimentPage() {
     qc.invalidateQueries({ queryKey: key })
     qc.invalidateQueries({ queryKey: ['safety', id] })
   }
-  const [drawing, setDrawing] = useState(false)
   const [zenodo, setZenodo] = useState(false)
   const fed = useFederationStatus()
   const [registering, setRegistering] = useState<Component | null>(null)
   const [verify, setVerify] = useState<null | { intact: boolean | null; content_hash: string }>(null)
-  const [smiles, setSmiles] = useState('')
   const [cloning, setCloning] = useState(false)
   const [screening, setScreening] = useState(false)
 
@@ -124,8 +119,12 @@ export default function ExperimentPage() {
   const locked = e.is_locked
   const editable = canWrite && !locked
   const isOwner = e.owner === me?.id
-  const limiting = e.components.find((c) => c.is_limiting)
-  const products = e.components.filter((c) => c.role === 'product')
+  const nSteps = 1 + (e.steps?.length ?? 0)
+  const limiting = e.components.find((c) => c.is_limiting && c.step === 1)
+  const products = e.components.filter((c) => c.role === 'product' && c.step === nSteps)
+  const numbers = compoundNumbers(e)
+  const stepYields = Array.from({ length: nSteps }, (_, i) => stepLabels(e, i + 1).yield)
+  const overall = stepYields.every((y) => y !== null) ? stepYields.reduce((a, y) => a * (y as number) / 100, 1) * 100 : null
   const linked = e.components.filter((c) => c.container && c.role !== 'product')
   const pendingDeduct = linked.filter((c) => !c.consumed)
 
@@ -135,8 +134,8 @@ export default function ExperimentPage() {
       <Anchor component={Link} to={e.notebook ? `/labbooks/${e.notebook}` : '/eln'} size="sm" c="dimmed" className="ct-noprint">
         <Group gap={4}><IconArrowLeft size={14} /> {e.notebook_title || 'Notebook'}{e.project_name ? ` · ${e.project_name}` : ''}</Group>
       </Anchor>
-      <Group justify="space-between" align="start" mt={6} mb="md" wrap="nowrap">
-        <div style={{ minWidth: 0 }}>
+      <Group justify="space-between" align="start" mt={6} mb="md" wrap="wrap" gap="md">
+        <div style={{ minWidth: 0, flex: '1 1 420px' }}>
           <Group gap="xs" mb={4}>
             <Badge size="lg" variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{e.code}</Badge>
             {locked && <Badge size="lg" color="teal" leftSection={<IconLock size={12} />}>{e.witnessed_at ? 'Signed & witnessed' : 'Signed'}</Badge>}
@@ -152,7 +151,7 @@ export default function ExperimentPage() {
             )}
           </Text>
         </div>
-        <Group gap="xs" wrap="nowrap" className="ct-noprint">
+        <Group gap="xs" wrap="wrap" className="ct-noprint" justify="flex-end" style={{ flex: '0 1 auto' }}>
           <Menu position="bottom-end" shadow="lg">
             <Menu.Target>
               <Button variant="default" rightSection={<IconChevronDown size={14} />}>
@@ -214,49 +213,31 @@ export default function ExperimentPage() {
       </Box>
 
       <Grid gutter={32}>
-        <Grid.Col span={{ base: 12, lg: 8.5 }}>
-          <Section id="reaction" title="Reaction" subtitle="Draw it once: reagents and products are filled in from the drawing."
-            action={editable && (
-              <Button size="sm" variant="light" leftSection={<IconPencil size={15} />} onClick={() => setDrawing(true)}>
-                {e.reaction_smiles ? 'Edit drawing' : 'Draw reaction'}
-              </Button>
-            )}>
-            <Card>
-              {e.reaction_smiles ? (
-                <ScrollArea>
-                  <Box py="sm" style={{ display: 'flex', justifyContent: 'center' }}>
-                    <ReactionScheme smiles={e.reaction_smiles} />
-                  </Box>
-                </ScrollArea>
-              ) : (
-                <Stack align="center" py="xl" gap="xs">
-                  <Text c="dimmed">No reaction drawn yet.</Text>
-                  {editable && (
-                    <Group gap="xs">
-                      <Button onClick={() => setDrawing(true)}>Open the structure editor</Button>
-                      <TextInput placeholder="or paste reaction SMILES  A.B>>C" value={smiles} onChange={(ev) => setSmiles(ev.target.value)} w={280} />
-                      <Button variant="default" disabled={!smiles.includes('>')} onClick={() => action.mutate({ path: 'import-reaction', body: { reaction: smiles } })}>Import</Button>
-                    </Group>
-                  )}
-                </Stack>
-              )}
-              <Divider my="md" />
-              <Conditions e={e} editable={editable} onUpdate={(b) => update.mutate(b)} />
-            </Card>
-          </Section>
-
-          <Section id="reagents" title="Reagents" subtitle={limiting ? `Scale: ${fmt(limiting.mmol, 3)} mmol of ${limiting.name}` : 'Mark a limiting reagent and give its amount.'}>
-            <ReagentTables e={e} editable={editable} onChange={refresh} />
+        <Grid.Col span={{ base: 12, xl: 8.5 }}>
+          <Section
+            id="reaction"
+            title={nSteps > 1 ? `Reaction · ${nSteps} steps` : 'Reaction'}
+            subtitle={limiting?.mmol ? `Scale: ${fmt(limiting.mmol, 3)} mmol of ${limiting.name}` : 'Draw the reaction: reagents and products are filled in from the drawing.'}
+          >
+            <ReactionSteps
+              e={e}
+              editable={editable}
+              editorKind={config.structure_editor}
+              numbers={numbers}
+              onExperiment={(x) => qc.setQueryData(key, x)}
+              onUpdate={(b) => update.mutate(b)}
+              refresh={refresh}
+            />
           </Section>
 
           <Section id="procedure" title="Procedure">
             <TextBlock label="Aim" value={e.aim} editable={editable} placeholder="What should this experiment achieve?" minRows={2} onSave={(aim) => update.mutate({ aim })} />
-            <TextBlock label="Procedure" value={e.procedure} editable={editable} placeholder="Step by step, as you did it: order of addition, times, temperatures, colour changes…" minRows={6} onSave={(procedure) => update.mutate({ procedure })} />
+            <TextBlock label={nSteps > 1 ? 'Procedure (step 1)' : 'Procedure'} value={e.procedure} editable={editable} placeholder="Step by step, as you did it: order of addition, times, temperatures, colour changes…" minRows={6} onSave={(procedure) => update.mutate({ procedure })} />
             <TextBlock label="Work-up & purification" value={e.workup} editable={editable} placeholder="Quench, extraction, drying, chromatography (eluent, Rf)…" onSave={(workup) => update.mutate({ workup })} />
           </Section>
 
           <Section id="results" title="Results">
-            <Products e={e} editable={editable} canWrite={canWrite} onChange={refresh} onRegister={setRegistering} />
+            <Products e={e} editable={editable} canWrite={canWrite} onChange={refresh} onRegister={setRegistering} numbers={numbers} />
             <Box mt="md">
               <TextBlock label="Observations" value={e.observations} editable={editable} placeholder="What did you see? TLC, colour, precipitate, gas evolution…" onSave={(observations) => update.mutate({ observations })} />
               <TextBlock label="Conclusion" value={e.conclusion} editable={editable} placeholder="Outcome and next steps." minRows={2} onSave={(conclusion) => update.mutate({ conclusion })} />
@@ -273,13 +254,13 @@ export default function ExperimentPage() {
         </Grid.Col>
 
         {/* Sidebar */}
-        <Grid.Col span={{ base: 12, lg: 3.5 }} className="ct-noprint">
+        <Grid.Col span={{ base: 12, xl: 3.5 }} className="ct-noprint">
           <Stack style={{ position: 'sticky', top: 120 }} gap="md">
             <Card>
               <Text className="ct-eyebrow" mb="xs">Summary</Text>
               <SimpleGrid cols={2} spacing="xs">
                 <Stat label="Scale" value={limiting?.mmol ? `${fmt(limiting.mmol, 2)} mmol` : '—'} />
-                <Stat label="Yield" value={products[0]?.yield_percent != null ? `${fmt(products[0].yield_percent, 1)} %` : '—'} accent />
+                <Stat label={nSteps > 1 ? `Overall yield (${nSteps} steps)` : 'Yield'} value={nSteps > 1 ? (overall !== null ? `${fmt(overall, 1)} %` : '—') : products[0]?.yield_percent != null ? `${fmt(products[0].yield_percent, 1)} %` : '—'} accent />
                 <Stat label="Isolated" value={products[0]?.actual_mass_mg ? `${fmt(products[0].actual_mass_mg, 0)} mg` : '—'} />
                 <Stat label="Theoretical" value={products[0]?.mass_mg ? `${fmt(products[0].mass_mg, 0)} mg` : '—'} />
               </SimpleGrid>
@@ -331,16 +312,6 @@ export default function ExperimentPage() {
         </Grid.Col>
       </Grid>
 
-      <StructureEditorModal
-        opened={drawing}
-        onClose={() => setDrawing(false)}
-        editorKind={config.structure_editor}
-        initialMolfile={e.reaction_rxn || undefined}
-        mode="reaction"
-        title="Draw the reaction: reactants → products"
-        submitLabel="Use reaction"
-        onSubmit={(rxn) => action.mutate({ path: 'import-reaction', body: { reaction: rxn, replace: true } })}
-      />
       <RegisterProduct component={registering} onClose={() => setRegistering(null)} onDone={refresh} />
       <CloneDialog e={e} opened={cloning} onClose={() => setCloning(false)} />
       <ScreenDialog e={e} opened={screening} onClose={() => setScreening(false)} />
@@ -382,32 +353,6 @@ function Stat({ label, value, accent }: { label: string; value: string; accent?:
       <Text size="11px" c="dimmed">{label}</Text>
       <Text fw={600} c={accent ? 'apple' : undefined}>{value}</Text>
     </Box>
-  )
-}
-
-function Conditions({ e, editable, onUpdate }: { e: Experiment; editable: boolean; onUpdate: (b: Partial<Experiment>) => void }) {
-  const pick = (x: Experiment) => ({ temperature: x.temperature, duration: x.duration, atmosphere: x.atmosphere, solvent: x.solvent })
-  const [v, setV] = useState(pick(e))
-  useEffect(() => setV(pick(e)), [e])
-  const fields: { k: keyof typeof v; label: string; ph: string }[] = [
-    { k: 'temperature', label: 'Temperature', ph: '80 °C, reflux' },
-    { k: 'duration', label: 'Time', ph: '16 h' },
-    { k: 'atmosphere', label: 'Atmosphere', ph: 'N₂, Ar, air' },
-    { k: 'solvent', label: 'Solvent / concentration', ph: 'THF, 0.2 M' },
-  ]
-  return (
-    <SimpleGrid cols={{ base: 2, md: 4 }} spacing="sm">
-      {fields.map((f) =>
-        editable ? (
-          <TextInput key={f.k} label={f.label} placeholder={f.ph} value={v[f.k]} onChange={(ev) => setV({ ...v, [f.k]: ev.target.value })} onBlur={() => v[f.k] !== e[f.k] && onUpdate({ [f.k]: v[f.k] })} />
-        ) : (
-          <div key={f.k}>
-            <Text size="xs" c="dimmed">{f.label}</Text>
-            <Text size="sm" fw={500}>{e[f.k] || '—'}</Text>
-          </div>
-        ),
-      )}
-    </SimpleGrid>
   )
 }
 

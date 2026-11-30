@@ -122,6 +122,8 @@ class ComponentSerializer(serializers.ModelSerializer):
             "molarity",
             "equivalents",
             "is_limiting",
+            "step",
+            "from_previous",
             "mmol",
             "mass_mg",
             "volume_ml",
@@ -271,6 +273,7 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
             "atmosphere",
             "solvent",
             "workup",
+            "steps",
             "started_on",
             "completed_on",
             "inventory_deducted",
@@ -302,6 +305,26 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
             data["reaction_rxn"] = rxn_from_smiles(data["reaction_smiles"])  # older records
         return data
 
+    def _clean_steps(self, steps):
+        """Steps are edited as a whole list; drawings only change through import-reaction."""
+        from .services import STEP_FIELDS, empty_step
+
+        if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
+            raise serializers.ValidationError({"steps": "Expected a list of steps."})
+        old = list(getattr(self.instance, "steps", None) or [])
+        if len(steps) != len(old):
+            raise serializers.ValidationError(
+                {"steps": "Use the add-step and remove-step actions to change the number of steps."}
+            )
+        out = []
+        for i, s in enumerate(steps):
+            row = {**empty_step(), **old[i]}
+            for k in STEP_FIELDS:
+                if k in s and k not in ("reaction_smiles", "reaction_rxn"):
+                    row[k] = str(s[k] or "")[:2000]
+            out.append(row)
+        return out
+
     def validate(self, attrs):
         if self.instance and self.instance.is_locked:
             blocked = set(attrs) - LOCK_EXEMPT
@@ -309,6 +332,8 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     "Signed experiments cannot be changed. Add a comment (addendum) instead."
                 )
+        if "steps" in attrs:
+            attrs["steps"] = self._clean_steps(attrs["steps"])
         notebook = attrs.get("notebook")
         if notebook is not None and (not self.instance or notebook != self.instance.notebook):
             from .permissions import can_write_notebook

@@ -160,6 +160,11 @@ class Experiment(BaseModel):
     atmosphere = models.CharField(max_length=50, blank=True)
     solvent = models.CharField(max_length=150, blank=True)
     workup = models.TextField(blank=True)
+    steps = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Steps 2…n of a multi-step sequence (step 1 uses the fields above)",
+    )
 
     started_on = models.DateField(null=True, blank=True)
     completed_on = models.DateField(null=True, blank=True)
@@ -233,6 +238,10 @@ class ReactionComponent(BaseModel):
     molarity = models.FloatField("concentration (mol/L)", null=True, blank=True)
     equivalents = models.FloatField(null=True, blank=True)
     is_limiting = models.BooleanField(default=False)
+    step = models.PositiveSmallIntegerField(default=1)
+    from_previous = models.BooleanField(
+        default=False, help_text="Amount taken from the product of the previous step"
+    )
     mmol = models.FloatField(null=True, blank=True)
     mass_mg = models.FloatField(null=True, blank=True)
     volume_ml = models.FloatField(null=True, blank=True)
@@ -252,7 +261,7 @@ class ReactionComponent(BaseModel):
     )
 
     class Meta:
-        ordering = ["experiment", "position", "created_at"]
+        ordering = ["experiment", "step", "position", "created_at"]
 
     def __str__(self) -> str:
         return f"{self.get_role_display()}: {self.name}"

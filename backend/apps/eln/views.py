@@ -309,14 +309,42 @@ class ExperimentViewSet(viewsets.ModelViewSet):
     @extend_schema(request=serializers.Serializer)
     @action(detail=True, methods=["post"], url_path="import-reaction")
     def import_reaction(self, request, pk=None):
-        """Body: {"reaction": "<RXN or reaction SMILES>", "replace": true}"""
+        """Body: {"reaction": "<RXN or reaction SMILES>", "replace": true, "step": 1}"""
         exp = self._unlocked()
+        try:
+            step = int(request.data.get("step", 1))
+        except (TypeError, ValueError):
+            step = 0
         _err(
             lambda: services.import_reaction(
-                exp, request.data.get("reaction", ""), bool(request.data.get("replace", True))
+                exp,
+                request.data.get("reaction", ""),
+                bool(request.data.get("replace", True)),
+                step=step,
             )
         )
         services.recalculate(exp)
+        exp.refresh_from_db()
+        return Response(ExperimentSerializer(exp, context={"request": request}).data)
+
+    @action(detail=True, methods=["post"], url_path="add-step")
+    def add_step(self, request, pk=None):
+        """Append an empty step to a multi-step sequence. Body: {"title": ""}"""
+        exp = self._unlocked()
+        n = services.add_step(exp, str(request.data.get("title", ""))[:200])
+        exp.refresh_from_db()
+        data = ExperimentSerializer(exp, context={"request": request}).data
+        return Response({"step": n, "experiment": data}, status=201)
+
+    @action(detail=True, methods=["post"], url_path="remove-step")
+    def remove_step(self, request, pk=None):
+        """Body: {"step": 2}"""
+        exp = self._unlocked()
+        try:
+            n = int(request.data.get("step", 0))
+        except (TypeError, ValueError):
+            n = 0
+        _err(lambda: services.remove_step(exp, n))
         exp.refresh_from_db()
         return Response(ExperimentSerializer(exp, context={"request": request}).data)
 
@@ -483,12 +511,18 @@ class ComponentViewSet(viewsets.ModelViewSet):
     def _save(self, serializer):
         exp = serializer.validated_data.get("experiment") or serializer.instance.experiment
         self._check(exp)
+        step = serializer.validated_data.get("step")
+        if step is not None and not 1 <= step <= services.step_count(exp):
+            raise ValidationError({"step": f"There is no step {step}."})
         comp = serializer.save()
         services.fill_from_compound(comp)
         if comp.is_limiting:
-            exp.components.exclude(pk=comp.pk).update(is_limiting=False)
+            exp.components.filter(step=comp.step).exclude(pk=comp.pk).update(is_limiting=False)
         comp.save()
-        services.recalculate(exp)
+        typed = next((f for f in services.AMOUNT_FIELDS if f in self.request.data), "")
+        if "equivalents" in self.request.data:
+            typed = ""  # equivalents typed: amounts follow from them
+        services.recalculate(exp, typed=comp, typed_field=typed)
 
     perform_create = _save
     perform_update = _save

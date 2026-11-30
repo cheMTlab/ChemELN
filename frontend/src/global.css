@@ -121,3 +121,19 @@ h3 {
     padding: 0 !important;
   }
 }
+
+/* Inline-editable text (names, titles): invisible until hovered or focused */
+.ct-inline-edit textarea,
+.ct-inline-edit input {
+  border-radius: 6px;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+.ct-inline-edit textarea:hover,
+.ct-inline-edit input:hover {
+  background: #f5f5f7;
+}
+.ct-inline-edit textarea:focus,
+.ct-inline-edit input:focus {
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(0, 113, 227, 0.35);
+}

@@ -186,6 +186,8 @@ export interface Component {
   molarity: number | null
   equivalents: number | null
   is_limiting: boolean
+  step: number
+  from_previous: boolean
   mmol: number | null
   mass_mg: number | null
   volume_ml: number | null
@@ -204,6 +206,16 @@ export interface SafetyReport {
   h_statements: string[]
   ppe: string[]
   summary: string
+}
+export interface ReactionStep {
+  title: string
+  reaction_smiles: string
+  reaction_rxn: string
+  temperature: string
+  duration: string
+  atmosphere: string
+  solvent: string
+  procedure: string
 }
 export interface Spectrum {
   title: string
@@ -282,6 +294,7 @@ export interface Experiment extends ExperimentSummary {
   atmosphere: string
   solvent: string
   workup: string
+  steps: ReactionStep[]
   started_on: string | null
   completed_on: string | null
   inventory_deducted: boolean
