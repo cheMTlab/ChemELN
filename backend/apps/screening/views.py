@@ -213,6 +213,24 @@ class CampaignViewSet(viewsets.ModelViewSet):
         return R(out)
 
     @extend_schema(request=serializers.Serializer)
+    @action(detail=True, methods=["get"])
+    def materials(self, request, pk=None):
+        """Amounts every planned run needs, summed per substance, against available stock."""
+        from .materials import campaign_materials
+
+        c = self.get_object()
+        try:
+            scale = (
+                float(request.query_params["scale"]) if request.query_params.get("scale") else None
+            )
+            margin = float(request.query_params.get("margin", 10)) / 100
+        except ValueError as e:
+            raise ValidationError({"detail": "scale and margin must be numbers"}) from e
+        try:
+            return R(campaign_materials(c, request.user, scale, max(0.0, min(margin, 1.0))))
+        except ValueError as e:
+            raise ValidationError({"detail": str(e)}) from e
+
     @action(detail=True, methods=["post"], url_path="robot")
     def robot(self, request, pk=None):
         """Liquid-handling plan: worklist CSV and an Opentrons protocol. See screening/robot.py."""

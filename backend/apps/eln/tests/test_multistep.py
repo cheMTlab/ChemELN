@@ -121,3 +121,41 @@ def test_characterisation_is_validated(api, exp):
     assert bad.status_code == 400
     bad = api.patch(url, {"characterization": {"nested": {"a": 1}}}, format="json")
     assert bad.status_code == 400
+
+
+def test_bench_details_type_rating_literature(api, exp, group, compound):
+    from apps.inventory.models import Container
+
+    etoh = compound("Ethanol", "CCO")
+    bottle = Container.objects.create(compound=etoh, group=group, amount=100, unit="mL")
+    base = f"/api/experiments/{exp['id']}"
+    r = api.patch(
+        base + "/",
+        {
+            "reaction_type": "Esterification",
+            "rating": 4,
+            "literature": [
+                {"doi": "https://doi.org/10.1021/ja00001a001", "citation": "Fischer 1895"}
+            ],
+        },
+        format="json",
+    )
+    assert r.status_code == 200, r.json()
+    assert r.json()["literature"][0]["doi"] == "10.1021/ja00001a001"
+    assert api.patch(base + "/", {"rating": 9}, format="json").status_code == 400
+    assert api.get("/api/experiments/?reaction_type=ester&min_rating=4").json()["count"] == 1
+    assert api.get("/api/experiments/?min_rating=5").json()["count"] == 0
+    # what was actually added is what gets booked out of the bottle
+    c = api.post(
+        "/api/reaction-components/",
+        {"experiment": exp["id"], "role": "solvent", "container": str(bottle.id), "volume_ml": 10},
+        format="json",
+    ).json()
+    api.patch(
+        f"/api/reaction-components/{c['id']}/",
+        {"used_volume_ml": 12.5, "addition": "in two portions"},
+        format="json",
+    )
+    assert api.post(base + "/deduct-inventory/").status_code == 200
+    bottle.refresh_from_db()
+    assert float(bottle.amount) == pytest.approx(87.5)

@@ -26,6 +26,23 @@ A **campaign** optimises one reaction. It works for manual vials, HTE plates, fl
    - *What if…?* predicts any condition, with a 95 % range.
    - Anything outside the tested region is clearly flagged as **extrapolation**.
 
+## Screening a reaction from the lab book
+**Screen this reaction** on an experiment lists everything a chemist might change, grouped by component:
+
+- **Conditions:** temperature, time, concentration (the solvent volume is set from the scale), atmosphere.
+- **Every reagent, catalyst, ligand, base and solvent:**
+  - *what it is*: pick alternatives from the inventory (bottle, amount and location are shown), type a name, or add **none** to run without it;
+  - *how much*: an equivalents or loading range.
+
+  Each option can carry its own equivalents, e.g. Pd(OAc)₂ at 5 mol % but Pd₂(dba)₃ at 2.5 mol %.
+- **Screen an extra component:** an additive, co-catalyst or co-solvent that is not in the reaction yet, usually with "none" as one option.
+- **Custom variables:** anything else (stirring rate, light source, vessel, order of addition). These are recorded but do not change the experiment.
+
+Turning a run into a lab-book entry applies exactly those settings: the right bottle, its equivalents, the solvent volume for the chosen concentration. Components set to "none" are left out.
+
+### Materials
+The **Materials** tab adds up what every planned or running run needs, per substance: mmol, mass or volume, plus a margin for losses (10 % by default). You can also enter a different scale per run. Each substance is compared with the available bottles you can see and marked *enough* or *short*, with **Order** one click away. If the stock is a liquid and the density is unknown, CheMTlab says so instead of guessing.
+
 ## Bayesian optimisation
 In *What next?*, switch the method to **Bayesian optimisation (GP + EI)**. A Gaussian process (RBF kernel, length scale and noise fitted by maximum likelihood) learns the combined goal from every finished run. Expected improvement then picks the next runs, balancing the predicted best (*exploit*) against regions the model knows little about (*explore*).
 

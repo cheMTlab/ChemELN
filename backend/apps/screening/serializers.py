@@ -18,9 +18,15 @@ class VariableSerializer(serializers.ModelSerializer):
             "low",
             "high",
             "levels",
+            "level_info",
             "position",
             "target",
         ]
+
+    def validate_level_info(self, value):
+        from .materials import clean_level_info
+
+        return clean_level_info(value)
 
     def validate(self, attrs):
         kind = attrs.get("kind", getattr(self.instance, "kind", None))

@@ -160,6 +160,15 @@ class Experiment(BaseModel):
     atmosphere = models.CharField(max_length=50, blank=True)
     solvent = models.CharField(max_length=150, blank=True)
     workup = models.TextField(blank=True)
+    reaction_type = models.CharField(
+        max_length=100, blank=True, help_text="e.g. Suzuki coupling, amide coupling, reduction"
+    )
+    rating = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="How well it worked, 1 (poor) to 5 (excellent)"
+    )
+    literature = models.JSONField(
+        default=list, blank=True, help_text="References: [{doi, citation, note}]"
+    )
     steps = models.JSONField(
         default=list,
         blank=True,
@@ -254,6 +263,12 @@ class ReactionComponent(BaseModel):
     )
     consumed = models.BooleanField(default=False, editable=False)
     notes = models.CharField(max_length=255, blank=True)
+    # What actually happened at the bench (may differ from the plan above)
+    used_mass_mg = models.FloatField(null=True, blank=True, help_text="Mass actually weighed")
+    used_volume_ml = models.FloatField(null=True, blank=True, help_text="Volume actually added")
+    addition = models.CharField(
+        max_length=200, blank=True, help_text="How and when it was added, e.g. dropwise over 30 min"
+    )
     characterization = models.JSONField(
         default=dict,
         blank=True,

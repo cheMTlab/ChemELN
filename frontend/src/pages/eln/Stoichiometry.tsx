@@ -1,5 +1,5 @@
 /** Reagent table of one reaction step: every amount is editable, the rest follows. */
-import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, NumberInput, Popover, Select, SimpleGrid, Stack, Table, Text, Textarea, Tooltip } from '@mantine/core'
+import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, NumberInput, Popover, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconFlask, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useElementSize } from '@mantine/hooks'
 import { useMutation } from '@tanstack/react-query'
@@ -78,6 +78,18 @@ function Name({ value, disabled, onSave }: { value: string; disabled: boolean; o
   )
 }
 
+/** What was actually used, and how far it is from the plan. */
+function UsedBadge({ c }: { c: Component }) {
+  const [used, plan, unit] = c.used_mass_mg ? [c.used_mass_mg, c.mass_mg, 'mg'] : [c.used_volume_ml ?? 0, c.volume_ml, 'mL']
+  const dev = plan ? ((used - plan) / plan) * 100 : null
+  const off = dev !== null && Math.abs(dev) > 5
+  return (
+    <Tooltip label={dev === null ? 'Actually used' : `${dev >= 0 ? '+' : ''}${dev.toFixed(1)} % from the plan; equivalents actually used ${c.equivalents ? sig((c.equivalents * used) / (plan || used), 3) : '—'}`}>
+      <Badge size="xs" variant="light" color={off ? 'orange' : 'teal'}>used {sig(used)} {unit}{dev !== null ? ` (${dev >= 0 ? '+' : ''}${dev.toFixed(0)} %)` : ''}</Badge>
+    </Tooltip>
+  )
+}
+
 const ROLE_OPTIONS = [
   { value: 'reactant', label: 'Starting material' },
   { value: 'reagent', label: 'Reagent' },
@@ -85,6 +97,22 @@ const ROLE_OPTIONS = [
   { value: 'solvent', label: 'Solvent' },
   { value: 'product', label: 'Product' },
 ]
+
+/** Weighing by difference: gross (vial + substance) minus tare (empty vial). */
+function TareHelper({ onUse }: { onUse: (mg: number) => void }) {
+  const [gross, setGross] = useState<number | ''>('')
+  const [tare, setTare] = useState<number | ''>('')
+  const net = gross !== '' && tare !== '' ? (Number(gross) - Number(tare)) * 1000 : null
+  return (
+    <Group gap={6} align="end" wrap="nowrap">
+      <NumberInput size="xs" label="Gross (g)" hideControls value={gross} onChange={(x) => setGross(x === '' ? '' : Number(x))} decimalScale={5} w={90} />
+      <NumberInput size="xs" label="Tare (g)" hideControls value={tare} onChange={(x) => setTare(x === '' ? '' : Number(x))} decimalScale={5} w={90} />
+      <Button size="compact-xs" variant="light" disabled={net === null || net <= 0} onClick={() => net && onUse(Number(net.toFixed(2)))} mb={4}>
+        {net !== null && net > 0 ? `Use ${sig(net)} mg` : 'Net'}
+      </Button>
+    </Group>
+  )
+}
 
 function Details({ c, editable, save, remove }: { c: Component; editable: boolean; save: (b: Partial<Component>) => void; remove: () => void }) {
   return (
@@ -103,6 +131,13 @@ function Details({ c, editable, save, remove }: { c: Component; editable: boolea
             <NumberInput size="xs" label="Purity (%)" hideControls disabled={!editable} defaultValue={c.purity ?? ''} onBlur={(e) => save({ purity: e.currentTarget.value ? Number(e.currentTarget.value) : null })} />
           </SimpleGrid>
           <Select size="xs" label="Role" data={ROLE_OPTIONS} value={c.role} disabled={!editable} onChange={(r) => r && save({ role: r as ComponentRole })} />
+          <Text size="xs" fw={600} mt={4}>At the bench</Text>
+          <SimpleGrid cols={2} spacing="xs">
+            <NumberInput size="xs" label="Mass actually used (mg)" hideControls disabled={!editable} defaultValue={c.used_mass_mg ?? ''} key={`um${c.used_mass_mg}`} placeholder={c.mass_mg ? sig(c.mass_mg) : ''} onBlur={(e) => save({ used_mass_mg: e.currentTarget.value ? Number(e.currentTarget.value) : null })} />
+            <NumberInput size="xs" label="Volume actually added (mL)" hideControls disabled={!editable} defaultValue={c.used_volume_ml ?? ''} key={`uv${c.used_volume_ml}`} placeholder={c.volume_ml ? sig(c.volume_ml) : ''} onBlur={(e) => save({ used_volume_ml: e.currentTarget.value ? Number(e.currentTarget.value) : null })} />
+          </SimpleGrid>
+          {editable && <TareHelper onUse={(mg) => save({ used_mass_mg: mg })} />}
+          <TextInput size="xs" label="How it was added" placeholder="dropwise over 30 min at 0 °C, in 3 portions…" disabled={!editable} defaultValue={c.addition} key={`ad${c.addition}`} onBlur={(e) => e.currentTarget.value !== c.addition && save({ addition: e.currentTarget.value })} />
           {c.container_barcode ? (
             <Group justify="space-between">
               <Text size="xs">Bottle <Text span ff={MONO}>{c.container_barcode}</Text> · {c.consumed ? 'booked out' : `${c.container_left} left`}</Text>
@@ -156,6 +191,8 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
           {c.molarity ? <Badge size="xs" color="gray" variant="light">{sig(c.molarity, 3)} M solution</Badge> : null}
           {c.purity && c.purity < 100 ? <Badge size="xs" color="gray" variant="light">{sig(c.purity, 3)} %</Badge> : null}
           {c.container_barcode && <Badge size="xs" color={c.consumed ? 'teal' : 'gray'} variant="dot">{c.container_barcode}</Badge>}
+          {(c.used_mass_mg || c.used_volume_ml) && <UsedBadge c={c} />}
+          {c.addition && <Text size="11px" c="dimmed" fs="italic">{c.addition}</Text>}
           {!c.is_limiting && editable && c.role === 'reactant' && (
             <Anchor size="11px" onClick={() => S(c, { is_limiting: true })}>make limiting</Anchor>
           )}

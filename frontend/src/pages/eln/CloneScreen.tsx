@@ -1,7 +1,5 @@
 /** Clone a reaction (as-is or with changes), variant series, and "screen this reaction". */
 import {
-  ActionIcon,
-  Alert,
   Badge,
   Button,
   Checkbox,
@@ -17,13 +15,12 @@ import {
   Text,
   TextInput,
 } from '@mantine/core'
-import { IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { api, post } from '../../api/client'
-import type { Experiment, ExperimentSummary, Notebook, ScreenVariable } from '../../api/modules'
+import type { Experiment, ExperimentSummary, Notebook } from '../../api/modules'
 import type { Page } from '../../api/types'
 import { CompoundPicker, fmt, notifyError, notifyOk } from '../../components/pickers'
 
@@ -164,99 +161,5 @@ export function CloneDialog({ e, opened, onClose }: { e: Experiment; opened: boo
   )
 }
 
-const DESIGNS = [
-  { value: 'full_factorial', label: 'Full factorial' },
-  { value: 'latin_hypercube', label: 'Latin hypercube' },
-  { value: 'random', label: 'Random' },
-  { value: 'ofat', label: 'One factor at a time' },
-]
 
-export function ScreenDialog({ e, opened, onClose }: { e: Experiment; opened: boolean; onClose: () => void }) {
-  const nav = useNavigate()
-  const sug = useQuery({ queryKey: ['screen-suggestions', e.id], queryFn: () => api<ScreenVariable[]>(`/api/experiments/${e.id}/screen-suggestions/`), enabled: opened })
-  const [vars, setVars] = useState<(ScreenVariable & { on: boolean })[]>([])
-  const [responses, setResponses] = useState([{ name: 'Yield', unit: '%', goal: 'maximize' }])
-  const [d, setD] = useState({ title: `Screening of ${e.code}`, design: 'full_factorial', levels: 3, n: 12, equipment: 'manual', plate_format: 96 })
-  useEffect(() => {
-    if (sug.data) setVars(sug.data.map((v, i) => ({ ...v, on: i < 2 })))
-  }, [sug.data])
-  const active = vars.filter((v) => v.on)
-  const nRuns = d.design === 'full_factorial' ? active.reduce((n, v) => n * (v.kind === 'continuous' ? d.levels : (v.levels?.length || 1)), 1) : d.n
-  const set = (i: number, patch: Partial<ScreenVariable & { on: boolean }>) => setVars(vars.map((v, j) => (i === j ? { ...v, ...patch } : v)))
-  const go = useMutation({
-    mutationFn: () => post<{ id: string; runs: number }>(`/api/experiments/${e.id}/screen/`, {
-      ...d, responses,
-      variables: active.map((v) => ({ name: v.name, kind: v.kind, unit: v.unit, target: v.target, low: v.low, high: v.high, levels: v.levels })),
-    }),
-    onSuccess: (r) => {
-      notifyOk(`Campaign created with ${r.runs} runs`)
-      onClose()
-      nav(`/screening/${r.id}`)
-    },
-    onError: notifyError,
-  })
-  return (
-    <Modal opened={opened} onClose={onClose} title={`Screen ${e.code}: ${e.title}`} size="xl">
-      <Stack>
-        <Text size="sm" c="dimmed">Pick the variables to screen. Ranges are pre-filled from this entry; every run can later become an entry of the lab book with its own settings.</Text>
-        <Table>
-          <Table.Thead>
-            <Table.Tr><Table.Th /><Table.Th>Variable</Table.Th><Table.Th>Now</Table.Th><Table.Th>Range / levels</Table.Th></Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {vars.map((v, i) => (
-              <Table.Tr key={v.target} opacity={v.on ? 1 : 0.55}>
-                <Table.Td><Checkbox checked={v.on} onChange={(ev) => set(i, { on: ev.currentTarget.checked })} /></Table.Td>
-                <Table.Td>
-                  <TextInput size="xs" variant="unstyled" fw={500} value={v.name} onChange={(ev) => set(i, { name: ev.target.value })} />
-                  <Text size="xs" c="dimmed">{v.kind}{v.unit ? ` · ${v.unit}` : ''}</Text>
-                </Table.Td>
-                <Table.Td><Text size="sm">{v.current ?? '—'}</Text></Table.Td>
-                <Table.Td>
-                  {v.kind === 'continuous' ? (
-                    <Group gap="xs" wrap="nowrap">
-                      <NumberInput size="xs" w={90} value={v.low ?? ''} onChange={(x) => set(i, { low: x === '' ? null : Number(x) })} />
-                      <Text size="xs">to</Text>
-                      <NumberInput size="xs" w={90} value={v.high ?? ''} onChange={(x) => set(i, { high: x === '' ? null : Number(x) })} />
-                    </Group>
-                  ) : (
-                    <TagsInput size="xs" value={(v.levels ?? []).map(String)} onChange={(l) => set(i, { levels: l })} />
-                  )}
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-        <Text fw={600} size="sm">What will you measure?</Text>
-        {responses.map((r, i) => (
-          <Group key={i} gap="xs">
-            <TextInput size="xs" value={r.name} onChange={(ev) => setResponses(responses.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} w={160} />
-            <TextInput size="xs" value={r.unit} placeholder="unit" onChange={(ev) => setResponses(responses.map((x, j) => (j === i ? { ...x, unit: ev.target.value } : x)))} w={80} />
-            <Select size="xs" w={130} data={['maximize', 'minimize', 'monitor']} value={r.goal} onChange={(g) => g && setResponses(responses.map((x, j) => (j === i ? { ...x, goal: g } : x)))} />
-            {responses.length > 1 && <ActionIcon variant="subtle" color="gray" onClick={() => setResponses(responses.filter((_, j) => j !== i))}><IconTrash size={14} /></ActionIcon>}
-          </Group>
-        ))}
-        <Group gap="xs">
-          {['Selectivity', 'Conversion', 'ee', 'Cost', 'E-factor'].filter((n) => !responses.some((r) => r.name === n)).map((n) => (
-            <Button key={n} size="compact-xs" variant="subtle" onClick={() => setResponses([...responses, { name: n, unit: n === 'Cost' ? '€' : n === 'E-factor' ? '' : '%', goal: n === 'Cost' || n === 'E-factor' ? 'minimize' : 'maximize' }])}>+ {n}</Button>
-          ))}
-        </Group>
-        <SimpleGrid cols={{ base: 2, md: 4 }}>
-          <TextInput label="Campaign title" value={d.title} onChange={(ev) => setD({ ...d, title: ev.target.value })} />
-          <Select label="Design" data={DESIGNS} value={d.design} onChange={(x) => x && setD({ ...d, design: x })} />
-          {d.design === 'full_factorial' || d.design === 'ofat' ? (
-            <NumberInput label="Levels per range" min={2} max={7} value={d.levels} onChange={(x) => setD({ ...d, levels: Number(x) || 3 })} />
-          ) : (
-            <NumberInput label="Runs" min={2} max={500} value={d.n} onChange={(x) => setD({ ...d, n: Number(x) || 12 })} />
-          )}
-          <Select label="Equipment" data={[{ value: 'manual', label: 'Vials / flasks' }, { value: 'hte_plate', label: 'HTE plate' }, { value: 'flow', label: 'Flow' }, { value: 'robot', label: 'Robot' }]} value={d.equipment} onChange={(x) => x && setD({ ...d, equipment: x })} />
-        </SimpleGrid>
-        {nRuns > 96 && <Alert color="orange">That is {nRuns} runs. Consider a Latin hypercube with fewer runs, or fewer levels.</Alert>}
-        <Group justify="space-between">
-          <Text size="sm">{active.length} variable(s) → <b>{nRuns}</b> runs</Text>
-          <Button disabled={!active.length} loading={go.isPending} onClick={() => go.mutate()}>Create campaign</Button>
-        </Group>
-      </Stack>
-    </Modal>
-  )
-}
+export { ScreenDialog } from '../screening/ScreenBuilder'

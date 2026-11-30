@@ -79,6 +79,11 @@ class Variable(BaseModel):
         blank=True,
         help_text="Discrete numbers or category labels; categories may carry a compound id",
     )
+    level_info = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Per category label: the compound/bottle it means and its equivalents",
+    )
     position = models.PositiveSmallIntegerField(default=0)
     target = models.CharField(
         max_length=80,

@@ -50,6 +50,7 @@ import { CloneDialog, ScreenDialog } from './CloneScreen'
 import { useFederationStatus, ZenodoDialog } from '../Federation'
 import { DataFiles, Discussion, Products, RegisterProduct, Section, TextBlock } from './parts'
 import ReactionSteps, { compoundNumbers, stepLabels } from './Steps'
+import { Literature, TypeAndRating } from './Meta'
 
 const STATUS = [
   { value: 'planned', label: 'Planned' },
@@ -150,6 +151,7 @@ export default function ExperimentPage() {
               </>
             )}
           </Text>
+          <TypeAndRating e={e} editable={canWrite && !locked} onUpdate={(b) => update.mutate(b)} />
         </div>
         <Group gap="xs" wrap="wrap" className="ct-noprint" justify="flex-end" style={{ flex: '0 1 auto' }}>
           <Menu position="bottom-end" shadow="lg">
@@ -269,6 +271,8 @@ export default function ExperimentPage() {
             </Card>
 
             <SafetyCard s={safety.data} />
+
+            <Literature e={e} editable={editable} onUpdate={(b) => update.mutate(b)} />
 
             <AssistantCard experimentId={e.id} />
 

@@ -242,8 +242,13 @@ class ExperimentViewSet(viewsets.ModelViewSet):
                     | Q(procedure__icontains=q)
                     | Q(observations__icontains=q)
                     | Q(tags__icontains=q)
+                    | Q(reaction_type__icontains=q)
                     | Q(components__name__icontains=q)
                 ).distinct()
+            if rt := p.get("reaction_type"):
+                qs = qs.filter(reaction_type__icontains=rt)
+            if (mr := p.get("min_rating")) and mr.isdigit():
+                qs = qs.filter(rating__gte=int(mr))
             for field in ("project", "group", "status", "kind"):
                 if v := p.get(field):
                     qs = qs.filter(**{field: v})

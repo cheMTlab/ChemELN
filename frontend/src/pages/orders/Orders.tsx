@@ -173,7 +173,7 @@ export default function Orders() {
         </Tabs.Panel>
       </Tabs>
       <Drawer opened={creating} onClose={() => setCreating(false)} title="New order" position="right" size="lg">
-        {creating && <OrderForm onDone={(id) => { setCreating(false); setOpenId(id) }} />}
+        {creating && <OrderForm prefill={{ compound: sp.get('compound'), item_name: sp.get('name') ?? '' }} onDone={(id) => { setCreating(false); setOpenId(id) }} />}
       </Drawer>
       <Drawer opened={!!openId} onClose={() => setOpenId(null)} position="right" size="xl" title="Order">
         {openId && <OrderDetail id={openId} />}
@@ -195,14 +195,14 @@ function Stat({ label, value, color }: { label: string; value: string | number; 
   )
 }
 
-function OrderForm({ onDone, initial }: { onDone: (id: string) => void; initial?: Order }) {
+function OrderForm({ onDone, initial, prefill }: { onDone: (id: string) => void; initial?: Order; prefill?: { compound: string | null; item_name: string } }) {
   const { me } = useApp()
   const qc = useQueryClient()
-  const [mode, setMode] = useState(initial?.compound || !initial ? 'compound' : 'free')
+  const [mode, setMode] = useState(initial ? (initial.compound ? 'compound' : 'free') : prefill?.item_name && !prefill.compound ? 'free' : 'compound')
   const [v, setV] = useState({
     group: initial?.group ?? defaultGroup(me),
-    compound: initial?.compound ?? null,
-    item_name: initial?.item_name ?? '',
+    compound: initial?.compound ?? prefill?.compound ?? null,
+    item_name: initial?.item_name ?? prefill?.item_name ?? '',
     cas: initial?.cas ?? '',
     grade: initial?.grade ?? '',
     supplier: initial?.supplier ?? null,

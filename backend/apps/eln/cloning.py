@@ -3,7 +3,10 @@
 A *target* names one parameter of an experiment:
     temperature | duration | atmosphere | solvent        (conditions, text)
     component:<uuid>:equivalents|mmol|mass_mg|volume_ml|molarity|purity   (a reagent row)
-    component:<uuid>:swap                                 (replace reagent by compound id)
+    component:<uuid>:swap        (replace the reagent; value: label, compound id, or
+                                  {label, compound, container, equivalents}; "none" leaves it out)
+    add:<role>                   (add an extra reagent/catalyst/additive; "none" adds nothing)
+    concentration                (molarity of the limiting reagent: sets the solvent volume)
 """
 
 from __future__ import annotations
@@ -66,6 +69,8 @@ def clone(
         atmosphere=src.atmosphere,
         solvent=src.solvent,
         steps=[dict(s) for s in (src.steps or [])],
+        reaction_type=src.reaction_type,
+        literature=list(src.literature or []),
         tags=list(src.tags),
     )
     copy.references.add(src)
@@ -122,10 +127,86 @@ def clone(
     return copy
 
 
+def _set_identity(comp: ReactionComponent, value) -> str:
+    """Make a row a different substance (by bottle, compound or plain name)."""
+    from apps.inventory.models import Container
+
+    info = value if isinstance(value, dict) else {"label": value}
+    label = str(info.get("label") or "")
+    if label == comp.name and not (info.get("container") or info.get("compound")):
+        # the original substance: keep the row as it is, only the amount may change
+        if info.get("equivalents") is not None:
+            comp.equivalents = float(info["equivalents"])
+        return comp.name
+    if _is_uuid(label) and not info.get("compound"):
+        info["compound"], label = label, ""
+    cont = Container.objects.select_related("compound").filter(pk=info.get("container")).first()
+    new = cont.compound if cont else None
+    if new is None and info.get("compound"):
+        new = Compound.objects.filter(pk=info["compound"]).first()
+    if new is None and label:
+        new = Compound.objects.filter(name__iexact=label).first()
+    comp.container = cont
+    comp.compound = new
+    comp.purity = comp.molarity = None
+    if new is None:
+        comp.name, comp.smiles, comp.mw, comp.density = label, "", None, None
+    else:
+        comp.name = label or new.name
+        comp.smiles, comp.mw = new.smiles, new.mw
+        comp.density = float(new.density) if new.density else None
+    for k in ("smiles", "mw", "density", "molarity"):
+        if info.get(k) not in (None, ""):
+            setattr(comp, k, info[k])
+    services.fill_from_compound(comp)
+    if info.get("equivalents") is not None:
+        comp.equivalents = float(info["equivalents"])
+    return comp.name
+
+
+def _set_concentration(exp: Experiment, molar: float) -> str:
+    rows = list(exp.components.filter(step=1))
+    lim = next((c for c in rows if c.is_limiting), None)
+    scale = None
+    if lim:
+        scale = lim.mmol or (
+            lim.mass_mg * (lim.purity or 100) / 100 / lim.mw if lim.mass_mg and lim.mw else None
+        )
+    solvents = [c for c in rows if c.role == ComponentRole.SOLVENT]
+    if not scale or not solvents or molar <= 0:
+        raise CloneError("A concentration needs a limiting reagent with an amount and a solvent.")
+    total = scale / molar
+    now = sum(c.volume_ml or 0 for c in solvents)
+    for c in solvents:
+        c.volume_ml = total * ((c.volume_ml or 0) / now if now else 1 / len(solvents))
+        c.save()
+    return f"concentration = {molar:g} M ({total:.3g} mL solvent)"
+
+
 def apply_change(exp: Experiment, mapping: dict[str, ReactionComponent], target: str, value) -> str:
+    from apps.screening.materials import is_none
+
     if target in CONDITIONS:
         setattr(exp, target, _fmt_condition(target, value))
         return f"{target} = {_fmt_condition(target, value)}"
+    if target == "concentration":
+        return _set_concentration(exp, float(value))
+    label = value.get("label") if isinstance(value, dict) else value
+    m = re.fullmatch(r"add:(\w+)", target)
+    if m:
+        if is_none(label):
+            return f"no extra {m.group(1)}"
+        role = m.group(1) if m.group(1) in ComponentRole.values else ComponentRole.REAGENT
+        pos = max((c.position for c in exp.components.all()), default=0) + 1
+        comp = ReactionComponent(
+            experiment=exp,
+            role=role,
+            position=pos,
+            equivalents=0.05 if role == ComponentRole.CATALYST else 1.0,
+        )
+        name = _set_identity(comp, value)
+        comp.save()
+        return f"+ {name}"
     m = re.fullmatch(r"component:([0-9a-f-]{36}):(\w+)", target)
     if not m:
         raise CloneError(f"Unknown target {target!r}")
@@ -134,20 +215,13 @@ def apply_change(exp: Experiment, mapping: dict[str, ReactionComponent], target:
         raise CloneError("That reagent is not part of the source experiment.")
     field = m.group(2)
     if field == "swap":
-        new = (
-            Compound.objects.filter(pk=value).first()
-            if _is_uuid(value)
-            else Compound.objects.filter(name__iexact=str(value)).first()
-        )
-        if new is None:
-            comp.name, comp.compound, comp.container = str(value), None, None
-            comp.smiles, comp.mw, comp.density = "", None, None
-        else:
-            comp.compound, comp.container, comp.name = new, None, new.name
-            comp.smiles, comp.mw = new.smiles, new.mw
-            comp.density = float(new.density) if new.density else None
+        if is_none(label):
+            old = comp.name
+            comp.delete()
+            return f"without {old}"
+        name = _set_identity(comp, value)
         comp.save()
-        return f"{comp.role} → {comp.name}"
+        return f"{comp.role} → {name}"
     if field not in COMPONENT_FIELDS:
         raise CloneError(f"Cannot change {field!r}")
     setattr(comp, field, float(value))
@@ -196,8 +270,27 @@ def _num(text: str) -> float | None:
     return float(m.group(0).replace(",", ".")) if m else None
 
 
+COMMON_SOLVENTS = ["THF", "Toluene", "DMF", "MeCN", "DCM", "1,4-Dioxane", "EtOH", "DMSO"]
+
+
+def _level(c: ReactionComponent) -> dict:
+    info = {}
+    if c.container_id:
+        info["container"] = str(c.container_id)
+    if c.compound_id:
+        info["compound"] = str(c.compound_id)
+    if c.equivalents is not None and c.role != ComponentRole.SOLVENT:
+        info["equivalents"] = c.equivalents
+    return info
+
+
 def suggest_variables(exp: Experiment) -> list[dict]:
-    """Sensible screening variables for a reaction, pre-filled from the experiment."""
+    """Everything a chemist might change in this reaction, pre-filled from the experiment.
+
+    Every reagent, catalyst, ligand, base or solvent can change *what* it is (levels picked from
+    the inventory) and *how much* is used; conditions include temperature, time, concentration
+    and atmosphere. The UI shows the most common ones switched on.
+    """
     out = []
     t = _num(exp.temperature)
     out.append(
@@ -206,6 +299,7 @@ def suggest_variables(exp: Experiment) -> list[dict]:
             "kind": "continuous",
             "unit": "°C",
             "target": "temperature",
+            "group": "Conditions",
             "low": (t - 20) if t is not None else 20,
             "high": (t + 20) if t is not None else 80,
             "current": t,
@@ -218,33 +312,85 @@ def suggest_variables(exp: Experiment) -> list[dict]:
             "kind": "continuous",
             "unit": "h",
             "target": "duration",
+            "group": "Conditions",
             "low": max(0.25, d / 4) if d else 1,
             "high": d * 2 if d else 24,
             "current": d,
         }
     )
-    for c in exp.components.exclude(role=ComponentRole.PRODUCT).exclude(is_limiting=True):
+    rows = list(exp.components.filter(step=1).exclude(role=ComponentRole.PRODUCT))
+    lim = next((c for c in rows if c.is_limiting), None)
+    solvents = [c for c in rows if c.role == ComponentRole.SOLVENT]
+    vol = sum(c.volume_ml or 0 for c in solvents)
+    if lim and lim.mmol and vol:
+        conc = lim.mmol / vol
+        out.append(
+            {
+                "name": "Concentration",
+                "kind": "continuous",
+                "unit": "M",
+                "target": "concentration",
+                "group": "Conditions",
+                "low": round(conc / 2, 3),
+                "high": round(conc * 2, 3),
+                "current": round(conc, 3),
+            }
+        )
+    out.append(
+        {
+            "name": "Atmosphere",
+            "kind": "categorical",
+            "unit": "",
+            "target": "atmosphere",
+            "group": "Conditions",
+            "levels": list(dict.fromkeys([exp.atmosphere or "N2", "Ar", "air"])),
+            "current": exp.atmosphere or None,
+        }
+    )
+    for c in rows:
+        if c.is_limiting:
+            continue
+        role = c.get_role_display().lower()
         if c.role == ComponentRole.SOLVENT:
+            levels = list(dict.fromkeys([c.name, *COMMON_SOLVENTS]))[:6]
             out.append(
                 {
                     "name": f"Solvent ({c.name})",
                     "kind": "categorical",
                     "unit": "",
                     "target": f"component:{c.id}:swap",
-                    "levels": [c.name, "THF", "Toluene", "DMF", "MeCN", "EtOH"],
+                    "group": c.name,
+                    "role": c.role,
+                    "levels": levels,
+                    "level_info": {c.name: _level(c)},
                     "current": c.name,
                 }
             )
             continue
+        out.append(
+            {
+                "name": f"{c.name} (identity)",
+                "kind": "categorical",
+                "unit": "",
+                "target": f"component:{c.id}:swap",
+                "group": c.name,
+                "role": c.role,
+                "levels": [c.name],
+                "level_info": {c.name: _level(c)},
+                "current": c.name,
+                "hint": f"Swap the {role} for others from the inventory, or 'none' to leave it out",
+            }
+        )
         eq = c.equivalents or 1.0
         label = "loading" if c.role == ComponentRole.CATALYST else "equiv."
-        unit = "equiv"
         out.append(
             {
                 "name": f"{c.name} {label}",
                 "kind": "continuous",
-                "unit": unit,
+                "unit": "equiv",
                 "target": f"component:{c.id}:equivalents",
+                "group": c.name,
+                "role": c.role,
                 "low": round(eq / 2, 4),
                 "high": round(eq * 2, 4),
                 "current": eq,
@@ -269,6 +415,7 @@ def screen_reaction(
 ):
     """Create a screening campaign for this reaction (inside its lab book) with a design."""
     from apps.screening import design as doe
+    from apps.screening.materials import clean_level_info
     from apps.screening.models import Campaign, Response, Run, Variable
 
     if not variables:
@@ -296,6 +443,7 @@ def screen_reaction(
             low=v.get("low"),
             high=v.get("high"),
             levels=v.get("levels") or [],
+            level_info=clean_level_info(v.get("level_info")),
             target=v.get("target", ""),
             position=i,
         )
@@ -350,9 +498,12 @@ def run_to_experiment(run, user) -> Experiment:
     if run.experiment_id:
         return run.experiment
     changes = {}
-    for v in camp.variables.all():
+    # concentration last: it depends on the scale and the solvents chosen by other variables
+    for v in sorted(camp.variables.all(), key=lambda x: x.target == "concentration"):
         if v.target and str(v.id) in run.factors:
-            changes[v.target] = run.factors[str(v.id)]
+            value = run.factors[str(v.id)]
+            info = (v.level_info or {}).get(str(value))
+            changes[v.target] = {"label": value, **info} if info else value
     label = f"run {run.index}" + (f" ({run.well})" if run.well else "")
     exp = clone(
         src,

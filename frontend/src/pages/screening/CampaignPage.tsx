@@ -37,6 +37,7 @@ import { fmt, notifyError, notifyOk, StatusBadge } from '../../components/picker
 import { ReactionScheme } from '../../components/SmilesImage'
 import { EQUIPMENT } from './Campaigns'
 import Relationships from './Relationships'
+import MaterialsPanel from './Materials'
 import RobotExport from './RobotExport'
 
 const PLATE_SHAPES: Record<number, [number, number]> = { 6: [2, 3], 12: [3, 4], 24: [4, 6], 48: [6, 8], 96: [8, 12], 384: [16, 24] }
@@ -95,6 +96,7 @@ export default function CampaignPage() {
           {c.equipment === 'hte_plate' && <Tabs.Tab value="plate">Plate map</Tabs.Tab>}
           <Tabs.Tab value="analysis">4 · Analysis</Tabs.Tab>
           <Tabs.Tab value="links">Relationships</Tabs.Tab>
+          {c.source_experiment && <Tabs.Tab value="materials">Materials</Tabs.Tab>}
           <Tabs.Tab value="robot">Robot</Tabs.Tab>
           <Tabs.Tab value="next">5 · What next?</Tabs.Tab>
         </Tabs.List>
@@ -112,6 +114,9 @@ export default function CampaignPage() {
         </Tabs.Panel>
         <Tabs.Panel value="analysis" pt="md">
           <Analysis c={c} />
+        </Tabs.Panel>
+        <Tabs.Panel value="materials" pt="md">
+          <MaterialsPanel c={c} />
         </Tabs.Panel>
         <Tabs.Panel value="robot" pt="md">
           <RobotExport c={c} />

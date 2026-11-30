@@ -20,6 +20,14 @@
 8. **Attachments.** Upload NMR, MS, HPLC and other files. Each file is stored with its SHA-256 checksum.
 9. **Sign.** The record becomes immutable. A colleague from the group then **witnesses** it.
 
+## At the bench
+The ⚙ button of each reagent row also records what really happened:
+- **Mass actually used / volume actually added.** A badge on the row shows the deviation from the plan, e.g. "used 352 mg (+3 %)", and the equivalents actually used. **Book out used amounts** takes these values, not the plan.
+- **Gross − tare** helper for weighing by difference.
+- **How it was added**, e.g. "dropwise over 30 min at 0 °C".
+
+Under the title, give the experiment a **reaction type** (Suzuki coupling, reductive amination, …) and an **outcome rating** (1–5 stars). Both can be searched later, e.g. all Suzuki couplings rated 4 or better. The **Literature** card in the sidebar keeps the DOIs and citations the procedure follows.
+
 ## Multi-step sequences
 Choose **Make it multi-step** (or **Add step**) under the reaction. Each step has its own scheme, conditions, reagent table and procedure.
 

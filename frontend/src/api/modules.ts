@@ -187,6 +187,9 @@ export interface Component {
   equivalents: number | null
   is_limiting: boolean
   step: number
+  used_mass_mg: number | null
+  used_volume_ml: number | null
+  addition: string
   from_previous: boolean
   mmol: number | null
   mass_mg: number | null
@@ -294,6 +297,9 @@ export interface Experiment extends ExperimentSummary {
   atmosphere: string
   solvent: string
   workup: string
+  reaction_type: string
+  rating: number | null
+  literature: { doi: string; citation: string; note: string }[]
   steps: ReactionStep[]
   started_on: string | null
   completed_on: string | null
@@ -623,6 +629,13 @@ export interface Notebook {
   temporary_password?: string | null
   created_user?: boolean
 }
+export interface LevelInfo {
+  compound?: string
+  container?: string
+  equivalents?: number
+  smiles?: string
+  mw?: number
+}
 export interface ScreenVariable {
   name: string
   kind: 'continuous' | 'discrete' | 'categorical'
@@ -631,7 +644,36 @@ export interface ScreenVariable {
   low?: number | null
   high?: number | null
   levels?: (string | number)[]
+  level_info?: Record<string, LevelInfo>
   current?: number | string | null
+  group?: string
+  role?: string
+  hint?: string
+}
+export interface MaterialItem {
+  name: string
+  compound: string | null
+  smiles: string
+  role: string
+  solution: boolean
+  mmol: number
+  mass_mg: number
+  volume_ml: number
+  need_mg: number
+  need_ml: number
+  runs: number
+  unknown_runs: number
+  containers: { id: string; barcode: string; amount: number; unit: string; location: string; group: string; concentration: string }[]
+  available_mg: number | null
+  available_ml: number | null
+  enough: boolean | null
+  note?: string
+}
+export interface Materials {
+  runs: number
+  scale_mmol: number | null
+  margin: number
+  items: MaterialItem[]
 }
 export interface Relationships {
   variables: string[]

@@ -134,6 +134,9 @@ class ComponentSerializer(serializers.ModelSerializer):
             "registered_barcode",
             "consumed",
             "notes",
+            "used_mass_mg",
+            "used_volume_ml",
+            "addition",
             "characterization",
         ]
         read_only_fields = ["yield_percent", "registered_container", "consumed"]
@@ -290,6 +293,9 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
             "atmosphere",
             "solvent",
             "workup",
+            "reaction_type",
+            "rating",
+            "literature",
             "steps",
             "started_on",
             "completed_on",
@@ -321,6 +327,24 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
 
             data["reaction_rxn"] = rxn_from_smiles(data["reaction_smiles"])  # older records
         return data
+
+    def validate_rating(self, value):
+        if value is not None and not 1 <= value <= 5:
+            raise serializers.ValidationError("Rate from 1 to 5.")
+        return value
+
+    def validate_literature(self, value):
+        if not isinstance(value, list) or len(value) > 50:
+            raise serializers.ValidationError("Expected a list of references.")
+        out = []
+        for ref in value:
+            if not isinstance(ref, dict):
+                raise serializers.ValidationError("Each reference is an object.")
+            row = {k: str(ref.get(k) or "")[:500] for k in ("doi", "citation", "note")}
+            row["doi"] = row["doi"].strip().removeprefix("https://doi.org/").removeprefix("doi:")
+            if row["doi"] or row["citation"]:
+                out.append(row)
+        return out
 
     def _clean_steps(self, steps):
         """Steps are edited as a whole list; drawings only change through import-reaction."""

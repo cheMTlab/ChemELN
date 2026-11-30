@@ -353,7 +353,12 @@ def deduct_inventory(experiment: Experiment, user) -> list[str]:
         if c.role == ComponentRole.PRODUCT:
             continue
         unit = c.container.unit
-        if unit in ("mL", "L", "uL") and c.volume_ml:
+        # what was actually weighed or added wins over the planned amount
+        if c.used_volume_ml and (unit in ("mL", "L", "uL") or not c.used_mass_mg):
+            amount, amount_unit = Decimal(str(c.used_volume_ml)), "mL"
+        elif c.used_mass_mg:
+            amount, amount_unit = Decimal(str(c.used_mass_mg)), "mg"
+        elif unit in ("mL", "L", "uL") and c.volume_ml:
             amount, amount_unit = Decimal(str(c.volume_ml)), "mL"
         elif c.mass_mg:
             amount, amount_unit = Decimal(str(c.mass_mg)), "mg"
@@ -442,6 +447,11 @@ def content_snapshot(experiment: Experiment) -> dict:
         "started_on",
     ]
     data = {f: str(getattr(experiment, f) or "") for f in fields}
+    for f in ("reaction_type", "rating"):  # only when set, so older hashes still match
+        if getattr(experiment, f):
+            data[f] = str(getattr(experiment, f))
+    if experiment.literature:
+        data["literature"] = json.dumps(experiment.literature, sort_keys=True, ensure_ascii=False)
     if experiment.steps:  # only present for multi-step records, so older hashes still match
         data["steps"] = json.dumps(experiment.steps, sort_keys=True, ensure_ascii=False)
     data["owner"] = experiment.owner.email
@@ -451,6 +461,11 @@ def content_snapshot(experiment: Experiment) -> dict:
             for k, v in {
                 "role": c.role,
                 **({"step": c.step} if c.step != 1 else {}),
+                **{
+                    f: str(getattr(c, f))
+                    for f in ("used_mass_mg", "used_volume_ml", "addition")
+                    if getattr(c, f) not in (None, "")
+                },
                 "name": c.name,
                 "smiles": c.smiles,
                 "mw": c.mw,
