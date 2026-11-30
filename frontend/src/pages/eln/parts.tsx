@@ -23,6 +23,7 @@ import {
 } from '@mantine/core'
 import {
   IconChartLine,
+  IconCopy,
   IconDots,
   IconDownload,
   IconFile,
@@ -35,10 +36,12 @@ import { useMutation } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
 
 import { patch, post } from '../../api/client'
-import type { CharKey, Component, ComponentRole, Experiment } from '../../api/modules'
+import type { Component, ComponentRole, Experiment } from '../../api/modules'
 import { CompoundPicker, ContainerPicker, fmt, fmtDateTime, LocationPicker, notifyError, notifyOk } from '../../components/pickers'
 import { SmilesImage } from '../../components/SmilesImage'
 import SpectrumViewer, { isSpectrumFile } from '../../components/SpectrumViewer'
+import Characterisation, { copyRich, siParagraph } from './Characterisation'
+import { useQueries } from '@tanstack/react-query'
 
 // --- shared --------------------------------------------------------------------------------
 
@@ -160,17 +163,6 @@ export function AddComponent({ experimentId, step = 1, role, onClose, onDone }: 
 
 // --- products ----------------------------------------------------------------------------
 
-const CHAR_FIELDS: { key: CharKey; label: string; placeholder: string; long?: boolean }[] = [
-  { key: 'appearance', label: 'Appearance', placeholder: 'colourless oil' },
-  { key: 'mp', label: 'Melting point', placeholder: '121–122 °C' },
-  { key: 'rf', label: 'Rf', placeholder: '0.45 (hexane/EtOAc 4:1)' },
-  { key: 'hrms', label: 'HRMS', placeholder: 'calcd for C9H11O2 [M+H]+ 151.0754, found 151.0756' },
-  { key: 'nmr_1h', label: '¹H NMR', placeholder: '(400 MHz, CDCl3) δ 8.05 (d, J = 7.6 Hz, 2H), …', long: true },
-  { key: 'nmr_13c', label: '¹³C NMR', placeholder: '(101 MHz, CDCl3) δ 166.6, 132.8, …', long: true },
-  { key: 'ir', label: 'IR', placeholder: 'ν 1718, 1270 cm⁻¹' },
-  { key: 'other', label: 'Other', placeholder: '[α]D, ee (HPLC), X-ray…' },
-]
-
 export function Products({ e, editable, canWrite, onChange, onRegister, numbers = {} }: { e: Experiment; editable: boolean; canWrite: boolean; onChange: () => void; onRegister: (c: Component) => void; numbers?: Record<string, number> }) {
   const products = e.components.filter((c) => c.role === 'product')
   const nSteps = 1 + (e.steps?.length ?? 0)
@@ -183,15 +175,16 @@ export function Products({ e, editable, canWrite, onChange, onRegister, numbers 
   const [adding, setAdding] = useState(false)
   return (
     <Stack>
+      {products.some((p) => Object.keys(p.characterization ?? {}).length) && <CopyAllSI products={products} numbers={numbers} />}
       {products.map((p) => (
         <Card key={p.id}>
           <Grid gutter="lg">
-            <Grid.Col span={{ base: 12, md: 3 }}>
+            <Grid.Col span={{ base: 12, sm: 4, md: 3 }}>
               <Box className="ct-structure" p={6} style={{ display: 'grid', placeItems: 'center' }}>
                 {p.smiles ? <SmilesImage smiles={p.smiles} width={190} height={140} /> : <IconFlask size={48} color="#aeaeb2" />}
               </Box>
             </Grid.Col>
-            <Grid.Col span={{ base: 12, md: 9 }}>
+            <Grid.Col span={{ base: 12, sm: 8, md: 9 }}>
               <Group justify="space-between" align="start">
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <Group gap={6}>
@@ -230,10 +223,10 @@ export function Products({ e, editable, canWrite, onChange, onRegister, numbers 
                   ) : null
                 )}
               </Group>
-              <Divider my="md" label="Characterisation" labelPosition="left" />
-              <Characterization p={p} editable={editable} onSave={(characterization) => save.mutate({ id: p.id, body: { characterization } })} />
             </Grid.Col>
           </Grid>
+          <Divider my="md" label="Characterisation" labelPosition="left" />
+          <Characterisation p={p} editable={editable} attachments={e.attachments} number={p.smiles ? numbers[p.smiles] : undefined} onSave={(characterization) => save.mutate({ id: p.id, body: { characterization } })} />
         </Card>
       ))}
       {!products.length && <Text c="dimmed" size="sm">No product yet: draw the reaction or add one.</Text>}
@@ -248,44 +241,6 @@ export function Products({ e, editable, canWrite, onChange, onRegister, numbers 
         </Group>
       )}
       <AddComponent experimentId={e.id} step={addStep} role={adding ? 'product' : null} onClose={() => setAdding(false)} onDone={onChange} />
-    </Stack>
-  )
-}
-
-function Characterization({ p, editable, onSave }: { p: Component; editable: boolean; onSave: (c: Component['characterization']) => void }) {
-  const [v, setV] = useState(p.characterization ?? {})
-  useEffect(() => setV(p.characterization ?? {}), [p.characterization])
-  const dirty = JSON.stringify(v) !== JSON.stringify(p.characterization ?? {})
-  if (!editable) {
-    const filled = CHAR_FIELDS.filter((f) => p.characterization?.[f.key])
-    if (!filled.length) return <Text size="sm" c="dimmed">No characterisation data recorded.</Text>
-    return (
-      <Stack gap={6}>
-        {filled.map((f) => (
-          <Text key={f.key} size="sm">
-            <Text span fw={600}>{f.label}: </Text>
-            {p.characterization[f.key]}
-          </Text>
-        ))}
-      </Stack>
-    )
-  }
-  return (
-    <Stack gap="xs">
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
-        {CHAR_FIELDS.filter((f) => !f.long).map((f) => (
-          <TextInput key={f.key} size="xs" label={f.label} placeholder={f.placeholder} value={v[f.key] ?? ''} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
-        ))}
-      </SimpleGrid>
-      {CHAR_FIELDS.filter((f) => f.long).map((f) => (
-        <Textarea key={f.key} size="xs" label={f.label} placeholder={f.placeholder} autosize minRows={1} value={v[f.key] ?? ''} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
-      ))}
-      {dirty && (
-        <Group>
-          <Button size="xs" onClick={() => onSave(v)}>Save characterisation</Button>
-          <Button size="xs" variant="subtle" color="gray" onClick={() => setV(p.characterization ?? {})}>Discard</Button>
-        </Group>
-      )}
     </Stack>
   )
 }
@@ -465,5 +420,26 @@ export function Discussion({ e, onChange }: { e: Experiment; onChange: () => voi
         </Card>
       </Grid.Col>
     </Grid>
+  )
+}
+
+function CopyAllSI({ products, numbers }: { products: Component[]; numbers: Record<string, number> }) {
+  const formulas = useQueries({
+    queries: products.map((p) => ({
+      queryKey: ['depict', p.smiles],
+      queryFn: () => post<{ formula: string }>('/api/chem/analyse/', { structure: p.smiles }),
+      enabled: !!p.smiles,
+      staleTime: Infinity,
+      retry: false,
+    })),
+  })
+  const copy = () => {
+    const parts = products.map((p, i) => siParagraph(p, p.characterization ?? {}, formulas[i].data?.formula, p.smiles ? numbers[p.smiles] : undefined))
+    void copyRich(parts.map((x) => x.text).join('\n\n'), parts.map((x) => `<p>${x.html}</p>`).join(''))
+  }
+  return (
+    <Group justify="flex-end">
+      <Button size="xs" variant="light" leftSection={<IconCopy size={14} />} onClick={copy}>Copy SI text for all products</Button>
+    </Group>
   )
 }

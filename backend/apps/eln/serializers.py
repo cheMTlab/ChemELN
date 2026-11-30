@@ -138,6 +138,23 @@ class ComponentSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["yield_percent", "registered_container", "consumed"]
 
+    def validate_characterization(self, value):
+        """A flat map of short keys to text (one entry per technique field)."""
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Expected an object.")
+        if len(value) > 120:
+            raise serializers.ValidationError("Too many fields.")
+        out = {}
+        for k, v in value.items():
+            if not isinstance(k, str) or len(k) > 40 or not k.replace("_", "").isalnum():
+                raise serializers.ValidationError(f"Invalid field name {k!r}.")
+            if v in (None, ""):
+                continue
+            if not isinstance(v, str | int | float):
+                raise serializers.ValidationError(f"{k}: expected text.")
+            out[k] = str(v)[:10000]
+        return out
+
     def get_container_left(self, c) -> str:
         return f"{c.container.amount.normalize()} {c.container.unit}" if c.container else ""
 

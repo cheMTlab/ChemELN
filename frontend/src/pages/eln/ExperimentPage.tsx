@@ -17,7 +17,7 @@ import {
   Stack,
   TagsInput,
   Text,
-  TextInput,
+  Textarea,
   ThemeIcon,
   Title,
   UnstyledButton,
@@ -337,12 +337,16 @@ function EditableTitle({ value, disabled, onSave }: { value: string; disabled: b
   useEffect(() => setV(value), [value])
   if (disabled) return <Title order={1} fz={30}>{value}</Title>
   return (
-    <TextInput
+    <Textarea
       variant="unstyled"
+      autosize
+      minRows={1}
+      className="ct-inline-edit"
       value={v}
       onChange={(e) => setV(e.target.value)}
-      onBlur={() => v.trim() && v !== value && onSave(v)}
-      styles={{ input: { fontSize: 30, fontWeight: 600, letterSpacing: '-0.02em', height: 44, padding: 0 } }}
+      onBlur={() => v.trim() && v !== value && onSave(v.trim())}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); (e.currentTarget as HTMLTextAreaElement).blur() } }}
+      styles={{ input: { fontSize: 30, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.2, padding: '2px 4px' } }}
     />
   )
 }

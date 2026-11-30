@@ -49,7 +49,20 @@ An experiment reads like a paper notebook page, from top to bottom: **Reaction &
 - **Record**: signature status, and **RO-Crate export**.
 
 ## Characterisation
-Each product has fields for appearance, melting point, Rf, ¹H and ¹³C NMR, HRMS, IR and other data. These fields are part of the signed content.
+Every product, intermediates included, has a characterisation panel. Values are saved when you leave a field. The common techniques are shown by default; **Add technique** brings in the rest:
+
+| Technique | What CheMTlab adds |
+|---|---|
+| Appearance, mp, bp | |
+| TLC | Rf, eluent and stain |
+| ¹H, ¹³C, ¹⁹F, ³¹P, ¹¹B, ²⁹Si, ¹⁵N NMR | Frequency and solvent per nucleus. The ¹H integrations are checked against the H count of the formula, and ¹³C signals against the C count. Other frequencies are suggested from the ¹H one |
+| HRMS | Choose the ionisation and ion ([M+H]⁺, [M+Na]⁺, [M+K]⁺, [M+NH₄]⁺, [M]⁺˙, [M−H]⁻, [M+2H]²⁺). The calculated m/z (electron mass included) comes from the product's formula, with the error in ppm (flagged above 5 ppm) |
+| Elemental analysis | Calculated C/H/N/S from the formula; deviations above 0.4 % are flagged |
+| Optical rotation, chiral HPLC/SFC (ee), UV-Vis, IR, LRMS, X-ray (CCDC), other | |
+
+Each technique can be **linked to an uploaded data file**; spectra open in the viewer from there.
+
+Under the fields, a **Supporting Information paragraph** is written in journal style as you type. For example: *Ethyl benzoate (3): Colourless oil (705 mg, 4.69 mmol, 94%). Rf = 0.45 (hexane/EtOAc 4:1). ¹H NMR (400 MHz, CDCl₃) δ … HRMS (ESI) m/z: [M + H]⁺ calcd for C₉H₁₁O₂ 151.0754; found 151.0756.* **Copy** puts it on the clipboard with superscripts, subscripts and italics, ready for Word. **Copy SI text for all products** does the same for every product of the experiment, in order, with compound numbers.
 
 ## FAIR export (RO-Crate)
 **Export RO-Crate** downloads a zip that contains:

@@ -3,7 +3,9 @@ import {
   Alert,
   Badge,
   Box,
+  Button,
   Card,
+  Chip,
   CopyButton,
   Grid,
   Group,
@@ -22,7 +24,7 @@ import {
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { IconCalculator, IconChartLine, IconSearch, IconTable } from '@tabler/icons-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { CATEGORIES, TOOLS, type Tool } from '../tools'
@@ -45,6 +47,27 @@ export default function Tools() {
   const [dq] = useDebouncedValue(q, 150)
   const [cat, setCat] = useState<string | null>(null)
   const current = TOOLS.find((t) => t.id === params.get('tool')) ?? null
+  const top = useRef<HTMLDivElement>(null)
+  const lastScroll = useRef(0)
+  const scrollToTop = () => {
+    const el = top.current
+    if (el && el.getBoundingClientRect().top < 64) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: 'smooth' })
+  }
+  const openTool = (id: string) => {
+    lastScroll.current = window.scrollY
+    setParams({ tool: id })
+  }
+  const back = () => {
+    setParams({})
+    requestAnimationFrame(() => window.scrollTo({ top: lastScroll.current }))
+  }
+  const pickCat = (c: string | null) => {
+    setCat(c)
+    if (current) setParams({})
+    requestAnimationFrame(scrollToTop)
+  }
+  // a tool opened from further down the list is shown from its top
+  useEffect(() => { if (current) requestAnimationFrame(scrollToTop) }, [current?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => {
     const s = dq.toLowerCase()
     return TOOLS.filter((t) => (!cat || t.category === cat) && (!s || `${t.name} ${t.description} ${t.keywords ?? ''} ${t.category}`.toLowerCase().includes(s)))
@@ -56,24 +79,34 @@ export default function Tools() {
           <Title order={1} fz={32}>Lab tools</Title>
           <Text c="dimmed">{TOOLS.length} calculators, plots and reference tables. Everything runs in your browser.</Text>
         </div>
-        <TextInput leftSection={<IconSearch size={16} />} placeholder="Search: dilution, Stern–Volmer, pKa, qPCR…" value={q} onChange={(e) => setQ(e.target.value)} w={360} radius="xl" />
+        <TextInput leftSection={<IconSearch size={16} />} placeholder="Search: dilution, Stern–Volmer, pKa, qPCR…" value={q} onChange={(e) => { setQ(e.target.value); if (current) setParams({}) }} w={{ base: '100%', sm: 360 }} radius="xl" />
       </Group>
       <Grid gutter="lg">
-        <Grid.Col span={{ base: 12, md: 3 }}>
-          <Card padding="xs">
-            <NavLink label="All tools" active={!cat} onClick={() => setCat(null)} rightSection={<Badge size="sm" variant="light" color="gray">{TOOLS.length}</Badge>} />
+        <Grid.Col span={{ base: 12, md: 3 }} visibleFrom="md">
+          <Card padding="xs" style={{ position: 'sticky', top: 80 }}>
+            <NavLink component="button" label="All tools" active={!cat} onClick={() => pickCat(null)} rightSection={<Badge size="sm" variant="light" color="gray">{TOOLS.length}</Badge>} />
             {CATEGORIES.map((c) => (
-              <NavLink key={c} label={c} active={cat === c} onClick={() => setCat(c)} rightSection={<Badge size="sm" variant="light" color="gray">{TOOLS.filter((t) => t.category === c).length}</Badge>} />
+              <NavLink component="button" key={c} label={c} active={cat === c} onClick={() => pickCat(c)} rightSection={<Badge size="sm" variant="light" color="gray">{TOOLS.filter((t) => t.category === c).length}</Badge>} />
             ))}
           </Card>
         </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 9 }}>
+        <Grid.Col span={{ base: 12, md: 9 }} ref={top}>
+          {/* small screens: categories as a scrollable chip row instead of a tall list above the results */}
+          <ScrollArea type="never" hiddenFrom="md" mb="md">
+            <Group gap={6} wrap="nowrap">
+              {[null, ...CATEGORIES].map((c) => (
+                <Chip key={c ?? 'all'} size="sm" checked={cat === c} onChange={() => pickCat(c)} variant="light">
+                  {c ?? 'All tools'}
+                </Chip>
+              ))}
+            </Group>
+          </ScrollArea>
           {current ? (
-            <ToolPanel tool={current} onBack={() => setParams({})} />
+            <ToolPanel tool={current} onBack={back} />
           ) : (
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
               {list.map((t) => (
-                <UnstyledButton key={t.id} onClick={() => setParams({ tool: t.id })}>
+                <UnstyledButton key={t.id} onClick={() => openTool(t.id)} style={{ display: 'block', height: '100%' }}>
                   <Card padding="md" style={{ height: '100%' }}>
                     <Group gap={6} mb={4}>
                       <Badge size="xs" variant="light" leftSection={ICON[t.kind]} color={t.kind === 'fit' ? 'grape' : t.kind === 'table' ? 'gray' : 'apple'}>{t.kind === 'fit' ? 'plot' : t.kind}</Badge>
@@ -96,7 +129,7 @@ export default function Tools() {
 function ToolPanel({ tool, onBack }: { tool: Tool; onBack: () => void }) {
   return (
     <Stack>
-      <UnstyledButton onClick={onBack}><Text size="sm" c="apple">← All tools</Text></UnstyledButton>
+      <Button variant="subtle" size="compact-sm" onClick={onBack} style={{ alignSelf: 'flex-start' }} px={4}>← All tools</Button>
       <div>
         <Text size="xs" c="dimmed" tt="uppercase" fw={600}>{tool.category}</Text>
         <Title order={2}>{tool.name}</Title>

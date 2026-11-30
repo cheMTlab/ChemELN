@@ -197,7 +197,7 @@ export interface Component {
   registered_barcode: string
   consumed: boolean
   notes: string
-  characterization: Partial<Record<CharKey, string>>
+  characterization: Record<string, string>
 }
 export type CharKey = 'appearance' | 'mp' | 'rf' | 'nmr_1h' | 'nmr_13c' | 'hrms' | 'ir' | 'other'
 export interface SafetyReport {

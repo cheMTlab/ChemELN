@@ -102,3 +102,22 @@ def test_depict_many_same_scale(api, exp):
     items = r.json()["items"]
     assert items[0]["width"] > 0 and items[1]["height"] > items[0]["height"]
     assert items[2]["svg"] == ""
+
+
+def test_characterisation_is_validated(api, exp):
+    res = api.post(
+        f"/api/experiments/{exp['id']}/import-reaction/", {"reaction": "CCO>>CC=O"}, format="json"
+    )
+    prod = next(c for c in res.json()["components"] if c["role"] == "product")
+    url = f"/api/reaction-components/{prod['id']}/"
+    ok = api.patch(
+        url,
+        {"characterization": {"nmr_1h": "δ 9.8 (q, 1H)", "nmr_1h_freq": 400, "hrms_found": ""}},
+        format="json",
+    )
+    assert ok.status_code == 200
+    assert ok.json()["characterization"] == {"nmr_1h": "δ 9.8 (q, 1H)", "nmr_1h_freq": "400"}
+    bad = api.patch(url, {"characterization": {"bad key!": "x"}}, format="json")
+    assert bad.status_code == 400
+    bad = api.patch(url, {"characterization": {"nested": {"a": 1}}}, format="json")
+    assert bad.status_code == 400
