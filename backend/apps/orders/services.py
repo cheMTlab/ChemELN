@@ -126,6 +126,7 @@ def transition(order: Order, action: str, user, note: str = "", **fields) -> Ord
         order.status = S.CANCELLED
     order.save()
     _log(order, user, old, note)
+    _notify(order, action, user, note)
     return order
 
 
@@ -187,7 +188,54 @@ def receive(
     order.received_at = timezone.now()
     order.save()
     _log(order, user, old, note or f"Received {quantity} package(s)")
+    from apps.notifications.services import notify
+
+    if order.requested_by_id != user.id:
+        notify(
+            order.requested_by,
+            "order_received",
+            f"{order.number} received: {order.display_name}",
+            f"{quantity} package(s) booked into the inventory.",
+            "/orders",
+        )
     return containers
+
+
+def _notify(order: Order, action: str, user, note: str) -> None:
+    from apps.accounts.models import User
+    from apps.notifications.services import group_people, notify
+
+    label = f"{order.number} {order.display_name}"
+    if order.status == S.SUBMITTED:
+        # JSON lookups differ between SQLite and PostgreSQL; filter capabilities in Python.
+        approvers = list(group_people(order.group, Role.PI)) + [
+            u
+            for u in User.objects.filter(is_active=True)
+            if "order_approver" in (u.capabilities or [])
+        ]
+        notify(
+            [u for u in approvers if u.id != user.id],
+            "order_submitted",
+            f"Order to approve: {label}",
+            f"Requested by {order.requested_by.display_name} for {order.group.name}.",
+            "/orders",
+        )
+    elif (
+        action in ("approve", "submit")
+        and order.status == S.APPROVED
+        and order.requested_by_id != user.id
+    ):
+        notify(order.requested_by, "order_approved", f"Order approved: {label}", "", "/orders")
+    elif action == "reject":
+        notify(order.requested_by, "order_rejected", f"Order rejected: {label}", note, "/orders")
+    elif action == "place" and order.requested_by_id != user.id:
+        notify(
+            order.requested_by,
+            "order_placed",
+            f"Order placed: {label}",
+            f"PO {order.po_number}" if order.po_number else "",
+            "/orders",
+        )
 
 
 def reorder_from_container(container: Container, user) -> Order:

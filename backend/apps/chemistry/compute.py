@@ -149,6 +149,20 @@ def run_job(job_id) -> None:
     finally:
         job.finished_at = timezone.now()
         job.save()
+        try:
+            from apps.notifications.services import notify
+
+            what = "CREST conformer search" if job.kind == "crest" else "xtb optimisation"
+            notify(
+                job.user,
+                "compute_done",
+                f"{what} {job.status}: {job.title or job.smiles}",
+                job.error or (f"E = {job.energy_eh:.6f} Eh" if job.energy_eh is not None else ""),
+                "/studio",
+                email=job.kind == "crest",
+            )
+        except Exception:  # noqa: BLE001, S110
+            pass
         shutil.rmtree(work, ignore_errors=True)
         close_old_connections()
 

@@ -49,6 +49,8 @@ class MeSerializer(serializers.ModelSerializer):
             "is_staff",
             "capabilities",
             "memberships",
+            "email_notifications",
+            "daily_digest",
         ]
         read_only_fields = ["id", "email", "is_staff", "memberships"]
 

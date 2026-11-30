@@ -27,6 +27,7 @@ CODE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,6}-\d{4,})(?!\d)")
 
 KIND_BY_EXT = {
     "jdx": "NMR/IR (JCAMP)",
+    "zip": "Raw data (zip)",
     "dx": "JCAMP",
     "fid": "NMR",
     "mzml": "MS",

@@ -403,6 +403,15 @@ def sign(experiment: Experiment, user, meaning: str = "") -> Signature:
     )
     experiment.signed_by, experiment.signed_at = user, sig.created_at or timezone.now()
     experiment.save(update_fields=["signed_by", "signed_at", "updated_at"])
+    from apps.notifications.services import group_people, notify
+
+    notify(
+        [u for u in group_people(experiment.group, Role.PI) if u.id != user.id],
+        "witness_needed",
+        f"{experiment.code} signed: please witness",
+        experiment.title,
+        f"/eln/{experiment.id}",
+    )
     return sig
 
 
@@ -425,6 +434,15 @@ def witness(experiment: Experiment, user, meaning: str = "") -> Signature:
     )
     experiment.witnessed_by, experiment.witnessed_at = user, timezone.now()
     experiment.save(update_fields=["witnessed_by", "witnessed_at", "updated_at"])
+    from apps.notifications.services import notify
+
+    notify(
+        experiment.owner,
+        "witnessed",
+        f"{experiment.code} witnessed by {user.display_name}",
+        experiment.title,
+        f"/eln/{experiment.id}",
+    )
     return sig
 
 

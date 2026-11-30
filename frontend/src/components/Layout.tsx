@@ -36,6 +36,7 @@ import {
   IconSearch,
   IconShoppingCart,
   IconUsers,
+  IconWorld,
 } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
@@ -44,6 +45,7 @@ import { NavLink as RouterLink, Outlet, useLocation, useNavigate } from 'react-r
 import { logout } from '../api/auth'
 import { api, type InstanceConfig, type Me } from '../api/client'
 import { AssistantFab } from './AssistantCard'
+import NotificationBell from './NotificationBell'
 
 type Link = { to: string; label: string; icon: ReactNode; exact?: boolean; match?: string[] }
 const I = { size: 18, stroke: 1.6 }
@@ -83,7 +85,13 @@ const SECTIONS: { title: string; links: Link[] }[] = [
       { to: '/import', label: 'Import', icon: <IconFileImport {...I} /> },
     ],
   },
-  { title: 'Lab', links: [{ to: '/people', label: 'People & permissions', icon: <IconUsers {...I} /> }] },
+  {
+    title: 'Lab',
+    links: [
+      { to: '/people', label: 'People & permissions', icon: <IconUsers {...I} /> },
+      { to: '/network', label: 'Partner network', icon: <IconWorld {...I} /> },
+    ],
+  },
 ]
 
 export default function Layout({ config }: { config: InstanceConfig }) {
@@ -170,6 +178,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
             />
           </form>
           <Group gap="xs" wrap="nowrap">
+            <NotificationBell me={me.data} />
             <Tooltip label="Scan a barcode">
               <ActionIcon variant="subtle" color="gray" size="lg" onClick={() => navigate('/stocktake')}>
                 <IconBarcode size={20} stroke={1.6} />

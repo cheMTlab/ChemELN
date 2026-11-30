@@ -31,6 +31,8 @@ export interface Group {
   department: string
   description: string
   member_count: number
+  share_with_partners: boolean
+  contact_email: string
 }
 export interface Member {
   id: string
@@ -211,6 +213,8 @@ export interface Spectrum {
   reverse_x: boolean
   n: number
   points: { x: number; y: number }[]
+  meta?: Record<string, string | number>
+  mass_spectrum?: { retention_time: number; base_peak: number | null; peaks: { mz: number; intensity: number }[] }
 }
 export interface Instrument {
   id: string
@@ -396,6 +400,9 @@ export interface ResponseAnalysis {
 export interface Suggestion {
   factors: Record<string, string | number>
   predicted: Record<string, number>
+  predicted_desirability?: number
+  uncertainty?: number
+  expected_improvement?: number
   score: number
   purpose: string
   extrapolation: boolean

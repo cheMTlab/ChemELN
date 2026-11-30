@@ -1,4 +1,5 @@
 import {
+  Card,
   Alert,
   Badge,
   Button,
@@ -15,7 +16,7 @@ import {
   Title,
 } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { api, del, patch, post, type Role } from '../../api/client'
 import type { Group as ResearchGroup, Member, UserAdmin } from '../../api/modules'
@@ -263,10 +264,39 @@ function Groups() {
         onChange={setSelected}
         maw={400}
       />
+      {current && groups.data && (can(me, 'user_manager') || hasRole(me, current, 'pi')) && (
+        <Sharing group={groups.data.results.find((g) => g.id === current)} />
+      )}
       {current && (
         <Members groupId={current} canManage={can(me, 'user_manager') || hasRole(me, current, 'pi')} />
       )}
     </Stack>
+  )
+}
+
+function Sharing({ group }: { group?: ResearchGroup }) {
+  const qc = useQueryClient()
+  const [email, setEmail] = useState(group?.contact_email ?? '')
+  useEffect(() => setEmail(group?.contact_email ?? ''), [group?.id, group?.contact_email])
+  const save = useMutation({
+    mutationFn: (body: Partial<ResearchGroup>) => patch(`/api/groups/${group?.id}/`, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['groups'] }),
+    onError: notifyError,
+  })
+  if (!group) return null
+  return (
+    <Card withBorder maw={700}>
+      <Switch
+        label="Share this group's available stock with partner institutions"
+        description="Partners see compound, amount, group name and the contact email below; never locations or barcodes."
+        checked={group.share_with_partners}
+        onChange={(e) => save.mutate({ share_with_partners: e.currentTarget.checked })}
+      />
+      <Group mt="sm" align="end">
+        <TextInput label="Contact email for borrowing requests" value={email} onChange={(e) => setEmail(e.target.value)} w={320} />
+        <Button variant="default" disabled={email === group.contact_email} onClick={() => save.mutate({ contact_email: email })} loading={save.isPending}>Save</Button>
+      </Group>
+    </Card>
   )
 }
 

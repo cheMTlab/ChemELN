@@ -1,13 +1,13 @@
-import { LineChart } from '@mantine/charts'
-import { Alert, Group, Loader, Text } from '@mantine/core'
+import { BarChart, LineChart } from '@mantine/charts'
+import { Alert, Badge, Group, Loader, Text } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 
 import { api, errorText } from '../api/client'
 import type { Spectrum } from '../api/modules'
 
-export const isSpectrumFile = (name: string) => /\.(jdx|dx|jcamp|csv|xy|txt)$/i.test(name)
+export const isSpectrumFile = (name: string) => /\.(jdx|dx|jcamp|csv|xy|txt|mzml|zip)$/i.test(name)
 
-/** Plots a JCAMP-DX or two-column CSV attachment (NMR/IR axes run right-to-left). */
+/** Plots a JCAMP-DX, CSV, Bruker (zipped experiment) or mzML attachment (NMR/IR axes run right-to-left). */
 export default function SpectrumViewer({ attachmentId }: { attachmentId: string }) {
   const q = useQuery({
     queryKey: ['spectrum', attachmentId],
@@ -45,6 +45,32 @@ export default function SpectrumViewer({ attachmentId }: { attachmentId: string 
         }}
         yAxisProps={{ width: 60 }}
       />
+      {s.meta && (
+        <Group gap={6} mt={6}>
+          {Object.entries(s.meta).filter(([, v]) => v !== '' && v !== null).map(([k, v]) => (
+            <Badge key={k} variant="light" color="gray" tt="none">{k.replace(/_/g, ' ')}: {String(v)}</Badge>
+          ))}
+        </Group>
+      )}
+      {s.mass_spectrum && s.mass_spectrum.peaks.length > 0 && (
+        <div style={{ marginTop: 16 }}>
+          <Group justify="space-between" mb={4}>
+            <Text fw={600} size="sm">Mass spectrum at the TIC maximum ({s.mass_spectrum.retention_time.toFixed(2)} min)</Text>
+            {s.mass_spectrum.base_peak !== null && <Text size="xs" c="dimmed">base peak m/z {s.mass_spectrum.base_peak.toFixed(4)}</Text>}
+          </Group>
+          <BarChart
+            h={220}
+            data={s.mass_spectrum.peaks}
+            dataKey="mz"
+            series={[{ name: 'intensity', color: 'grape.6' }]}
+            xAxisProps={{ type: 'number', domain: ['dataMin - 5', 'dataMax + 5'], tickFormatter: (v: number) => v.toFixed(0) }}
+            barProps={{ maxBarSize: 3 }}
+            withTooltip
+            xAxisLabel="m/z"
+            yAxisProps={{ width: 60 }}
+          />
+        </div>
+      )}
     </div>
   )
 }

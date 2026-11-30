@@ -67,6 +67,8 @@ export interface Me {
   phone: string
   orcid: string
   is_staff: boolean
+  email_notifications: boolean
+  daily_digest: boolean
   capabilities: Capability[]
   memberships: { id: string; group_id: string; group_name: string; role: Role }[]
 }

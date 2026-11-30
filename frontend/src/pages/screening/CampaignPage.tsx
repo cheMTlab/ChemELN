@@ -37,6 +37,7 @@ import { fmt, notifyError, notifyOk, StatusBadge } from '../../components/picker
 import { ReactionScheme } from '../../components/SmilesImage'
 import { EQUIPMENT } from './Campaigns'
 import Relationships from './Relationships'
+import RobotExport from './RobotExport'
 
 const PLATE_SHAPES: Record<number, [number, number]> = { 6: [2, 3], 12: [3, 4], 24: [4, 6], 48: [6, 8], 96: [8, 12], 384: [16, 24] }
 
@@ -94,6 +95,7 @@ export default function CampaignPage() {
           {c.equipment === 'hte_plate' && <Tabs.Tab value="plate">Plate map</Tabs.Tab>}
           <Tabs.Tab value="analysis">4 · Analysis</Tabs.Tab>
           <Tabs.Tab value="links">Relationships</Tabs.Tab>
+          <Tabs.Tab value="robot">Robot</Tabs.Tab>
           <Tabs.Tab value="next">5 · What next?</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="setup" pt="md">
@@ -110,6 +112,9 @@ export default function CampaignPage() {
         </Tabs.Panel>
         <Tabs.Panel value="analysis" pt="md">
           <Analysis c={c} />
+        </Tabs.Panel>
+        <Tabs.Panel value="robot" pt="md">
+          <RobotExport c={c} />
         </Tabs.Panel>
         <Tabs.Panel value="links" pt="md">
           <Relationships c={c} />
@@ -764,12 +769,13 @@ function EffectLine({
 function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onChange: () => void }) {
   const [k, setK] = useState(4)
   const [explore, setExplore] = useState(true)
+  const [method, setMethod] = useState('model')
   const [sug, setSug] = useState<Suggestion[] | null>(null)
   const [factors, setFactors] = useState<Record<string, string | number>>({})
   const [resp, setResp] = useState<string | null>(c.responses[0]?.id ?? null)
   const [pred, setPred] = useState<null | { prediction: number; interval95: number[] | null; extrapolation: boolean; warnings: string[] }>(null)
   const suggest = useMutation({
-    mutationFn: (add: boolean) => post<{ suggestions: Suggestion[] }>(`/api/campaigns/${c.id}/suggest/`, { k, explore, add }),
+    mutationFn: (add: boolean) => post<{ suggestions: Suggestion[] }>(`/api/campaigns/${c.id}/suggest/`, { k, explore, add, method }),
     onSuccess: (r, add) => {
       setSug(r.suggestions)
       if (add) {
@@ -793,9 +799,23 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
             Picks diverse conditions with the best predicted combined goal, plus one run in the most uncertain region
             (to learn, not to win). Anything outside what you have tested is flagged.
           </Text>
+          <SegmentedControl
+            mb="sm"
+            value={method}
+            onChange={(m) => { setMethod(m); setSug(null) }}
+            data={[
+              { value: 'model', label: 'Response-surface model' },
+              { value: 'bayes', label: 'Bayesian optimisation (GP + EI)' },
+            ]}
+          />
+          {method === 'bayes' && (
+            <Text size="xs" c="dimmed" mb="sm">
+              A Gaussian process learns the combined goal from every finished run; expected improvement balances trying the predicted best (exploit) against reducing uncertainty (explore). Best for 4+ variables or noisy data.
+            </Text>
+          )}
           <Group align="end" mb="sm">
             <NumberInput label="How many" min={1} max={24} value={k} onChange={(x) => setK(Number(x) || 4)} w={110} />
-            <Checkbox label="Include an exploration run" checked={explore} onChange={(e) => setExplore(e.currentTarget.checked)} />
+            {method === 'model' && <Checkbox label="Include an exploration run" checked={explore} onChange={(e) => setExplore(e.currentTarget.checked)} />}
             <Button onClick={() => suggest.mutate(false)} loading={suggest.isPending}>
               Suggest
             </Button>
@@ -815,6 +835,7 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
                   {c.responses.filter((r) => r.goal !== 'monitor').map((r) => (
                     <Table.Th key={r.id}>pred. {r.name}</Table.Th>
                   ))}
+                  {method === 'bayes' && <Table.Th>Desirability ± σ</Table.Th>}
                   <Table.Th>Why</Table.Th>
                 </Table.Tr>
               </Table.Thead>
@@ -827,6 +848,12 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
                     {c.responses.filter((r) => r.goal !== 'monitor').map((r) => (
                       <Table.Td key={r.id}>{fmt(s.predicted[r.id], 1)}</Table.Td>
                     ))}
+                    {method === 'bayes' && (
+                      <Table.Td>
+                        <Text size="xs" ff="ui-monospace, Menlo, monospace">{fmt(s.predicted_desirability, 2)} ± {fmt(s.uncertainty, 2)}</Text>
+                        <Text size="10px" c="dimmed">EI {fmt(s.expected_improvement, 3)}</Text>
+                      </Table.Td>
+                    )}
                     <Table.Td>
                       <Text size="xs">{s.purpose}</Text>
                       {s.extrapolation && (

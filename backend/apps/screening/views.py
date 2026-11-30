@@ -165,13 +165,35 @@ class CampaignViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def suggest(self, request, pk=None):
-        """Next runs to try. Body: {"k": 4, "explore": true, "add": false}"""
+        """Next runs to try.
+
+        Body: {"k": 4, "method": "model"|"bayes", "explore": true, "add": false}
+        """
         c = self.get_object()
         k = max(1, min(24, int(request.data.get("k", 4))))
+        method = request.data.get("method", "model")
         try:
-            out = analysis.suggest(
-                _vars(c), _resps(c), _runs(c), k=k, explore=bool(request.data.get("explore", True))
-            )
+            if method == "bayes":
+                from . import bayes
+
+                out = bayes.suggest(_vars(c), _resps(c), _runs(c), k=k)
+                for sug in out["suggestions"]:  # per-response estimates for display
+                    sug["predicted"] = {}
+                    for r in _resps(c):
+                        try:
+                            sug["predicted"][r["id"]] = analysis.predict(
+                                _vars(c), r, _runs(c), sug["factors"]
+                            )["prediction"]
+                        except ValueError:
+                            pass
+            else:
+                out = analysis.suggest(
+                    _vars(c),
+                    _resps(c),
+                    _runs(c),
+                    k=k,
+                    explore=bool(request.data.get("explore", True)),
+                )
         except ValueError as e:
             raise ValidationError({"detail": str(e)}) from e
         if request.data.get("add"):
@@ -189,6 +211,34 @@ class CampaignViewSet(viewsets.ModelViewSet):
                     else sug["purpose"],
                 )
         return R(out)
+
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=True, methods=["post"], url_path="robot")
+    def robot(self, request, pk=None):
+        """Liquid-handling plan: worklist CSV and an Opentrons protocol. See screening/robot.py."""
+        from . import robot
+
+        c = self.get_object()
+        spec = request.data.get("spec") or {}
+        try:
+            p = robot.plan(c, spec)
+        except (ValueError, KeyError, TypeError) as e:
+            raise ValidationError({"detail": f"Check the stock definitions: {e}"}) from e
+        o = request.data.get("opentrons") or {}
+        return R(
+            {
+                **p,
+                "worklist_csv": robot.worklist_csv(p),
+                "opentrons": robot.opentrons_protocol(
+                    c,
+                    p,
+                    rack=o.get("rack", "opentrons_24_tuberack_eppendorf_1.5ml_safelock_snapcap"),
+                    plate_type=o.get("plate", "corning_96_wellplate_360ul_flat"),
+                    small_pipette=o.get("small", "p20_single_gen2"),
+                    large_pipette=o.get("large", "p300_single_gen2"),
+                ),
+            }
+        )
 
     @action(detail=True, methods=["get"], url_path="export")
     def export_csv(self, request, pk=None):

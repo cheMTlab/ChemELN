@@ -153,10 +153,18 @@ def _finish(points, title, xunits, yunits, dtype, reverse) -> dict:
 
 
 def read_spectrum(name: str, data: bytes) -> dict:
-    text = data.decode("latin-1")
     ext = name.lower().rsplit(".", 1)[-1]
+    if ext == "zip":
+        from .vendor import read_bruker_zip
+
+        return read_bruker_zip(data)
+    if ext == "mzml":
+        from .vendor import read_mzml
+
+        return read_mzml(data)
+    text = data.decode("latin-1")
     if ext in ("jdx", "dx", "jcamp", "jcm"):
         return parse_jcamp(text)
     if ext in ("csv", "txt", "xy", "tsv"):
         return parse_csv(text)
-    raise SpectrumError("Unsupported file type for the viewer (use JCAMP-DX or CSV).")
+    raise SpectrumError("Unsupported file type for the viewer (JCAMP-DX, CSV, Bruker zip or mzML).")

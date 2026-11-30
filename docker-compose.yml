@@ -45,7 +45,8 @@ services:
 
   worker:
     <<: *backend
-    command: ["celery", "-A", "chemtlab", "worker", "--loglevel=info"]
+    # -B also runs the scheduler (daily reminder digest)
+    command: ["celery", "-A", "chemtlab", "worker", "-B", "--loglevel=info"]
     environment:
       CHEMTLAB_SKIP_MIGRATE: "true"
 

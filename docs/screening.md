@@ -26,4 +26,23 @@ A **campaign** optimises one reaction. It works for manual vials, HTE plates, fl
    - *What if…?* predicts any condition, with a 95 % range.
    - Anything outside the tested region is clearly flagged as **extrapolation**.
 
-The planned next phases are in [the M4 design](roadmap/m4-optimization.md): Bayesian optimisation, time courses, flow mode and closed-loop robots.
+## Bayesian optimisation
+In *What next?*, switch the method to **Bayesian optimisation (GP + EI)**. A Gaussian process (RBF kernel, length scale and noise fitted by maximum likelihood) learns the combined goal from every finished run. Expected improvement then picks the next runs, balancing the predicted best (*exploit*) against regions the model knows little about (*explore*).
+
+- Batches use the "kriging believer" strategy, and runs in a batch are kept apart, so a plate does not fill with near-identical wells.
+- Each suggestion shows its predicted desirability ± σ and its expected improvement.
+- The response-surface model works best for 2–3 variables with clean data. The Bayesian method works best for 4 or more variables, noisy data, or many categories.
+
+## Robot export
+The **Robot** tab turns the run list into pipetting instructions:
+
+1. Set the final volume per well and the scale (µmol of limiting reagent).
+2. For each variable, say how it is dispensed:
+   - *Equivalents* from a stock (mM) at a rack position;
+   - a *Final concentration*;
+   - *One stock per choice*, for categories such as solvent or base;
+   - *Set per plate*, for temperature or time. These cannot be pipetted, and CheMTlab warns if they vary within one plate.
+3. CheMTlab computes every transfer, fills each well to volume with solvent, and lists how much of each stock to prepare (with 10 % dead volume). It warns about volumes below 1 µL and about overfilled wells.
+4. Download a **worklist CSV** (for any liquid handler) or a ready-to-run **Opentrons protocol** (Python, API 2.15).
+
+The remaining phases (time courses, flow mode, closed loop) are in [the M4 design](roadmap/m4-optimization.md).

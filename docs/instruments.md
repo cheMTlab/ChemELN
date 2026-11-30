@@ -17,4 +17,11 @@
 - Use **New token** to revoke a lost token. The old token stops working immediately.
 
 ## Spectrum viewer
+Supported formats:
+
+- **JCAMP-DX** (`.jdx`, `.dx`): AFFN and compressed ASDF (SQZ/DIF/DUP).
+- **Two-column CSV/XY**.
+- **Bruker NMR**: zip the experiment folder (for example `10/`, containing `acqus` and `pdata/1/1r`) after processing in TopSpin. Nucleus, solvent and frequency are read automatically.
+- **mzML** (LC-MS, from ProteoWizard msConvert or the vendor's exporter): shows the total ion chromatogram plus the mass spectrum at its maximum, with the base peak. zlib compression and 32- or 64-bit data are supported.
+
 JCAMP-DX files open in an interactive viewer. Both AFFN and compressed ASDF data (SQZ/DIF/DUP) are supported, and so are two-column CSV files. NMR and IR spectra are plotted with the x axis reversed. Large spectra are reduced to about 2,000 points with min/max decimation, so peaks stay visible.

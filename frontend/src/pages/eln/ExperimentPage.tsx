@@ -50,6 +50,7 @@ import { ReactionScheme } from '../../components/SmilesImage'
 import StructureEditorModal from '../../components/StructureEditorModal'
 import AssistantCard from '../../components/AssistantCard'
 import { CloneDialog, ScreenDialog } from './CloneScreen'
+import { useFederationStatus, ZenodoDialog } from '../Federation'
 import { DataFiles, Discussion, Products, ReagentTables, RegisterProduct, Section, TextBlock } from './parts'
 
 const STATUS = [
@@ -85,6 +86,8 @@ export default function ExperimentPage() {
     qc.invalidateQueries({ queryKey: ['safety', id] })
   }
   const [drawing, setDrawing] = useState(false)
+  const [zenodo, setZenodo] = useState(false)
+  const fed = useFederationStatus()
   const [registering, setRegistering] = useState<Component | null>(null)
   const [verify, setVerify] = useState<null | { intact: boolean | null; content_hash: string }>(null)
   const [smiles, setSmiles] = useState('')
@@ -319,6 +322,10 @@ export default function ExperimentPage() {
               <Button fullWidth mt="sm" variant="default" leftSection={<IconDownload size={15} />} component="a" href={`/api/experiments/${id}/rocrate/`}>
                 Export RO-Crate
               </Button>
+              {locked && isOwner && fed.data?.publishing && (
+                <Button fullWidth mt="xs" variant="light" onClick={() => setZenodo(true)}>Deposit on Zenodo (DOI)</Button>
+              )}
+              <ZenodoDialog experimentId={e.id} opened={zenodo} onClose={() => setZenodo(false)} />
             </Card>
           </Stack>
         </Grid.Col>

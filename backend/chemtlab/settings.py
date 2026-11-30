@@ -13,6 +13,10 @@ DEBUG = env.bool("DJANGO_DEBUG", default=False)
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="insecure-dev-key" if DEBUG else environ.Env.NOTSET)
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
+# Public address, used for links in emails.
+CHEMTLAB_SITE_URL = env(
+    "CHEMTLAB_SITE_URL", default=f"https://{env('CHEMTLAB_DOMAIN', default='localhost')}"
+)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -44,6 +48,8 @@ INSTALLED_APPS = [
     "apps.bio",
     "apps.instruments",
     "apps.assistant",
+    "apps.notifications",
+    "apps.federation",
 ]
 
 MIDDLEWARE = [
@@ -186,6 +192,12 @@ CELERY_BROKER_URL = env("REDIS_URL", default="redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=False)
 # Where xtb/CREST jobs run: "celery" (production, worker container), "thread" (development).
+CELERY_BEAT_SCHEDULE = {
+    "daily-reminders": {
+        "task": "notifications.send_reminders",
+        "schedule": 60 * 60 * 24,
+    },
+}
 CHEMTLAB_COMPUTE = env("CHEMTLAB_COMPUTE", default="thread" if DEBUG else "celery")
 
 # --- CheMTlab instance settings ---
@@ -198,6 +210,11 @@ CHEMTLAB = {
     "AI_MODEL": env("CHEMTLAB_AI_MODEL", default="qwen2.5:7b-instruct"),
     "AI_ALLOW_REMOTE": env.bool("CHEMTLAB_AI_ALLOW_REMOTE", default=False),
     "AI_TIMEOUT": env.int("CHEMTLAB_AI_TIMEOUT", default=180),
+    # Publishing to Zenodo and searching partner institutions both contact outside servers.
+    "ALLOW_PUBLISHING": env.bool("CHEMTLAB_ALLOW_PUBLISHING", default=False),
+    "ZENODO_URL": env("CHEMTLAB_ZENODO_URL", default="https://zenodo.org"),
+    "ZENODO_SANDBOX_URL": env("CHEMTLAB_ZENODO_SANDBOX_URL", default="https://sandbox.zenodo.org"),
+    "ALLOW_FEDERATION": env.bool("CHEMTLAB_ALLOW_FEDERATION", default=False),
     "STRUCTURE_EDITOR": env("STRUCTURE_EDITOR", default="ketcher"),
     "INSTANCE_NAME": env("CHEMTLAB_INSTANCE_NAME", default="CheMTlab"),
     # "instance": everyone signed in can find any container (who has X?);

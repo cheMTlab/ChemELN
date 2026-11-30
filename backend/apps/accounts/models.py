@@ -57,6 +57,10 @@ class User(AbstractUser):
     job_title = models.CharField(max_length=100, blank=True)
     phone = models.CharField(max_length=40, blank=True)
     capabilities = models.JSONField(default=list, blank=True)
+    email_notifications = models.BooleanField(
+        default=True, help_text="Send notifications by email too"
+    )
+    daily_digest = models.BooleanField(default=True, help_text="Daily reminder email")
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: list[str] = []

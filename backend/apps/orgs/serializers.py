@@ -23,7 +23,15 @@ class ResearchGroupSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ResearchGroup
-        fields = ["id", "department", "name", "description", "member_count"]
+        fields = [
+            "id",
+            "department",
+            "name",
+            "description",
+            "member_count",
+            "share_with_partners",
+            "contact_email",
+        ]
 
 
 class MembershipSerializer(serializers.ModelSerializer):

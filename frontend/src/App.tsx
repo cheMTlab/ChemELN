@@ -24,6 +24,7 @@ import CampaignPage from './pages/screening/CampaignPage'
 import Stocktake from './pages/Stocktake'
 import Studio from './pages/Studio'
 import Tools from './pages/Tools'
+import Federation from './pages/Federation'
 import Campaigns from './pages/screening/Campaigns'
 
 export default function App() {
@@ -76,6 +77,7 @@ export default function App() {
         <Route path="instruments" element={<Instruments />} />
         <Route path="studio" element={<Studio />} />
         <Route path="tools" element={<Tools />} />
+        <Route path="network" element={<Federation />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
