@@ -88,3 +88,55 @@ def test_job_refused_without_binary(api, make_user, monkeypatch):
     api.force_authenticate(make_user())
     r = api.post("/api/compute-jobs/", {"kind": "crest", "structure": "CCO"}, format="json")
     assert r.status_code == 400 and "not installed" in str(r.json())
+
+
+# What Ketcher (Indigo) hands over for ethyl benzoate: empty first header line, aromatic bonds
+KETCHER_MOL = (
+    "\n  -INDIGO-11302615412D\n\n 11 11  0  0  0  0  0  0  0  0999 V2000\n"
+    + "".join(
+        f"{x:10.4f}{y:10.4f}    0.0000 {e}   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        for x, y, e in [
+            (3.79, -6.11, "C"),
+            (4.29, -5.25, "C"),
+            (5.29, -5.25, "O"),
+            (5.79, -4.38, "C"),
+            (5.29, -3.51, "O"),
+            (6.79, -4.38, "C"),
+            (7.29, -5.25, "C"),
+            (8.29, -5.25, "C"),
+            (8.79, -4.38, "C"),
+            (8.29, -3.51, "C"),
+            (7.29, -3.51, "C"),
+        ]
+    )
+    + "".join(
+        f"{a:3d}{b:3d}{t:3d}  0  0  0  0\n"
+        for a, b, t in [
+            (1, 2, 1),
+            (2, 3, 1),
+            (3, 4, 1),
+            (4, 5, 2),
+            (4, 6, 1),
+            (6, 7, 4),
+            (7, 8, 4),
+            (8, 9, 4),
+            (9, 10, 4),
+            (10, 11, 4),
+            (11, 6, 4),
+        ]
+    )
+    + "M  END\n"
+)
+
+
+def test_editor_molfile_with_empty_header_line(api, make_user):
+    """Regression: the API used to trim the empty first line, shifting the molfile header."""
+    import json
+
+    api.force_authenticate(make_user())
+    for payload in (KETCHER_MOL, json.dumps(KETCHER_MOL), KETCHER_MOL.replace("\n", "\r\n")):
+        r = api.post("/api/chem/studio/", {"structure": payload, "outputs": ["ids"]}, format="json")
+        assert r.status_code == 200, r.json()
+        assert r.json()["molecules"][0]["smiles"] == "CCOC(=O)c1ccccc1"
+    r = api.post("/api/chem/analyse/", {"structure": KETCHER_MOL}, format="json")
+    assert r.status_code == 200 and r.json()["formula"] == "C9H10O2"

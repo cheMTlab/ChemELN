@@ -9,11 +9,12 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, Descriptors, rdMolDescriptors
 from rdkit.Chem.rdDistGeom import ETKDGv3
 
-from .rdkit_utils import InvalidStructure
+from .rdkit_utils import InvalidStructure, unwrap
 
 
 def read_any(text: str, fmt: str = "auto") -> list[Chem.Mol]:
     """SMILES, molfile/SDF, CDXML (ChemDraw), InChI. Returns one Mol per molecule."""
+    text = unwrap(text)
     t = (text or "").strip()
     if not t:
         raise InvalidStructure("Empty input.")
@@ -32,8 +33,12 @@ def read_any(text: str, fmt: str = "auto") -> list[Chem.Mol]:
         supplier.SetData(text if text.startswith("\n") or "\n" in text[:80] else "\n" + text)
         mols = [m for m in supplier if m is not None]
         if not mols:
-            m = Chem.MolFromMolBlock(text)
-            mols = [m] if m is not None else []
+            # the first header line is often empty and gets lost when text is trimmed
+            for candidate in (text, "\n" + text.lstrip("\n"), text.lstrip("\n")):
+                m = Chem.MolFromMolBlock(candidate)
+                if m is not None:
+                    mols = [m]
+                    break
         if not mols:
             raise InvalidStructure("Could not read the molfile.")
         return mols

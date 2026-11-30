@@ -13,7 +13,7 @@ OUTPUTS = {"ids", "xyz", "orca", "gaussian", "xtb", "crest"}
 
 
 class StudioSerializer(serializers.Serializer):
-    structure = serializers.CharField()
+    structure = serializers.CharField(trim_whitespace=False)  # molfile headers are positional
     format = serializers.ChoiceField(
         choices=["auto", "smiles", "mol", "sdf", "cdxml", "inchi"], default="auto"
     )
@@ -51,7 +51,7 @@ def compute_availability(request):
 
 
 class ComputeJobSerializer(serializers.ModelSerializer):
-    structure = serializers.CharField(write_only=True, required=False)
+    structure = serializers.CharField(write_only=True, required=False, trim_whitespace=False)
 
     class Meta:
         model = ComputeJob

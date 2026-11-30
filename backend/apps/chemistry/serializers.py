@@ -42,6 +42,7 @@ class CompoundSerializer(serializers.ModelSerializer):
         write_only=True,
         required=False,
         allow_blank=True,
+        trim_whitespace=False,  # molfile headers are positional; the first line is often empty
         help_text="SMILES or MDL molfile. Formula, MW and InChIKey are calculated from it.",
     )
     similarity = serializers.SerializerMethodField()

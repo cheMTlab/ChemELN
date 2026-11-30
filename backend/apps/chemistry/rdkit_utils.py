@@ -15,6 +15,29 @@ class InvalidStructure(ValueError):
     pass
 
 
+def unwrap(text: str) -> str:
+    """Undo transport quirks of editors and clipboards before parsing.
+
+    * Ketcher's Indigo service can hand back a JSON-encoded string (quotes and escaped
+      newlines instead of real ones).
+    * Windows clipboards bring CRLF line endings.
+    """
+    import json
+
+    t = text or ""
+    s = t.strip()
+    if len(s) > 1 and s[0] == '"' and s[-1] == '"':
+        try:
+            decoded = json.loads(s)
+            if isinstance(decoded, str):
+                t = decoded
+        except ValueError:
+            pass
+    elif "\\n" in s and "\n" not in s and ("M  END" in s or "$RXN" in s):
+        t = s.replace("\\n", "\n")
+    return t.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _is_molblock(text: str) -> bool:
     return "M  END" in text or "V2000" in text or "V3000" in text
 
@@ -25,6 +48,7 @@ def mol_from_input(text: str) -> Chem.Mol:
     Molfiles are never stripped: their 3 header lines are positional and the first one is often
     empty. If a client trimmed that empty line away, we retry with it restored.
     """
+    text = unwrap(text)
     if _is_molblock(text or ""):
         mol = Chem.MolFromMolBlock(text) or Chem.MolFromMolBlock("\n" + text.lstrip("\r\n"))
     else:

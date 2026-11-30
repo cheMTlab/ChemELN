@@ -197,7 +197,7 @@ def _parse_molarity(text: str) -> float | None:
 
 def parse_reaction(text: str) -> tuple[list[str], list[str], list[str]]:
     """RXN block or reaction SMILES â†’ (reactant SMILES, agent SMILES, product SMILES)."""
-    text = text or ""
+    text = rdkit_utils.unwrap(text or "")
     try:
         if "$RXN" in text:
             rxn = rdChemReactions.ReactionFromRxnBlock(text)

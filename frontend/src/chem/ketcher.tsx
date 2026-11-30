@@ -8,6 +8,21 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import type { EditorFactory } from './editor'
 
+/** The standalone Indigo service sometimes returns a JSON-encoded string (with quotes and
+ *  escaped newlines); molfiles are positional, so that breaks every parser downstream. */
+export function unquote(text: string): string {
+  const s = (text ?? '').trim()
+  if (s.length > 1 && s.startsWith('"') && s.endsWith('"')) {
+    try {
+      const v: unknown = JSON.parse(s)
+      if (typeof v === 'string') return v
+    } catch {
+      /* not JSON */
+    }
+  }
+  return text
+}
+
 const structServiceProvider = new StandaloneStructServiceProvider()
 
 /**
@@ -51,10 +66,10 @@ export const createKetcher: EditorFactory = async (container) => {
         onInit={(ketcher: Ketcher) => {
           if (import.meta.env.DEV) (window as unknown as { ketcher?: Ketcher }).ketcher = ketcher
           resolve({
-            getMolfile: () => ketcher.getMolfile(),
-            setMolfile: (molfile) => ketcher.setMolecule(molfile),
-            getSmiles: () => ketcher.getSmiles(),
-            getRxn: () => ketcher.getRxn(),
+            getMolfile: () => ketcher.getMolfile().then(unquote),
+            setMolfile: (molfile) => ketcher.setMolecule(unquote(molfile)),
+            getSmiles: () => ketcher.getSmiles().then(unquote),
+            getRxn: () => ketcher.getRxn().then(unquote),
             destroy: () => {
               if (destroyed) return
               destroyed = true

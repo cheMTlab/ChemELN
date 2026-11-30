@@ -154,7 +154,7 @@ def depict_many(request):
 
 
 class StructureInput(serializers.Serializer):
-    structure = serializers.CharField()
+    structure = serializers.CharField(trim_whitespace=False)  # molfile headers are positional
 
 
 @extend_schema(
