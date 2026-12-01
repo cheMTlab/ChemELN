@@ -113,7 +113,7 @@ export default function Tools() {
                       <Text size="10px" c="dimmed" tt="uppercase" fw={600}>{t.category}</Text>
                     </Group>
                     <Text fw={600} size="sm">{t.name}</Text>
-                    <Text size="xs" c="dimmed" lineClamp={2}>{t.description}</Text>
+                    <Text size="xs" c="dimmed">{t.description}</Text>
                   </Card>
                 </UnstyledButton>
               ))}

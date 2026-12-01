@@ -159,3 +159,28 @@ def test_bench_details_type_rating_literature(api, exp, group, compound):
     assert api.post(base + "/deduct-inventory/").status_code == 200
     bottle.refresh_from_db()
     assert float(bottle.amount) == pytest.approx(87.5)
+
+
+def test_reaction_substructure_search(api, exp, group):
+    api.post(
+        f"/api/experiments/{exp['id']}/import-reaction/",
+        {"reaction": "Brc1ccccc1.OB(O)c1ccccc1>>c1ccc(-c2ccccc2)cc1"},
+        format="json",
+    )
+    other = api.post(
+        "/api/experiments/", {"group": str(group.id), "title": "Ester"}, format="json"
+    ).json()
+    api.post(
+        f"/api/experiments/{other['id']}/import-reaction/",
+        {"reaction": "CC(=O)O.OCC>>CC(=O)OCC"},
+        format="json",
+    )
+
+    def codes(q):
+        return {e["id"] for e in api.get(f"/api/experiments/?{q}").json()["results"]}
+
+    biaryl = "c1ccccc1-c1ccccc1"
+    assert codes(f"substructure={biaryl}&sub_role=product") == {exp["id"]}
+    assert codes(f"substructure={biaryl}&sub_role=starting") == set()
+    assert codes("substructure=C(=O)OCC") == {other["id"]}  # any ethyl ester
+    assert api.get("/api/experiments/?substructure=C1CC(").status_code == 400

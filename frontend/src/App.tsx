@@ -25,6 +25,8 @@ import Stocktake from './pages/Stocktake'
 import Studio from './pages/Studio'
 import Tools from './pages/Tools'
 import Federation from './pages/Federation'
+import CmrRecord from './pages/CmrRecord'
+import Compare from './pages/eln/Compare'
 import Campaigns from './pages/screening/Campaigns'
 
 export default function App() {
@@ -60,6 +62,7 @@ export default function App() {
         <Route path="labbooks" element={<LabBooks />} />
         <Route path="labbooks/:id" element={<LabBookPage />} />
         <Route path="eln" element={<Notebook />} />
+        <Route path="eln/compare" element={<Compare />} />
         <Route path="eln/:id" element={<ExperimentPage />} />
         <Route path="screening" element={<Campaigns />} />
         <Route path="screening/:id" element={<CampaignPage />} />
@@ -78,6 +81,7 @@ export default function App() {
         <Route path="studio" element={<Studio />} />
         <Route path="tools" element={<Tools />} />
         <Route path="network" element={<Federation />} />
+        <Route path="safety/cmr" element={<CmrRecord />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

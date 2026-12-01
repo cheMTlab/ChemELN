@@ -120,6 +120,12 @@ h3 {
   .mantine-AppShell-main {
     padding: 0 !important;
   }
+  .ct-printonly {
+    display: block !important;
+  }
+}
+.ct-printonly {
+  display: none;
 }
 
 /* Inline-editable text (names, titles): invisible until hovered or focused */
@@ -136,4 +142,100 @@ h3 {
 .ct-inline-edit input:focus {
   background: #fff;
   box-shadow: 0 0 0 2px rgba(0, 113, 227, 0.35);
+}
+
+/* ---------------------------------------------------------------------------------------- */
+/* Polish pass: depth on interactive cards, calmer focus, readable tables, thin scrollbars  */
+/* ---------------------------------------------------------------------------------------- */
+
+/* soft colour wash at the top of every page */
+.mantine-AppShell-main {
+  background:
+    radial-gradient(1200px 380px at 20% -120px, rgba(0, 113, 227, 0.07), transparent 70%),
+    radial-gradient(900px 320px at 90% -140px, rgba(52, 199, 89, 0.06), transparent 70%),
+    #ffffff;
+}
+
+/* cards that are links lift slightly on hover (shadow only: no movement under the cursor) */
+a.mantine-Card-root,
+.ct-lift {
+  transition: box-shadow 160ms ease, border-color 160ms ease;
+}
+a.mantine-Card-root:hover,
+.ct-lift:hover {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04);
+  border-color: rgba(0, 113, 227, 0.25) !important;
+}
+
+/* table headers: small caps style, aligned with the rest of the UI */
+.mantine-Table-thead .mantine-Table-th {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+.mantine-Table-thead .mantine-Table-th .mantine-Text-root,
+.mantine-Table-thead .mantine-Table-th .mantine-Anchor-root {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.mantine-Table-tr {
+  transition: background-color 100ms ease;
+}
+
+/* focus: a soft blue glow instead of a hard outline */
+.mantine-Input-input:focus,
+.mantine-Input-input:focus-within {
+  border-color: #0071e3 !important;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.15);
+}
+
+/* gradient accent for hero text */
+.ct-gradient-text {
+  background: linear-gradient(90deg, #0071e3 0%, #5e5ce6 45%, #34c759 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* thin, quiet scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.18);
+  border-radius: 8px;
+}
+
+/* keyboard hint chips */
+.ct-kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid #d2d2d7;
+  border-bottom-width: 2px;
+  background: #fff;
+  color: #6e6e73;
+}
+
+/* never cut text inside badges: they grow to fit instead of showing "…" */
+.mantine-Badge-label {
+  overflow: visible;
+  text-overflow: clip;
+}
+.mantine-Badge-root {
+  overflow: visible;
+  flex-shrink: 0;
+}
+
+/* short values in tables never break in the middle ("AA-0001", "82 %", "in progress") */
+.ct-nowrap,
+.ct-nowrap * {
+  white-space: nowrap;
 }

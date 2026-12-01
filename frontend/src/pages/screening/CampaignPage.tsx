@@ -39,6 +39,7 @@ import { EQUIPMENT } from './Campaigns'
 import Relationships from './Relationships'
 import MaterialsPanel from './Materials'
 import RobotExport from './RobotExport'
+import { ExperimentPreview } from '../../components/Previews'
 
 const PLATE_SHAPES: Record<number, [number, number]> = { 6: [2, 3], 12: [3, 4], 24: [4, 6], 48: [6, 8], 96: [8, 12], 384: [16, 24] }
 
@@ -456,7 +457,7 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
                 {c.source_experiment && (
                   <Table.Td>
                     {run.experiment ? (
-                      <Anchor component={Link} to={`/eln/${run.experiment}`} size="xs" ff="ui-monospace, Menlo, monospace">{run.experiment_code}</Anchor>
+                      <ExperimentPreview id={run.experiment}><Anchor component={Link} to={`/eln/${run.experiment}`} size="xs" ff="ui-monospace, Menlo, monospace">{run.experiment_code}</Anchor></ExperimentPreview>
                     ) : canWrite ? (
                       <Button size="compact-xs" variant="subtle" onClick={() => toEntry.mutate(run.id)}>→ entry</Button>
                     ) : null}

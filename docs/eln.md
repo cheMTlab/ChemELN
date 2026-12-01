@@ -28,6 +28,12 @@ The ⚙ button of each reagent row also records what really happened:
 
 Under the title, give the experiment a **reaction type** (Suzuki coupling, reductive amination, …) and an **outcome rating** (1–5 stars). Both can be searched later, e.g. all Suzuki couplings rated 4 or better. The **Literature** card in the sidebar keeps the DOIs and citations the procedure follows.
 
+## Finding and comparing experiments
+- **Hover** over an experiment code anywhere (lists, lab books, screening runs) to see its scheme, yield, conditions and rating without opening it. Hover over a screening campaign to see its runs, ranked by the first response, with the best result highlighted.
+- **Filters** in the lab notebook: reaction type, minimum outcome rating, and a **substructure** search (SMILES or SMARTS) that looks anywhere in a reaction, only in products, or only in starting materials and reagents. For example, `c1ccccc1-c1ccccc1` in a product finds every biaryl you made.
+- Tick up to six experiments and press **Compare side by side**. Conditions, every reagent with its equivalents and amount, yields, ratings, characterisation and observations line up in columns. Rows that differ are highlighted, and the best yield is marked.
+- Press **Ctrl/Cmd + K** anywhere to jump to an experiment code, a bottle (name, CAS or barcode), a screening campaign, a lab tool or any page.
+
 ## Multi-step sequences
 Choose **Make it multi-step** (or **Add step**) under the reaction. Each step has its own scheme, conditions, reagent table and procedure.
 

@@ -37,6 +37,7 @@ import {
   IconShoppingCart,
   IconUsers,
   IconWorld,
+  IconShieldHalfFilled,
 } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
@@ -46,6 +47,7 @@ import { logout } from '../api/auth'
 import { api, type InstanceConfig, type Me } from '../api/client'
 import { AssistantFab } from './AssistantCard'
 import NotificationBell from './NotificationBell'
+import CommandPalette from './CommandPalette'
 
 type Link = { to: string; label: string; icon: ReactNode; exact?: boolean; match?: string[] }
 const I = { size: 18, stroke: 1.6 }
@@ -90,6 +92,7 @@ const SECTIONS: { title: string; links: Link[] }[] = [
     links: [
       { to: '/people', label: 'People & permissions', icon: <IconUsers {...I} /> },
       { to: '/network', label: 'Partner network', icon: <IconWorld {...I} /> },
+      { to: '/safety/cmr', label: 'CMR exposure record', icon: <IconShieldHalfFilled {...I} /> },
     ],
   },
 ]
@@ -172,6 +175,8 @@ export default function Layout({ config }: { config: InstanceConfig }) {
               radius="xl"
               leftSection={<IconSearch size={16} stroke={1.6} />}
               placeholder="Search compounds, CAS, barcodes, notebook codes…"
+              rightSection={<span className="ct-kbd" style={{ cursor: 'pointer' }} onClick={() => window.dispatchEvent(new Event('ct-open-palette'))} title="Quick finder">Ctrl K</span>}
+              rightSectionWidth={64}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               styles={{ input: { background: '#f5f5f7', border: 'none' } }}
@@ -240,6 +245,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
           </Group>
         </Group>
       </AppShell.Header>
+      <CommandPalette />
       <AppShell.Navbar p="sm" className="ct-navbar">
         <ScrollArea scrollbarSize={6}>
           {SECTIONS.map((s) => (

@@ -51,6 +51,7 @@ import { useFederationStatus, ZenodoDialog } from '../Federation'
 import { DataFiles, Discussion, Products, RegisterProduct, Section, TextBlock } from './parts'
 import ReactionSteps, { compoundNumbers, stepLabels } from './Steps'
 import { Literature, TypeAndRating } from './Meta'
+import { ExperimentPreview } from '../../components/Previews'
 
 const STATUS = [
   { value: 'planned', label: 'Planned' },
@@ -147,7 +148,7 @@ export default function ExperimentPage() {
             {e.parent_code && (
               <>
                 {' · cloned from '}
-                <Anchor component={Link} to={`/eln/${e.parent}`} size="sm">{e.parent_code}</Anchor>
+                <ExperimentPreview id={e.parent!}><Anchor component={Link} to={`/eln/${e.parent}`} size="sm">{e.parent_code}</Anchor></ExperimentPreview>
               </>
             )}
           </Text>

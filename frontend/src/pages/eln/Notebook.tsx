@@ -2,6 +2,9 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
+  Rating,
+  SegmentedControl,
   Grid,
   Group,
   Modal,
@@ -15,6 +18,7 @@ import {
   Title,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
+import { IconColumns, IconHexagon } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -24,6 +28,8 @@ import type { Experiment, ExperimentSummary, Project, Template } from '../../api
 import type { Page } from '../../api/types'
 import { useApp } from '../../components/context'
 import { defaultGroup, fmt, fmtDate, GroupPicker, notifyError, StatusBadge } from '../../components/pickers'
+import { ExperimentPreview } from '../../components/Previews'
+import { REACTION_TYPES } from './Meta'
 
 const KINDS = [
   { value: 'synthesis', label: 'Synthesis' },
@@ -40,6 +46,13 @@ export default function Notebook() {
   const [dq] = useDebouncedValue(q, 250)
   const [status, setStatus] = useState<string | null>(null)
   const [mine, setMine] = useState(params0.get('mine') === '1')
+  const [rtype, setRtype] = useState<string | null>(null)
+  const [minRating, setMinRating] = useState(0)
+  const [sub, setSub] = useState('')
+  const [dsub] = useDebouncedValue(sub.trim(), 400)
+  const [subRole, setSubRole] = useState('any')
+  const [picked, setPicked] = useState<string[]>([])
+  const navigate = useNavigate()
   const [newExp, setNewExp] = useState(params0.get('new') === '1')
   const [newProject, setNewProject] = useState(false)
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => api<Page<Project>>('/api/projects/') })
@@ -47,6 +60,12 @@ export default function Notebook() {
   if (project) params.set('project', project)
   if (status) params.set('status', status)
   if (mine) params.set('mine', '1')
+  if (rtype) params.set('reaction_type', rtype)
+  if (minRating) params.set('min_rating', String(minRating))
+  if (dsub) {
+    params.set('substructure', dsub)
+    params.set('sub_role', subRole)
+  }
   const exps = useQuery({
     queryKey: ['experiments', params.toString()],
     queryFn: () => api<Page<ExperimentSummary>>(`/api/experiments/?${params}`),
@@ -98,10 +117,36 @@ export default function Notebook() {
             <Button variant={mine ? 'filled' : 'default'} onClick={() => setMine(!mine)}>
               Mine
             </Button>
+            <Select placeholder="Reaction type" clearable searchable data={REACTION_TYPES} value={rtype} onChange={setRtype} w={220} />
+            <Group gap={6}>
+              <Text size="xs" c="dimmed">at least</Text>
+              <Rating value={minRating} onChange={setMinRating} size="sm" />
+              {minRating > 0 && <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setMinRating(0)}>any</Button>}
+            </Group>
           </Group>
+          <Group gap="xs" align="center">
+            <TextInput
+              leftSection={<IconHexagon size={15} />}
+              placeholder="Substructure (SMILES or SMARTS), e.g. c1ccccc1-c1ccccc1"
+              value={sub}
+              onChange={(e) => setSub(e.target.value)}
+              w={360}
+              error={exps.isError && dsub ? 'Not a valid structure' : undefined}
+              ff="ui-monospace, Menlo, monospace"
+            />
+            <SegmentedControl size="xs" value={subRole} onChange={setSubRole} data={[{ value: 'any', label: 'anywhere' }, { value: 'product', label: 'in a product' }, { value: 'starting', label: 'in a starting material / reagent' }]} />
+          </Group>
+          {picked.length > 0 && (
+            <Group gap="xs" p="xs" style={{ background: 'var(--mantine-color-apple-light)', borderRadius: 12 }}>
+              <Text size="sm">{picked.length} selected</Text>
+              <Button size="xs" leftSection={<IconColumns size={14} />} disabled={picked.length < 2} onClick={() => navigate(`/eln/compare?ids=${picked.join(',')}`)}>Compare side by side</Button>
+              <Button size="xs" variant="subtle" color="gray" onClick={() => setPicked([])}>Clear</Button>
+            </Group>
+          )}
           <Table striped highlightOnHover>
             <Table.Thead>
               <Table.Tr>
+                <Table.Th w={36} />
                 <Table.Th>Code</Table.Th>
                 <Table.Th>Title</Table.Th>
                 <Table.Th>Author</Table.Th>
@@ -112,11 +157,16 @@ export default function Notebook() {
             </Table.Thead>
             <Table.Tbody>
               {exps.data?.results.map((e) => (
-                <Table.Tr key={e.id}>
+                <Table.Tr key={e.id} bg={picked.includes(e.id) ? 'var(--mantine-color-apple-light)' : undefined}>
                   <Table.Td>
-                    <Text component={Link} to={`/eln/${e.id}`} fw={600} c="blue">
-                      {e.code}
-                    </Text>
+                    <Checkbox size="xs" aria-label={`Select ${e.code}`} checked={picked.includes(e.id)} onChange={(ev) => setPicked(ev.currentTarget.checked ? [...picked, e.id].slice(-6) : picked.filter((x) => x !== e.id))} />
+                  </Table.Td>
+                  <Table.Td className="ct-nowrap">
+                    <ExperimentPreview id={e.id}>
+                      <Text component={Link} to={`/eln/${e.id}`} fw={600} c="blue">
+                        {e.code}
+                      </Text>
+                    </ExperimentPreview>
                   </Table.Td>
                   <Table.Td>
                     {e.title}
@@ -126,11 +176,11 @@ export default function Notebook() {
                     </Text>
                   </Table.Td>
                   <Table.Td>{e.owner_name}</Table.Td>
-                  <Table.Td>{e.best_yield !== null ? `${fmt(e.best_yield, 1)} %` : ''}</Table.Td>
-                  <Table.Td>
+                  <Table.Td className="ct-nowrap">{e.best_yield !== null ? `${fmt(e.best_yield, 1)} %` : ''}</Table.Td>
+                  <Table.Td className="ct-nowrap">
                     <StatusBadge status={e.status} />
                   </Table.Td>
-                  <Table.Td>
+                  <Table.Td className="ct-nowrap">
                     {e.witnessed_at ? (
                       <Badge color="green">witnessed</Badge>
                     ) : e.signed_at ? (

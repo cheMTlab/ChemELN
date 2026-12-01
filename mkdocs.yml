@@ -21,6 +21,7 @@ nav:
   - Scanning & stock-taking: scanning.md
   - Reagent orders: orders.md
   - People & permissions: permissions.md
+  - CMR exposure record: cmr.md
   - Data safety: data-safety.md
   - Roadmap:
       - "M4 Screening & optimization": roadmap/m4-optimization.md

@@ -8,6 +8,7 @@ import type { Campaign } from '../../api/modules'
 import type { Page } from '../../api/types'
 import { useApp } from '../../components/context'
 import { defaultGroup, fmtDate, GroupPicker, notifyError, StatusBadge } from '../../components/pickers'
+import { CampaignPreview } from '../../components/Previews'
 
 export const EQUIPMENT = [
   { value: 'manual', label: 'Manual (flasks / vials)' },
@@ -34,7 +35,8 @@ export default function Campaigns() {
       </Group>
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
         {list.data?.results.map((c) => (
-          <Card key={c.id} withBorder component={Link} to={`/screening/${c.id}`}>
+          <CampaignPreview key={c.id} id={c.id}>
+          <Card withBorder component={Link} to={`/screening/${c.id}`}>
             <Group justify="space-between" mb={4}>
               <Text fw={600}>{c.title}</Text>
               <StatusBadge status={c.status} />
@@ -42,7 +44,7 @@ export default function Campaigns() {
             <Text size="xs" c="dimmed" mb="xs">
               {c.group_name} · {c.owner_name} · {fmtDate(c.created_at)}
             </Text>
-            <Text size="sm" lineClamp={2} mb="xs">
+            <Text size="sm" mb="xs" style={{ wordBreak: 'break-word' }}>
               {c.objective}
             </Text>
             <Group gap={4} mb="xs">
@@ -60,6 +62,7 @@ export default function Campaigns() {
               {c.done_count ?? 0} / {c.run_count ?? 0} runs done
             </Text>
           </Card>
+          </CampaignPreview>
         ))}
       </SimpleGrid>
       {list.data?.count === 0 && <Text c="dimmed">No campaigns yet.</Text>}

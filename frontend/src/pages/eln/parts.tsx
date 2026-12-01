@@ -341,7 +341,7 @@ export function DataFiles({ e, editable, onChange }: { e: Experiment; editable: 
                   {isSpectrumFile(a.name) ? <IconChartLine size={18} color="#0071e3" /> : <IconFile size={18} color="#6e6e73" />}
                 </Box>
                 <div style={{ minWidth: 0 }}>
-                  <Text size="sm" fw={500} lineClamp={2} title={a.name} style={{ wordBreak: 'break-all' }}>{a.name}</Text>
+                  <Text size="sm" fw={500} title={a.name} style={{ wordBreak: 'break-all' }}>{a.name}</Text>
                   <Text size="xs" c="dimmed">{a.kind} · {(a.size / 1024).toFixed(1)} kB · {fmtDateTime(a.created_at)}</Text>
                 </div>
               </Group>

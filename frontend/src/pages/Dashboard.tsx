@@ -20,6 +20,7 @@ import type { AlertKey, Alerts } from '../api/types'
 import { useApp } from '../components/context'
 import { fmtDateTime, StatusBadge } from '../components/pickers'
 import { ReactionScheme } from '../components/SmilesImage'
+import { CampaignPreview, ExperimentPreview } from '../components/Previews'
 
 type Brief = { id: string; code: string; title: string; status: string; owner: string; updated_at: string; reaction_smiles: string }
 type Dash = {
@@ -56,7 +57,7 @@ export default function Dashboard() {
       <div>
         <Text c="dimmed" fw={500}>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
         <Title order={1} fz={38}>
-          {greeting()}{me?.first_name ? `, ${me.first_name}` : ''}.
+          {greeting()}{me?.first_name ? <>, <span className="ct-gradient-text">{me.first_name}</span></> : ''}.
         </Title>
       </div>
 
@@ -87,21 +88,25 @@ export default function Dashboard() {
           </Group>
           <Stack gap="sm">
             {d.data?.recent.map((e) => (
-              <Card key={e.id} component={Link} to={`/eln/${e.id}`} padding="md" style={{ transition: 'box-shadow 150ms' }}>
+              <ExperimentPreview key={e.id} id={e.id}>
+              <Card component={Link} to={`/eln/${e.id}`} padding="md" className="ct-lift">
                 <Group justify="space-between" wrap="nowrap">
                   <div style={{ minWidth: 0 }}>
                     <Group gap="xs">
                       <Text size="xs" ff="ui-monospace, Menlo, monospace" c="dimmed">{e.code}</Text>
                       <StatusBadge status={e.status} />
                     </Group>
-                    <Text fw={600} truncate>{e.title}</Text>
+                    <Text fw={600} style={{ wordBreak: 'break-word' }}>{e.title}</Text>
                     <Text size="xs" c="dimmed">Updated {fmtDateTime(e.updated_at)}</Text>
                   </div>
-                  <Box visibleFrom="sm" style={{ transform: 'scale(0.55)', transformOrigin: 'right center', maxHeight: 64, overflow: 'hidden' }}>
-                    {e.reaction_smiles && <ReactionScheme smiles={e.reaction_smiles} />}
-                  </Box>
+                  {e.reaction_smiles && (
+                    <Box visibleFrom="sm" w={300} style={{ flexShrink: 0 }}>
+                      <ReactionScheme smiles={e.reaction_smiles} />
+                    </Box>
+                  )}
                 </Group>
               </Card>
+              </ExperimentPreview>
             ))}
             {d.data?.recent.length === 0 && (
               <Card>
@@ -147,11 +152,13 @@ export default function Dashboard() {
                 <Text fw={600} mb="xs">Running campaigns</Text>
                 <Stack gap="sm">
                   {d.data!.campaigns.map((k) => (
-                    <UnstyledButton key={k.id} onClick={() => navigate(`/screening/${k.id}`)}>
-                      <Text size="sm" fw={500}>{k.title}</Text>
-                      <Progress value={k.total ? (100 * k.done) / k.total : 0} size="sm" mt={4} />
-                      <Text size="xs" c="dimmed">{k.done} / {k.total} runs</Text>
-                    </UnstyledButton>
+                    <CampaignPreview key={k.id} id={k.id}>
+                      <UnstyledButton onClick={() => navigate(`/screening/${k.id}`)}>
+                        <Text size="sm" fw={500}>{k.title}</Text>
+                        <Progress value={k.total ? (100 * k.done) / k.total : 0} size="sm" mt={4} />
+                        <Text size="xs" c="dimmed">{k.done} / {k.total} runs</Text>
+                      </UnstyledButton>
+                    </CampaignPreview>
                   ))}
                 </Stack>
               </Card>

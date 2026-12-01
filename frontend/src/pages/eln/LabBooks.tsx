@@ -32,6 +32,7 @@ import type { Campaign, Experiment, ExperimentSummary, Notebook } from '../../ap
 import type { Page } from '../../api/types'
 import { can, hasRole, isPiAnywhere, useApp } from '../../components/context'
 import { fmt, fmtDate, fmtDateTime, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
+import { CampaignPreview, ExperimentPreview } from '../../components/Previews'
 
 const initials = (name: string) =>
   name
@@ -80,7 +81,7 @@ export default function LabBooks() {
               </Group>
               <Badge variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{b.prefix}-</Badge>
             </Group>
-            {b.description && <Text size="sm" mt="sm" lineClamp={2}>{b.description}</Text>}
+            {b.description && <Text size="sm" mt="sm" style={{ wordBreak: 'break-word' }}>{b.description}</Text>}
             <Group mt="md" gap="lg">
               <div>
                 <Text fz={22} fw={700}>{b.experiment_count}</Text>
@@ -249,14 +250,16 @@ export function LabBookPage() {
               <Table.Tbody>
                 {list.map((e) => (
                   <Table.Tr key={e.id} onClick={() => nav(`/eln/${e.id}`)} style={{ cursor: 'pointer' }}>
-                    <Table.Td ff="ui-monospace, Menlo, monospace" fw={600}>{e.code}</Table.Td>
+                    <Table.Td ff="ui-monospace, Menlo, monospace" fw={600} className="ct-nowrap">
+                      <ExperimentPreview id={e.id}><span>{e.code}</span></ExperimentPreview>
+                    </Table.Td>
                     <Table.Td>
                       {e.title}
                       {e.tags.length > 0 && <Text size="xs" c="dimmed">{e.tags.map((t) => `#${t}`).join(' ')}</Text>}
                     </Table.Td>
-                    <Table.Td><Text size="sm">{fmtDate(e.created_at)}</Text></Table.Td>
-                    <Table.Td>{e.best_yield != null ? `${fmt(e.best_yield, 1)} %` : ''}</Table.Td>
-                    <Table.Td>
+                    <Table.Td className="ct-nowrap"><Text size="sm">{fmtDate(e.created_at)}</Text></Table.Td>
+                    <Table.Td className="ct-nowrap">{e.best_yield != null ? `${fmt(e.best_yield, 1)} %` : ''}</Table.Td>
+                    <Table.Td className="ct-nowrap">
                       <Group gap={4}>
                         <StatusBadge status={e.status} />
                         {e.is_locked && <Badge size="sm" color="teal">{e.witnessed_at ? 'witnessed' : 'signed'}</Badge>}
@@ -273,12 +276,14 @@ export function LabBookPage() {
           <Text size="sm" c="dimmed" mb="sm">Open an entry and choose <b>Screen this reaction</b> to start a campaign; its runs can become entries of this lab book.</Text>
           <SimpleGrid cols={{ base: 1, md: 2 }}>
             {camps.data?.results.map((c) => (
-              <Card key={c.id} component={Link} to={`/screening/${c.id}`}>
-                <Group justify="space-between"><Text fw={600}>{c.title}</Text><StatusBadge status={c.status} /></Group>
-                <Text size="xs" c="dimmed">{c.variables.map((v) => v.name).join(' × ')}</Text>
-                <Progress mt="sm" value={c.run_count ? (100 * (c.done_count ?? 0)) / c.run_count : 0} />
-                <Text size="xs" c="dimmed">{c.done_count} / {c.run_count} runs</Text>
-              </Card>
+              <CampaignPreview key={c.id} id={c.id}>
+                <Card component={Link} to={`/screening/${c.id}`}>
+                  <Group justify="space-between"><Text fw={600}>{c.title}</Text><StatusBadge status={c.status} /></Group>
+                  <Text size="xs" c="dimmed">{c.variables.map((v) => v.name).join(' × ')}</Text>
+                  <Progress mt="sm" value={c.run_count ? (100 * (c.done_count ?? 0)) / c.run_count : 0} />
+                  <Text size="xs" c="dimmed">{c.done_count} / {c.run_count} runs · hover for the results</Text>
+                </Card>
+              </CampaignPreview>
             ))}
           </SimpleGrid>
         </Tabs.Panel>

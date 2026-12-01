@@ -249,6 +249,8 @@ class ExperimentViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(reaction_type__icontains=rt)
             if (mr := p.get("min_rating")) and mr.isdigit():
                 qs = qs.filter(rating__gte=int(mr))
+            if sub := p.get("substructure"):
+                qs = qs.filter(pk__in=_substructure_hits(qs, sub, p.get("sub_role", "any")))
             for field in ("project", "group", "status", "kind"):
                 if v := p.get(field):
                     qs = qs.filter(**{field: v})
@@ -617,6 +619,30 @@ class CommentViewSet(viewsets.ModelViewSet):
 def ledger_status(request):
     """Integrity check of the whole signature chain."""
     return Response(services.verify_ledger())
+
+
+def _substructure_hits(qs, text: str, role: str) -> list:
+    """Experiments with a reaction component containing the query (SMILES, SMARTS or molfile)."""
+    from apps.chemistry import rdkit_utils
+
+    try:
+        query = rdkit_utils.query_mol(text)
+    except rdkit_utils.InvalidStructure as e:
+        raise ValidationError({"substructure": str(e)}) from e
+    rows = ReactionComponent.objects.filter(experiment__in=qs).exclude(smiles="")
+    if role in ("product", "reactant", "reagent", "catalyst", "solvent"):
+        rows = rows.filter(role=role)
+    elif role == "starting":
+        rows = rows.filter(role__in=["reactant", "reagent", "catalyst"])
+    hits, cache = set(), {}
+    for exp_id, smi in rows.values_list("experiment_id", "smiles").iterator():
+        if exp_id in hits:
+            continue
+        if smi not in cache:
+            cache[smi] = rdkit_utils.has_substructure(smi, query)
+        if cache[smi]:
+            hits.add(exp_id)
+    return list(hits)
 
 
 @api_view(["GET"])

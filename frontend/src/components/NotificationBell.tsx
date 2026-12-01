@@ -74,7 +74,7 @@ export default function NotificationBell({ me }: { me?: Me }) {
                 }}
               >
                 <Text size="sm" fw={n.read_at ? 400 : 600}>{n.title}</Text>
-                {n.body && <Text size="xs" c="dimmed" lineClamp={2}>{n.body}</Text>}
+                {n.body && <Text size="xs" c="dimmed" style={{ wordBreak: 'break-word' }}>{n.body}</Text>}
                 <Text size="10px" c="dimmed" mt={2}>{fmtDateTime(n.created_at)}</Text>
               </UnstyledButton>
             ))}
