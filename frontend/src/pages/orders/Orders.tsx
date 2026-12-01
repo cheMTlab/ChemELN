@@ -24,7 +24,7 @@ import {
   Title,
 } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, patch, post } from '../../api/client'
@@ -43,6 +43,7 @@ import {
   notifyOk,
   StatusBadge,
 } from '../../components/pickers'
+import PriceComparisonCard from '../../components/Prices'
 
 const STATUS_LABEL: Record<string, string> = {
   draft: 'Draft',
@@ -173,7 +174,11 @@ export default function Orders() {
         </Tabs.Panel>
       </Tabs>
       <Drawer opened={creating} onClose={() => setCreating(false)} title="New order" position="right" size="lg">
-        {creating && <OrderForm prefill={{ compound: sp.get('compound'), item_name: sp.get('name') ?? '' }} onDone={(id) => { setCreating(false); setOpenId(id) }} />}
+        {creating && <OrderForm prefill={{
+          compound: sp.get('compound'), item_name: sp.get('name') ?? '', supplier_name: sp.get('supplier') ?? '',
+          catalog_number: sp.get('catalog') ?? '', package_amount: sp.get('amount') ? Number(sp.get('amount')) : undefined,
+          package_unit: sp.get('unit') ?? undefined, unit_price: sp.get('price') ? Number(sp.get('price')) : undefined,
+        }} onDone={(id) => { setCreating(false); setOpenId(id) }} />}
       </Drawer>
       <Drawer opened={!!openId} onClose={() => setOpenId(null)} position="right" size="xl" title="Order">
         {openId && <OrderDetail id={openId} />}
@@ -195,7 +200,17 @@ function Stat({ label, value, color }: { label: string; value: string | number; 
   )
 }
 
-function OrderForm({ onDone, initial, prefill }: { onDone: (id: string) => void; initial?: Order; prefill?: { compound: string | null; item_name: string } }) {
+type OrderPrefill = {
+  compound: string | null
+  item_name: string
+  supplier_name?: string
+  catalog_number?: string
+  package_amount?: number
+  package_unit?: string
+  unit_price?: number
+}
+
+function OrderForm({ onDone, initial, prefill }: { onDone: (id: string) => void; initial?: Order; prefill?: OrderPrefill }) {
   const { me } = useApp()
   const qc = useQueryClient()
   const [mode, setMode] = useState(initial ? (initial.compound ? 'compound' : 'free') : prefill?.item_name && !prefill.compound ? 'free' : 'compound')
@@ -206,18 +221,23 @@ function OrderForm({ onDone, initial, prefill }: { onDone: (id: string) => void;
     cas: initial?.cas ?? '',
     grade: initial?.grade ?? '',
     supplier: initial?.supplier ?? null,
-    supplier_name: initial?.supplier_name ?? '',
-    catalog_number: initial?.catalog_number ?? '',
-    package_amount: initial ? Number(initial.package_amount) : 100,
-    package_unit: initial?.package_unit ?? 'g',
+    supplier_name: initial?.supplier_name ?? prefill?.supplier_name ?? '',
+    catalog_number: initial?.catalog_number ?? prefill?.catalog_number ?? '',
+    package_amount: initial ? Number(initial.package_amount) : (prefill?.package_amount ?? 100),
+    package_unit: initial?.package_unit ?? prefill?.package_unit ?? 'g',
     quantity: initial?.quantity ?? 1,
-    unit_price: initial?.unit_price ? Number(initial.unit_price) : ('' as number | ''),
+    unit_price: initial?.unit_price ? Number(initial.unit_price) : (prefill?.unit_price ?? ('' as number | '')),
     cost_centre: initial?.cost_centre ?? null,
     urgency: initial?.urgency ?? 'normal',
     justification: initial?.justification ?? '',
     delivery_location: initial?.delivery_location ?? null,
   })
-  const suppliers = useQuery({ queryKey: ['suppliers'], queryFn: () => api<Page<Supplier>>('/api/suppliers/') })
+  const suppliers = useQuery({ queryKey: ['suppliers'], queryFn: () => api<Page<Supplier>>('/api/suppliers/?page_size=200') })
+  // a supplier name from the price list becomes the matching supplier record
+  useEffect(() => {
+    const hit = suppliers.data?.results.find((s) => s.name === v.supplier_name)
+    if (hit && !v.supplier) setV((x) => ({ ...x, supplier: hit.id, supplier_name: '' }))
+  }, [suppliers.data]) // eslint-disable-line react-hooks/exhaustive-deps
   const budgets = useQuery({
     queryKey: ['cost-centres', v.group],
     queryFn: () => api<Page<CostCentre>>(`/api/cost-centres/?group=${v.group}`),
@@ -254,7 +274,10 @@ function OrderForm({ onDone, initial, prefill }: { onDone: (id: string) => void;
         ]}
       />
       {mode === 'compound' ? (
-        <CompoundPicker label="Compound" value={v.compound} onChange={(id) => setV({ ...v, compound: id })} />
+        <>
+          <CompoundPicker label="Compound" value={v.compound} onChange={(id) => setV({ ...v, compound: id })} />
+          {v.compound && !initial && <PriceComparisonCard compoundId={v.compound} compoundName={v.item_name} compact />}
+        </>
       ) : (
         <Group grow>
           <TextInput label="Item" required value={v.item_name} onChange={(e) => setV({ ...v, item_name: e.target.value })} />

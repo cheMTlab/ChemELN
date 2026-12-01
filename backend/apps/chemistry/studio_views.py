@@ -5,7 +5,7 @@ from rest_framework.decorators import api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from . import compchem, compute
+from . import compchem, compute, torsion
 from .models import ComputeJob
 from .rdkit_utils import InvalidStructure
 
@@ -40,6 +40,30 @@ def studio(request):
         raise ValidationError({"structure": str(e)}) from e
 
 
+class ScanSerializer(serializers.Serializer):
+    structure = serializers.CharField(trim_whitespace=False)
+    atoms = serializers.ListField(child=serializers.IntegerField(min_value=0), required=False)
+    step = serializers.IntegerField(min_value=5, max_value=30, default=10)
+
+
+@api_view(["POST"])
+def dihedral_scan(request):
+    """Without atoms: the rotatable bonds to choose from. With four atoms: a relaxed MMFF94 scan
+    over 360° with the barrier, the Eyring half-life at 25 °C and the atropisomer class."""
+    s = ScanSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    try:
+        if not d.get("atoms"):
+            return Response(torsion.dihedrals(d["structure"]))
+        mol = compchem.read_any(d["structure"])[0]
+        if mol.GetNumAtoms() > 80:
+            raise ValidationError("Too large for a quick scan (max 80 heavy atoms).")
+        return Response(torsion.scan(d["structure"], d["atoms"], d["step"]))
+    except InvalidStructure as e:
+        raise ValidationError({"structure": str(e)}) from e
+
+
 @api_view(["GET"])
 def compute_availability(request):
     """Which local programs are installed on the server."""
@@ -69,6 +93,7 @@ class ComputeJobSerializer(serializers.ModelSerializer):
             "result_xyz",
             "energy_eh",
             "ensemble",
+            "results",
             "experiment",
             "created_at",
             "started_at",
@@ -82,6 +107,7 @@ class ComputeJobSerializer(serializers.ModelSerializer):
             "result_xyz",
             "energy_eh",
             "ensemble",
+            "results",
             "started_at",
             "finished_at",
         ]
@@ -89,15 +115,19 @@ class ComputeJobSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         kind = attrs["kind"]
-        if not compute.binary("xtb" if kind == "xtb_opt" else "crest"):
+        prog = compute.program(kind)
+        if not compute.binary(prog):
             raise ValidationError(
-                {
-                    "kind": f"{'xtb' if kind == 'xtb_opt' else 'CREST'} is not installed "
-                    "on this server."
-                }
+                {"kind": f"{'xtb' if prog == 'xtb' else 'CREST'} is not installed on this server."}
             )
         structure = attrs.pop("structure", "")
         opts = attrs.get("options") or {}
+        if kind == "xtb_scan":
+            dih = opts.get("dihedral")
+            if not (isinstance(dih, list) and len(dih) == 4 and len({int(x) for x in dih}) == 4):
+                raise ValidationError({"options": "A scan needs four dihedral atoms."})
+            if attrs.get("input_xyz"):
+                raise ValidationError("Start a scan from a structure so the atom numbers match.")
         if not attrs.get("input_xyz"):
             if not structure:
                 raise ValidationError("Give a structure or an XYZ geometry.")

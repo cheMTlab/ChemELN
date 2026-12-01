@@ -46,3 +46,7 @@ Where they are used:
 
 ## Weighing a bottle
 Enter the **tare** (empty bottle) once. After that, put the closed bottle on the balance and type the gross mass. CheMTlab sets the amount left (for liquids, through the density) and logs it in the bottle's history. Each bottle also has a **compartment** (shelf, box, rack position) shown next to its location.
+
+## Searching by structure
+- **Adding a bottle**: type a name, a CAS number or a **SMILES** (a SMILES searches by substructure), or **Draw structure**. A drawn structure that is already in the inventory is picked directly. Otherwise CheMTlab shows similar compounds you already have, so nothing is entered twice, and looks the structure up in PubChem (if external lookups are on) to fill in the name, CAS number, hazards and physical properties.
+- **Top search (Ctrl/Cmd+K)**: type a SMILES, or click the hexagon button to draw one. You can then open bottles containing that substructure, bottles with similar structures, or experiments that use it.

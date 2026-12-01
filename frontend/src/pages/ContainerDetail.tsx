@@ -23,6 +23,7 @@ import { type Container, type ContainerEvent, type Location, type Page, UNITS } 
 import Hazards from '../components/Hazards'
 import { formatAmount } from '../components/context'
 import { PhysicalProperties, WeighBottle } from '../components/PhysicalProperties'
+import PriceComparisonCard from '../components/Prices'
 
 const errorText = (e: unknown) =>
   e instanceof ApiError ? JSON.stringify(e.body) : 'Something went wrong'
@@ -154,6 +155,8 @@ export default function ContainerDetail() {
           </Stack>
         </Grid.Col>
       </Grid>
+
+      <PriceComparisonCard compoundId={comp.id} compoundName={comp.name} />
 
       <Card withBorder>
         <Text fw={600} mb="sm">History</Text>

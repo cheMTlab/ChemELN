@@ -4,7 +4,7 @@ from apps.chemistry.serializers import CompoundSummarySerializer
 from apps.orgs.permissions import writable_group_ids
 
 from . import services
-from .models import CostCentre, Order, OrderEvent, OrderStatus, Supplier
+from .models import CostCentre, Order, OrderEvent, OrderStatus, Supplier, SupplierOffer
 
 
 class SupplierSerializer(serializers.ModelSerializer):
@@ -19,7 +19,51 @@ class SupplierSerializer(serializers.ModelSerializer):
             "phone",
             "notes",
             "is_active",
+            "search_url",
         ]
+
+
+class SupplierOfferSerializer(serializers.ModelSerializer):
+    supplier_display = serializers.CharField(read_only=True)
+    added_by_name = serializers.CharField(
+        source="added_by.display_name", read_only=True, default=""
+    )
+
+    class Meta:
+        model = SupplierOffer
+        fields = [
+            "id",
+            "compound",
+            "supplier",
+            "supplier_name",
+            "supplier_display",
+            "catalog_number",
+            "package_amount",
+            "package_unit",
+            "price",
+            "currency",
+            "purity",
+            "grade",
+            "url",
+            "quoted_on",
+            "lead_time_days",
+            "notes",
+            "added_by_name",
+            "created_at",
+        ]
+
+    def validate(self, attrs):
+        supplier = attrs.get("supplier", getattr(self.instance, "supplier", None))
+        name = attrs.get("supplier_name", getattr(self.instance, "supplier_name", ""))
+        if not supplier and not name.strip():
+            raise serializers.ValidationError("Choose a supplier or type its name.")
+        amount = attrs.get("package_amount", getattr(self.instance, "package_amount", None))
+        if amount is not None and amount <= 0:
+            raise serializers.ValidationError({"package_amount": "Must be more than zero."})
+        price = attrs.get("price", getattr(self.instance, "price", None))
+        if price is not None and price < 0:
+            raise serializers.ValidationError({"price": "Cannot be negative."})
+        return attrs
 
 
 class CostCentreSerializer(serializers.ModelSerializer):

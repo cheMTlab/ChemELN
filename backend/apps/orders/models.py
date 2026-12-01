@@ -4,6 +4,7 @@ Modelled on Open Enventory's order system (order requests, central purchasing, c
 supplier offers), with an explicit, audited state machine.
 """
 
+from datetime import date
 from decimal import Decimal
 
 from django.conf import settings
@@ -23,12 +24,76 @@ class Supplier(BaseModel):
     phone = models.CharField(max_length=40, blank=True)
     notes = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
+    search_url = models.CharField(
+        max_length=300,
+        blank=True,
+        help_text="Catalogue search link: {cas} or {q} (name) is replaced, e.g. "
+        "https://www.example.com/search?term={cas}",
+    )
 
     class Meta:
         ordering = ["name"]
 
+    def link_for(self, compound) -> str:
+        from urllib.parse import quote
+
+        t = self.search_url
+        if not t:
+            return ""
+        if "{cas}" in t:
+            if not compound.cas:
+                return ""
+            return t.replace("{cas}", quote(compound.cas))
+        return t.replace("{q}", quote(compound.cas or compound.name))
+
     def __str__(self) -> str:
         return self.name
+
+
+class SupplierOffer(BaseModel):
+    """A catalogue price for a compound: one package size from one supplier.
+
+    Shared across the institution so everyone can compare before ordering.
+    """
+
+    compound = models.ForeignKey(
+        "chemistry.Compound", on_delete=models.CASCADE, related_name="offers"
+    )
+    supplier = models.ForeignKey(
+        Supplier, null=True, blank=True, on_delete=models.SET_NULL, related_name="offers"
+    )
+    supplier_name = models.CharField(max_length=150, blank=True, help_text="If not in the list")
+    catalog_number = models.CharField(max_length=100, blank=True)
+    package_amount = models.DecimalField(max_digits=14, decimal_places=4)
+    package_unit = models.CharField(max_length=5, choices=Unit.choices)
+    price = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3, blank=True)
+    purity = models.DecimalField(
+        "purity (%)", max_digits=6, decimal_places=3, null=True, blank=True
+    )
+    grade = models.CharField(max_length=100, blank=True)
+    url = models.URLField(max_length=500, blank=True)
+    quoted_on = models.DateField(default=date.today)
+    lead_time_days = models.PositiveIntegerField(null=True, blank=True)
+    notes = models.CharField(max_length=255, blank=True)
+    added_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["compound", "-quoted_on"]
+
+    def __str__(self) -> str:
+        return f"{self.supplier_display} {self.package_amount} {self.package_unit}: {self.price}"
+
+    @property
+    def supplier_display(self) -> str:
+        return self.supplier.name if self.supplier else self.supplier_name
+
+    def save(self, *args, **kwargs):
+        if not self.currency:
+            self.currency = settings.CHEMTLAB["CURRENCY"]
+        super().save(*args, **kwargs)
 
 
 class CostCentre(BaseModel):

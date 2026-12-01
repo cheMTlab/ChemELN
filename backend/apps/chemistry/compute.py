@@ -20,7 +20,32 @@ from django.db import close_old_connections, transaction
 from django.utils import timezone
 
 MAX_ATOMS = 200
-TIMEOUT = {"xtb_opt": 30 * 60, "crest": 12 * 3600}
+TIMEOUT = {
+    "xtb_sp": 10 * 60,
+    "xtb_opt": 30 * 60,
+    "xtb_hess": 60 * 60,
+    "xtb_scan": 3 * 3600,
+    "crest": 12 * 3600,
+}
+XTB_KINDS = ("xtb_sp", "xtb_opt", "xtb_hess", "xtb_scan")
+EH_TO_KCAL = 627.5095
+
+
+def program(kind: str) -> str:
+    return "xtb" if kind in XTB_KINDS else "crest"
+
+
+def scan_input(o: dict) -> str:
+    """xtb detailed input for a relaxed dihedral scan (atom numbers 1-based)."""
+    a, b, c, d = (int(x) + 1 for x in o["dihedral"])
+    start = float(o.get("scan_start", -180))
+    steps = max(4, min(int(o.get("scan_steps", 37)), 73))
+    end = start + 360
+    return (
+        "$constrain\n force constant=1.0\n"
+        f" dihedral: {a},{b},{c},{d},{start:.1f}\n"
+        f"$scan\n 1: {start:.1f},{end:.1f},{steps}\n$end\n"
+    )
 
 
 def binary(name: str) -> str | None:
@@ -44,15 +69,20 @@ def _args(job) -> list[str]:
     chrg, uhf = str(int(o.get("charge", 0))), str(max(0, int(o.get("multiplicity", 1)) - 1))
     solv = ["--alpb", str(o["solvent"])] if o.get("solvent") else []
     nprocs = str(max(1, min(int(o.get("nprocs", 4)), os.cpu_count() or 4)))
-    if job.kind == "xtb_opt":
+    if job.kind in XTB_KINDS:
         level = o.get("level", "tight")
         if level not in ("crude", "sloppy", "loose", "normal", "tight", "vtight", "extreme"):
             level = "tight"
+        task = {
+            "xtb_sp": ["--scc"],
+            "xtb_opt": ["--opt", level],
+            "xtb_hess": ["--ohess", level],
+            "xtb_scan": ["--opt", "normal", "--input", "scan.inp"],
+        }[job.kind]
         return [
             binary("xtb"),
             "input.xyz",
-            "--opt",
-            level,
+            *task,
             "--gfn",
             "2",
             "--chrg",
@@ -85,7 +115,52 @@ def _parse_energy(text: str) -> float | None:
     return float(m[-1]) if m else None
 
 
-def _read_ensemble(path: Path) -> list[dict]:
+def _parse_extra(text: str) -> dict:
+    """HOMO-LUMO gap and, after --ohess, the thermochemistry at 298.15 K."""
+    out: dict = {}
+    if m := re.findall(r"HOMO-LUMO GAP\s+(-?\d+\.\d+)\s+eV", text):
+        out["gap_ev"] = float(m[-1])
+    if m := re.findall(r"TOTAL FREE ENERGY\s+(-?\d+\.\d+)\s+Eh", text):
+        out["free_energy_eh"] = float(m[-1])
+    if m := re.findall(r"TOTAL ENTHALPY\s+(-?\d+\.\d+)\s+Eh", text):
+        out["enthalpy_eh"] = float(m[-1])
+    if m := re.findall(r"zero point energy\s+(-?\d+\.\d+)\s+Eh", text):
+        out["zpe_eh"] = float(m[-1])
+    if "projected vibrational frequencies" in text or "vibrational frequencies" in text:
+        block = text.split("vibrational frequencies")[-1].split("reduced masses")[0]
+        freqs = [float(x) for x in re.findall(r"-?\d+\.\d+", block)]
+        out["imaginary"] = sum(1 for f in freqs if f < -20)
+        real = [f for f in freqs if f > 1]
+        if real:
+            out["lowest_freq"] = min(real)
+    return out
+
+
+def _read_scan(path: Path, o: dict) -> dict:
+    """xtbscan.log → summary with the barrier (kcal/mol), as for the MMFF scan."""
+    from .torsion import summarise
+
+    frames = _read_ensemble(path, limit=200)
+    if not frames:
+        return {}
+    start = float(o.get("scan_start", -180))
+    n = len(frames)
+    step = 360 / max(1, n - 1)
+    es = [f["energy_eh"] for f in frames]
+    e0 = min(e for e in es if e is not None)
+    points = [
+        {"angle": round(start + i * step, 1), "energy": round((e - e0) * EH_TO_KCAL, 3)}
+        for i, e in enumerate(es)
+        if e is not None
+    ]
+    res = summarise(points, method="GFN2-xTB")
+    i_min = min(range(len(points)), key=lambda i: points[i]["energy"])
+    i_max = max(range(len(points) - 1), key=lambda i: points[i]["energy"])
+    res["xyz_min"], res["xyz_max"] = frames[i_min]["xyz"], frames[i_max]["xyz"]
+    return res
+
+
+def _read_ensemble(path: Path, limit: int = 50) -> list[dict]:
     """crest_conformers.xyz → [{energy_eh, xyz}]"""
     if not path.exists():
         return []
@@ -101,7 +176,7 @@ def _read_ensemble(path: Path) -> list[dict]:
         e = re.search(r"-?\d+\.\d+", comment)
         out.append({"energy_eh": float(e.group(0)) if e else None, "xyz": block})
         i += 2 + n
-    return out[:50]
+    return out[:limit]
 
 
 def run_job(job_id) -> None:
@@ -116,6 +191,8 @@ def run_job(job_id) -> None:
     work = Path(tempfile.mkdtemp(prefix=f"chemtlab-{job.kind}-"))
     try:
         (work / "input.xyz").write_text(job.input_xyz)
+        if job.kind == "xtb_scan":
+            (work / "scan.inp").write_text(scan_input(job.options or {}))
         proc = subprocess.run(  # noqa: S603 - args are a fixed list built above
             _args(job),
             cwd=work,
@@ -131,8 +208,12 @@ def run_job(job_id) -> None:
         else:
             job.status = "done"
             job.energy_eh = _parse_energy(log)
-            if job.kind == "xtb_opt" and (work / "xtbopt.xyz").exists():
+            job.results = _parse_extra(log)
+            if job.kind in ("xtb_opt", "xtb_hess") and (work / "xtbopt.xyz").exists():
                 job.result_xyz = (work / "xtbopt.xyz").read_text()
+            if job.kind == "xtb_scan":
+                job.results.update(_read_scan(work / "xtbscan.log", job.options or {}))
+                job.result_xyz = job.results.get("xyz_min", "")
             if job.kind == "crest":
                 ens = _read_ensemble(work / "crest_conformers.xyz")
                 job.ensemble = ens
@@ -152,7 +233,7 @@ def run_job(job_id) -> None:
         try:
             from apps.notifications.services import notify
 
-            what = "CREST conformer search" if job.kind == "crest" else "xtb optimisation"
+            what = dict(type(job).KINDS).get(job.kind, job.kind)
             notify(
                 job.user,
                 "compute_done",

@@ -26,11 +26,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
 import { api, del, errorText, post } from '../api/client'
-import type { ComputeJob, StudioResult } from '../api/modules'
+import type { ComputeJob, JobKind, ScanResult, StudioResult } from '../api/modules'
 import type { Page } from '../api/types'
 import { createEditor, registerDefaultEditors, type StructureEditor } from '../chem/editor'
 import { useApp } from '../components/context'
 import { fmt, fmtDateTime, notifyError, notifyOk } from '../components/pickers'
+import RotationBarrier from './studio/RotationBarrier'
+
+const JOB_LABEL: Record<string, string> = {
+  xtb_sp: 'xtb single point', xtb_opt: 'xtb opt', xtb_hess: 'xtb opt + freq', xtb_scan: 'xtb dihedral scan', crest: 'CREST',
+}
 
 function download(name: string, text: string) {
   const a = document.createElement('a')
@@ -145,8 +150,10 @@ export default function Studio() {
     }
   }
 
+  const [tab, setTab] = useState('rotation')
+  const [scanShown, setScanShown] = useState<ScanResult | null>(null)
   const job = useMutation({
-    mutationFn: (kind: 'xtb_opt' | 'crest') => {
+    mutationFn: (kind: JobKind) => {
       const m = result?.molecules[0]
       return post<ComputeJob>('/api/compute-jobs/', {
         kind, title: m?.formula ?? 'structure', input_xyz: result?.xyz,
@@ -165,8 +172,8 @@ export default function Studio() {
   return (
     <Stack gap="xl">
       <div>
-        <Title order={1} fz={32}>Structure studio</Title>
-        <Text c="dimmed">Draw or paste (ChemDraw, SMILES, molfile, InChI); get identifiers, a 3D geometry and ready-to-run ORCA, Gaussian, xtb and CREST inputs.</Text>
+        <Title order={1} fz={32}>Comp-chem studio</Title>
+        <Text c="dimmed">Draw or paste (ChemDraw, SMILES, molfile, InChI); get identifiers, a 3D geometry, rotational barriers, local xtb calculations and ready-to-run ORCA, Gaussian and CREST inputs.</Text>
       </div>
       <Grid gutter="xl">
         <Grid.Col span={{ base: 12, lg: 7 }}>
@@ -236,13 +243,17 @@ export default function Studio() {
               Geometry: {result.geometry?.method}, lowest of {result.geometry?.conformers} conformers ({result.geometry?.atoms} atoms). A starting point: optimise before production runs.
             </Text>
           </Group>
-          <Tabs defaultValue="orca">
+          <Tabs value={tab} onChange={(t) => setTab(t ?? 'rotation')}>
             <Tabs.List>
+              <Tabs.Tab value="rotation">Rotational barrier</Tabs.Tab>
+              <Tabs.Tab value="xtb">xtb & CREST</Tabs.Tab>
               <Tabs.Tab value="orca">ORCA</Tabs.Tab>
               <Tabs.Tab value="gaussian">Gaussian</Tabs.Tab>
               <Tabs.Tab value="xyz">XYZ / SDF</Tabs.Tab>
-              <Tabs.Tab value="xtb">xtb & CREST</Tabs.Tab>
             </Tabs.List>
+            <Tabs.Panel value="rotation" pt="md">
+              <RotationBarrier molfile={m!.molfile} xtbAvailable={!!avail.data?.xtb} external={scanShown} />
+            </Tabs.Panel>
             <Tabs.Panel value="orca" pt="md">
               <Grid>
                 <Grid.Col span={{ base: 12, md: 4 }}>
@@ -301,8 +312,10 @@ export default function Studio() {
                     </Group>
                     <Copyable label="xtb" value={result.xtb ?? ''} />
                     <Copyable label="CREST" value={result.crest ?? ''} />
-                    <Group>
+                    <Group gap="xs">
+                      <Button variant="default" leftSection={<IconPlayerPlay size={14} />} disabled={!avail.data?.xtb} loading={job.isPending && job.variables === 'xtb_sp'} onClick={() => job.mutate('xtb_sp')}>Single point</Button>
                       <Button leftSection={<IconPlayerPlay size={14} />} disabled={!avail.data?.xtb} loading={job.isPending && job.variables === 'xtb_opt'} onClick={() => job.mutate('xtb_opt')}>Optimise with xtb</Button>
+                      <Button variant="light" leftSection={<IconPlayerPlay size={14} />} disabled={!avail.data?.xtb} loading={job.isPending && job.variables === 'xtb_hess'} onClick={() => job.mutate('xtb_hess')}>Opt + frequencies</Button>
                       <Button variant="light" leftSection={<IconPlayerPlay size={14} />} disabled={!avail.data?.crest} loading={job.isPending && job.variables === 'crest'} onClick={() => job.mutate('crest')}>Conformer search (CREST)</Button>
                     </Group>
                   </Stack>
@@ -314,16 +327,24 @@ export default function Studio() {
                       {jobs.data?.results.map((j) => (
                         <Table.Tr key={j.id}>
                           <Table.Td>
-                            <Text size="sm" fw={500}>{j.kind === 'crest' ? 'CREST' : 'xtb opt'} · {j.title || j.smiles}</Text>
+                            <Text size="sm" fw={500}>{JOB_LABEL[j.kind] ?? j.kind} · {j.title || j.smiles}</Text>
                             <Text size="xs" c="dimmed">{fmtDateTime(j.created_at)}</Text>
                           </Table.Td>
                           <Table.Td>
                             <Badge color={{ done: 'teal', failed: 'red', running: 'apple', queued: 'gray' }[j.status]}>{j.status}</Badge>
                             {j.error && <Text size="xs" c="red">{j.error}</Text>}
                           </Table.Td>
-                          <Table.Td>{j.energy_eh != null && <Text size="xs" ff="ui-monospace, Menlo, monospace">{j.energy_eh.toFixed(6)} Eh</Text>}{j.ensemble?.length > 0 && <Text size="xs" c="dimmed">{j.ensemble.length} conformers</Text>}</Table.Td>
+                          <Table.Td>
+                            {j.energy_eh != null && j.kind !== 'xtb_scan' && <Text size="xs" ff="ui-monospace, Menlo, monospace">{j.energy_eh.toFixed(6)} Eh</Text>}
+                            {j.ensemble?.length > 0 && <Text size="xs" c="dimmed">{j.ensemble.length} conformers</Text>}
+                            {j.results?.gap_ev != null && <Text size="xs" c="dimmed">HOMO–LUMO gap {j.results.gap_ev.toFixed(2)} eV</Text>}
+                            {j.results?.free_energy_eh != null && <Text size="xs" c="dimmed" ff="ui-monospace, Menlo, monospace">G {j.results.free_energy_eh.toFixed(6)} Eh</Text>}
+                            {j.results?.imaginary != null && <Text size="xs" c={j.results.imaginary ? 'orange' : 'teal'}>{j.results.imaginary ? `${j.results.imaginary} imaginary frequency: not a minimum` : 'true minimum (no imaginary frequencies)'}</Text>}
+                            {j.results?.barrier_kcal != null && <Text size="xs" fw={600}>barrier {j.results.barrier_kcal} kcal/mol</Text>}
+                          </Table.Td>
                           <Table.Td>
                             <Group gap={4} wrap="nowrap">
+                              {j.results?.points && <Button size="compact-xs" variant="subtle" onClick={() => { setScanShown(j.results as ScanResult); setTab('rotation') }}>curve</Button>}
                               {j.result_xyz && <Button size="compact-xs" variant="subtle" onClick={() => download(`${j.kind}-${j.id.slice(0, 6)}.xyz`, j.result_xyz)}>xyz</Button>}
                               {j.ensemble?.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => download(`crest-${j.id.slice(0, 6)}-ensemble.xyz`, j.ensemble.map((c) => c.xyz).join(''))}>ensemble</Button>}
                               {j.log && <Button size="compact-xs" variant="subtle" onClick={() => download(`${j.kind}-${j.id.slice(0, 6)}.log`, j.log)}>log</Button>}

@@ -59,6 +59,7 @@ export interface Supplier {
   phone: string
   notes: string
   is_active: boolean
+  search_url?: string
 }
 export interface CostCentre {
   id: string
@@ -718,7 +719,7 @@ export interface StudioResult {
 }
 export interface ComputeJob {
   id: string
-  kind: 'xtb_opt' | 'crest'
+  kind: JobKind
   title: string
   smiles: string
   input_xyz: string
@@ -729,8 +730,60 @@ export interface ComputeJob {
   result_xyz: string
   energy_eh: number | null
   ensemble: { energy_eh: number | null; xyz: string }[]
+  results: Partial<ScanResult> & { gap_ev?: number; free_energy_eh?: number; enthalpy_eh?: number; zpe_eh?: number; imaginary?: number; lowest_freq?: number }
   created_at: string
   finished_at: string | null
+}
+
+export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_scan' | 'crest'
+
+export interface ScanResult {
+  method: string
+  points: { angle: number; energy: number }[]
+  barrier_kcal: number
+  barrier_kj: number
+  ts_angle: number
+  full_rotation_kcal: number
+  min_angle: number
+  max_angle: number
+  minima: number[]
+  maxima: number[]
+  half_life_s_25C: number
+  class: string
+  xyz_min?: string
+  xyz_max?: string
+  svg?: string
+}
+
+export interface PriceEntry {
+  source: 'offer' | 'order' | 'bottle'
+  id: string
+  supplier: string
+  catalog_number: string
+  package_amount: number | null
+  package_unit: string
+  grams: number | null
+  price: number
+  currency: string
+  per_g: number | null
+  per_mol: number | null
+  date: string | null
+  stale: boolean
+  purity: number | null
+  url: string
+  lead_time_days: number | null
+  note: string
+  best: boolean
+  times_best: number | null
+}
+
+export interface PriceComparison {
+  compound: string
+  currency: string
+  sites: { supplier: string; name: string; url: string }[]
+  entries: PriceEntry[]
+  best: PriceEntry | null
+  notes: string[]
 }
 
 // --- enzymes & plasmid tracking ------------------------------------------------------------

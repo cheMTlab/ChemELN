@@ -7,19 +7,21 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.accounts.models import Capability
+from apps.chemistry.models import Compound
 from apps.inventory.models import Container
 from apps.inventory.serializers import ContainerSerializer
 from apps.locations.models import Location
 from apps.orgs.models import Role
 from apps.orgs.permissions import group_ids_with_role, has_group_role, visible_group_ids
 
-from . import services
-from .models import CostCentre, Order, OrderStatus, Supplier
+from . import prices, services
+from .models import CostCentre, Order, OrderStatus, Supplier, SupplierOffer
 from .serializers import (
     CostCentreSerializer,
     OrderEventSerializer,
     OrderSerializer,
     ReceiveSerializer,
+    SupplierOfferSerializer,
     SupplierSerializer,
     TransitionSerializer,
 )
@@ -46,6 +48,57 @@ class SupplierViewSet(viewsets.ModelViewSet):
     queryset = Supplier.objects.all()
     serializer_class = SupplierSerializer
     permission_classes = [PurchasingOrReadOnly]
+
+
+@extend_schema(parameters=[OpenApiParameter("compound", str)])
+class SupplierOfferViewSet(viewsets.ModelViewSet):
+    """Catalogue prices. Everyone reads and adds; the author, purchasing staff and PIs edit."""
+
+    serializer_class = SupplierOfferSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        qs = SupplierOffer.objects.select_related("supplier", "added_by")
+        if compound := self.request.query_params.get("compound"):
+            qs = qs.filter(compound=compound)
+        return qs
+
+    def _check(self, offer):
+        user = self.request.user
+        if offer.added_by_id == user.id or PurchasingOrReadOnly().has_permission(
+            self.request, self
+        ):
+            return
+        raise PermissionDenied(
+            "Only the person who added this price, or purchasing, can change it."
+        )
+
+    def perform_create(self, serializer):
+        serializer.save(added_by=self.request.user)
+
+    def perform_update(self, serializer):
+        self._check(serializer.instance)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._check(instance)
+        instance.delete()
+
+
+@extend_schema(responses=dict)
+@api_view(["POST"])
+def parse_price_text(request):
+    """Turn text copied from a supplier's product page into package sizes and prices."""
+    text = str(request.data.get("text", ""))[:20000]
+    return Response({"rows": prices.parse_price_text(text)})
+
+
+@extend_schema(responses=dict)
+@api_view(["GET"])
+def compound_prices(request, pk):
+    """Every known price for a compound (offers, past orders, bought bottles), cheapest first."""
+    compound = get_object_or_404(Compound, pk=pk)
+    return Response(prices.compare(compound, request.user))
 
 
 class CostCentreViewSet(viewsets.ModelViewSet):

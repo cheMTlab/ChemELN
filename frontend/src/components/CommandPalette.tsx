@@ -1,14 +1,16 @@
 /** Ctrl/Cmd+K: jump to any experiment, bottle, campaign, tool or page from anywhere. */
-import { Badge, Box, Group, Modal, ScrollArea, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
+import { ActionIcon, Badge, Box, Group, Modal, ScrollArea, Stack, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDebouncedValue, useHotkeys } from '@mantine/hooks'
-import { IconBox, IconCalculator, IconChartDots3, IconCompass, IconNotebook, IconSearch } from '@tabler/icons-react'
+import { IconBox, IconCalculator, IconChartDots3, IconCompass, IconHexagons, IconNotebook, IconSearch } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { api } from '../api/client'
+import { api, post } from '../api/client'
 import type { Campaign } from '../api/modules'
-import type { Container, Page } from '../api/types'
+import type { Compound, Container, Page } from '../api/types'
+import { looksLikeSmiles } from '../chem/smiles'
+import StructureEditorModal from './StructureEditorModal'
 import { TOOLS } from '../tools'
 
 type Item = { key: string; label: string; hint?: string; kind: string; icon: ReactNode; to: string }
@@ -19,7 +21,7 @@ const PAGES: [string, string, string][] = [
   ['All experiments', '/eln', 'eln experiments reactions'],
   ['New experiment', '/eln?new=1', 'create reaction'],
   ['Reaction screening', '/screening', 'campaigns hte doe optimisation'],
-  ['Structure studio', '/studio', 'chemdraw smiles xyz orca gaussian crest'],
+  ['Comp-chem studio', '/studio', 'structure chemdraw smiles xyz orca gaussian xtb crest rotational barrier dihedral atropisomer'],
   ['Lab tools', '/tools', 'calculators dilution molarity'],
   ['Inventory', '/inventory', 'chemicals bottles stock'],
   ['Add a bottle', '/inventory/new', 'new container'],
@@ -34,11 +36,13 @@ const PAGES: [string, string, string][] = [
   ['Partner network', '/network', 'federation share borrow'],
 ]
 
-export default function CommandPalette() {
+export default function CommandPalette({ editorKind }: { editorKind: string }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [dq] = useDebouncedValue(q.trim(), 200)
   const [sel, setSel] = useState(0)
+  const [drawing, setDrawing] = useState(false)
+
   const navigate = useNavigate()
   useHotkeys([['mod+K', () => setOpen((o) => !o)]])
   useEffect(() => {
@@ -49,6 +53,13 @@ export default function CommandPalette() {
   useEffect(() => { if (!open) { setQ(''); setSel(0) } }, [open])
 
   const search = dq.length >= 2
+  const smiles = looksLikeSmiles(dq)
+  const structs = useQuery({
+    queryKey: ['palette-sub', dq],
+    queryFn: () => api<Page<Compound>>(`/api/compounds/?substructure=${encodeURIComponent(dq)}&page_size=6`),
+    enabled: open && smiles,
+    retry: false,
+  })
   const exps = useQuery({
     queryKey: ['palette-exp', dq],
     queryFn: () => api<Page<{ id: string; code: string; title: string; status: string }>>(`/api/experiments/?q=${encodeURIComponent(dq)}&page_size=6`),
@@ -72,12 +83,20 @@ export default function CommandPalette() {
       .map(([l, to]) => ({ key: `p${to}`, label: l, kind: 'Page', icon: <IconCompass size={16} />, to }))
     if (!s) return pages
     const out: Item[] = []
+    if (looksLikeSmiles(q.trim())) {
+      const enc = encodeURIComponent(q.trim())
+      const icon = <IconHexagons size={16} />
+      out.push({ key: 'ssub', label: 'Bottles containing this substructure', hint: q.trim(), kind: 'Structure', icon, to: `/inventory?substructure=${enc}` })
+      out.push({ key: 'ssim', label: 'Bottles with similar structures', hint: 'Tanimoto similarity', kind: 'Structure', icon, to: `/inventory?similar=${enc}` })
+      out.push({ key: 'sexp', label: 'Experiments using this substructure', hint: 'any role in the reaction', kind: 'Structure', icon, to: `/eln?substructure=${enc}` })
+      for (const c of structs.data?.results ?? []) out.push({ key: `s${c.id}`, label: c.name, hint: [c.cas, c.formula].filter(Boolean).join(' · '), kind: 'Compound', icon, to: `/inventory?q=${encodeURIComponent(c.cas || c.name)}` })
+    }
     for (const e of exps.data?.results ?? []) out.push({ key: `e${e.id}`, label: `${e.code} · ${e.title}`, hint: e.status.replace('_', ' '), kind: 'Experiment', icon: <IconNotebook size={16} />, to: `/eln/${e.id}` })
     for (const c of camps.data?.results.filter((x) => x.title.toLowerCase().includes(s)).slice(0, 4) ?? []) out.push({ key: `c${c.id}`, label: c.title, hint: `${c.done_count ?? 0}/${c.run_count ?? 0} runs`, kind: 'Screening', icon: <IconChartDots3 size={16} />, to: `/screening/${c.id}` })
     for (const b of bottles.data?.results ?? []) out.push({ key: `b${b.id}`, label: `${b.compound_detail.name}`, hint: `${b.barcode} · ${Number(b.amount)} ${b.unit}${b.location_path ? ` · ${b.location_path.split(' / ').slice(-1)[0]}` : ''}`, kind: 'Bottle', icon: <IconBox size={16} />, to: `/containers/${b.id}` })
     for (const t of TOOLS.filter((t) => `${t.name} ${t.keywords ?? ''}`.toLowerCase().includes(s)).slice(0, 5)) out.push({ key: `t${t.id}`, label: t.name, hint: t.category, kind: 'Tool', icon: <IconCalculator size={16} />, to: `/tools?tool=${t.id}` })
     return [...out, ...pages]
-  }, [q, exps.data, bottles.data, camps.data])
+  }, [q, exps.data, bottles.data, camps.data, structs.data])
 
   useEffect(() => setSel(0), [items.length])
   const go = (it?: Item) => {
@@ -94,7 +113,15 @@ export default function CommandPalette() {
           variant="unstyled"
           size="lg"
           leftSection={<IconSearch size={18} />}
-          placeholder="Experiment code, compound, CAS, barcode, tool…"
+          placeholder="Experiment code, compound, CAS, SMILES, barcode, tool…"
+          rightSectionWidth={44}
+          rightSection={
+            <Tooltip label="Search by structure: draw it">
+              <ActionIcon variant="subtle" size="lg" onClick={() => setDrawing(true)} aria-label="Draw a structure to search">
+                <IconHexagons size={20} />
+              </ActionIcon>
+            </Tooltip>
+          }
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -125,7 +152,24 @@ export default function CommandPalette() {
         <Text size="xs" c="dimmed"><span className="ct-kbd">↑</span> <span className="ct-kbd">↓</span> move</Text>
         <Text size="xs" c="dimmed"><span className="ct-kbd">Enter</span> open</Text>
         <Text size="xs" c="dimmed"><span className="ct-kbd">Esc</span> close</Text>
+        <Text size="xs" c="dimmed" ml="auto">Type a SMILES or draw a structure to search by structure</Text>
       </Group>
+      <StructureEditorModal
+        opened={drawing}
+        onClose={() => setDrawing(false)}
+        editorKind={editorKind}
+        title="Search by structure"
+        submitLabel="Search"
+        onSubmit={async (molfile) => {
+          setDrawing(false)
+          try {
+            const r = await post<{ smiles: string }>('/api/chem/analyse/', { structure: molfile })
+            setQ(r.smiles)
+          } catch {
+            /* nothing drawn */
+          }
+        }}
+      />
     </Modal>
   )
 }

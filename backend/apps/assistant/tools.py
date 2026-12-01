@@ -17,6 +17,7 @@ Rules:
 - For numbers, use the calculate tool rather than mental arithmetic.
 - Safety first: point out hazards (pyrophoric, toxic, peroxide formers, exotherms) and remind the
   user to read the SDS. You are an aid, not a substitute for a risk assessment.
+- For prices use compare_prices; never invent prices. For structures use structure_search.
 - Be concise; use short bullet points and units. If data is missing, say what is missing."""
 
 
@@ -84,6 +85,26 @@ def _defs() -> list[dict]:
                 "purity": {"type": "number"},
             },
             ["mmol", "mw"],
+        ),
+        fn(
+            "compare_prices",
+            "Known supplier prices for a compound, cheapest per gram first, with links to "
+            "each supplier's catalogue.",
+            {"name": s},
+            ["name"],
+        ),
+        fn(
+            "structure_search",
+            "Find compounds and bottles by structure: a SMILES as substructure or similarity.",
+            {"smiles": s, "mode": {"type": "string", "enum": ["substructure", "similar"]}},
+            ["smiles"],
+        ),
+        fn(
+            "rotational_barrier",
+            "Quick MMFF94 estimate of the rotation barrier around a bond (biaryl axis, amide...). "
+            "Give a SMILES; optionally the two bonded atom numbers (1-based) to rotate about.",
+            {"smiles": s, "bond": {"type": "array", "items": {"type": "integer"}}},
+            ["smiles"],
         ),
     ]
 
@@ -345,4 +366,79 @@ _TOOLS = {
     "screening_summary": t_screening_summary,
     "calculate": t_calculate,
     "molar_amounts": t_molar_amounts,
+    "compare_prices": lambda a, u: t_compare_prices(a, u),
+    "structure_search": lambda a, u: t_structure_search(a, u),
+    "rotational_barrier": lambda a, u: t_rotational_barrier(a, u),
 }
+
+
+def t_compare_prices(a, user):
+    from apps.chemistry.models import Compound
+    from apps.chemistry.search import text_filter
+    from apps.orders.prices import compare
+
+    c = text_filter(Compound.objects.all(), a.get("name", "")).first()
+    if not c:
+        return {"error": "Not in the database."}
+    data = compare(c, user)
+    keep = (
+        "source",
+        "supplier",
+        "catalog_number",
+        "package_amount",
+        "package_unit",
+        "price",
+        "currency",
+        "per_g",
+        "date",
+        "stale",
+    )
+    return {
+        "compound": c.name,
+        "prices": [{k: e[k] for k in keep} for e in data["entries"][:12]],
+        "catalogues": [x["name"] for x in data["sites"]],
+        "notes": data["notes"],
+    }
+
+
+def t_structure_search(a, user):
+    from apps.chemistry import search
+    from apps.chemistry.models import Compound
+    from apps.inventory.models import Container
+
+    smi = a.get("smiles", "")
+    qs = Compound.objects.all()
+    if a.get("mode") == "similar":
+        scores = search.similarity_scores(qs, smi, 0.5)
+        ids = sorted(scores, key=scores.get, reverse=True)[:10]
+        hits = list(Compound.objects.filter(id__in=ids))
+    else:
+        hits = list(search.substructure_filter(qs, smi)[:10])
+    out = []
+    for c in hits:
+        stock = Container.objects.filter(compound=c, status="available").count()
+        out.append({"name": c.name, "cas": c.cas, "smiles": c.smiles, "bottles_in_stock": stock})
+    return {"matches": out}
+
+
+def t_rotational_barrier(a, user):
+    from apps.chemistry import torsion
+
+    smi = a.get("smiles", "")
+    options = torsion.dihedrals(smi)["dihedrals"]
+    if not options:
+        return {"error": "No rotatable bond found."}
+    pick = options[0]
+    bond = a.get("bond") or []
+    if len(bond) == 2:
+        want = {int(bond[0]) - 1, int(bond[1]) - 1}
+        pick = next((o for o in options if set(o["bond"]) == want), pick)
+    r = torsion.scan(smi, pick["atoms"], 15)
+    return {
+        "bond": pick["label"],
+        "kind": pick["kind"],
+        "barrier_kcal_mol": r["barrier_kcal"],
+        "half_life_25C_s": r["half_life_s_25C"],
+        "class": r["class"],
+        "method": r["method"] + " relaxed scan (rough; xtb is better)",
+    }

@@ -3,7 +3,7 @@
 CheMTlab can use a **language model running on your own server**, so no notebook data leaves the institution. The assistant is **off by default**.
 
 ## What it does
-- **Chat**: the ✦ button on every page. Questions such as "Which of my experiments used Pd(PPh3)4?", "Do we have dry THF?", "How many mg is 2.5 mmol of benzoic acid?" or "Summarise my Suzuki screen". The model answers by calling CheMTlab **tools** that search notebooks, read an experiment, search the inventory, look up compounds, list orders, summarise screens and calculate. The tools always run **with the asking user's permissions**, and the answer shows which tools were used.
+- **Chat**: the ✦ button on every page. Questions such as "Which of my experiments used Pd(PPh3)4?", "Do we have dry THF?", "How many mg is 2.5 mmol of benzoic acid?" or "Summarise my Suzuki screen". The model answers by calling CheMTlab **tools** that search notebooks, read an experiment, search the inventory, look up compounds, compare supplier prices, search by structure (SMILES), estimate rotation barriers, list orders, summarise screens and calculate. The tools always run **with the asking user's permissions**, and the answer shows which tools were used.
 - **Quick actions on an experiment**: summary for a group meeting, procedure draft in Supporting-Information style, safety review, suggested next experiments. All of these are drafts to check.
 
 ## Enabling it (administrators)
@@ -21,3 +21,5 @@ CHEMTLAB_AI_MODEL=qwen2.5:7b-instruct
 - **Hardware**: a GPU with 8 GB or more makes answers fast; a CPU works, but slowly.
 - **Other servers**: llama.cpp, vLLM and LM Studio are supported through `CHEMTLAB_AI_PROVIDER=openai`, which uses their OpenAI-compatible API.
 - **Privacy**: CheMTlab refuses to send data to a model server outside the local network unless `CHEMTLAB_AI_ALLOW_REMOTE=true`.
+
+**Without Docker** (a workstation or a small lab server): install Ollama from ollama.com, run `ollama pull qwen2.5:7b-instruct`, and set `CHEMTLAB_AI_URL=http://localhost:11434`. For administrators, the ✦ button stays visible when the assistant is off or the model server is not running, and it shows the steps that are still missing.

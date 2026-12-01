@@ -1,13 +1,19 @@
 from django.contrib import admin
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import CostCentre, Order, OrderEvent, Supplier
+from .models import CostCentre, Order, OrderEvent, Supplier, SupplierOffer
 
 
 @admin.register(Supplier)
 class SupplierAdmin(admin.ModelAdmin):
     list_display = ["name", "customer_number", "is_active"]
     search_fields = ["name"]
+
+
+@admin.register(SupplierOffer)
+class SupplierOfferAdmin(admin.ModelAdmin):
+    list_display = ["compound", "supplier_display", "package_amount", "package_unit", "price"]
+    search_fields = ["compound__name", "supplier_name", "catalog_number"]
 
 
 @admin.register(CostCentre)

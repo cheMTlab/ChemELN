@@ -13,6 +13,7 @@ urlpatterns = [
     path("chem/analyse/", views.analyse_structure, name="analyse-structure"),
     path("chem/depict/", views.depict_many, name="depict-many"),
     path("chem/studio/", studio_views.studio, name="structure-studio"),
+    path("chem/dihedral-scan/", studio_views.dihedral_scan, name="dihedral-scan"),
     path(
         "chem/compute/availability/", studio_views.compute_availability, name="compute-availability"
     ),

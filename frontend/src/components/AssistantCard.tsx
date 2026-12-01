@@ -22,6 +22,28 @@ const TOOL_LABEL: Record<string, string> = {
   screening_summary: 'read a screening campaign',
   calculate: 'calculated',
   molar_amounts: 'computed amounts',
+  compare_prices: 'compared prices',
+  structure_search: 'searched by structure',
+  rotational_barrier: 'scanned a rotation',
+}
+
+function SetupHelp({ st }: { st: Status }) {
+  const steps = !st.enabled
+    ? ['Install Ollama on the server (ollama.com), or start the "ollama" service in docker-compose.yml.',
+      `Download a model: ollama pull ${st.model || 'qwen2.5:7b-instruct'}`,
+      'In .env set CHEMTLAB_AI_PROVIDER=ollama and CHEMTLAB_AI_URL (e.g. http://localhost:11434), then restart.']
+    : !st.reachable
+      ? ['Start Ollama on the server (it listens on port 11434).', `Check that CHEMTLAB_AI_URL points to it.${st.error ? ` Error: ${st.error}` : ''}`]
+      : [`Download the model: ollama pull ${st.model}`]
+  return (
+    <Card withBorder bg="#fffaf0">
+      <Text fw={600} size="sm" mb={4}>{!st.enabled ? 'The local assistant is switched off' : !st.reachable ? 'The local model server is not running' : 'The model is not downloaded yet'}</Text>
+      <Stack gap={4}>
+        {steps.map((t, i) => <Text key={i} size="xs" style={{ wordBreak: 'break-word' }}>{i + 1}. {t}</Text>)}
+      </Stack>
+      <Text size="xs" c="dimmed" mt={6}>Everything runs on your own server: questions and lab data never leave it.</Text>
+    </Card>
+  )
 }
 
 /** Quick actions for one experiment (sidebar). Hidden when the assistant is off. */
@@ -57,9 +79,10 @@ export default function AssistantCard({ experimentId }: { experimentId: string }
 }
 
 /** Floating chat available on every page. */
-export function AssistantFab() {
+export function AssistantFab({ isStaff }: { isStaff: boolean }) {
   const st = useAssistantStatus()
   const { pathname } = useLocation()
+
   const [open, setOpen] = useState(false)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [text, setText] = useState('')
@@ -74,7 +97,8 @@ export function AssistantFab() {
     onSuccess: (r) => setMsgs((m) => [...m, { role: 'assistant', content: r.answer, trace: r.trace }]),
     onError: (e) => setMsgs((m) => [...m, { role: 'assistant', content: `⚠ ${errorText(e)}` }]),
   })
-  if (!st.data?.enabled) return null
+  if (!st.data || (!st.data.enabled && !isStaff)) return null
+  const ready = st.data.enabled && st.data.reachable && st.data.model_installed !== false
   const submit = () => {
     const t = text.trim()
     if (!t) return
@@ -92,13 +116,14 @@ export function AssistantFab() {
           </UnstyledButton>
         </Tooltip>
       </Affix>
-      <Drawer opened={open} onClose={() => setOpen(false)} position="right" size="md" title={<Group gap={6}><IconSparkles size={18} color="#0071e3" /><Text fw={600}>Lab assistant</Text><Badge size="xs" color={st.data.reachable ? 'teal' : 'red'}>{st.data.model}</Badge></Group>}>
+      <Drawer opened={open} onClose={() => setOpen(false)} position="right" size="md" title={<Group gap={6}><IconSparkles size={18} color="#0071e3" /><Text fw={600}>Lab assistant</Text><Badge size="xs" color={ready ? 'teal' : 'orange'}>{ready ? st.data.model : 'not ready'}</Badge></Group>}>
         <Stack h="calc(100vh - 90px)" gap="sm">
           <ScrollArea style={{ flex: 1 }}>
-            {!msgs.length && (
+            {!ready && <SetupHelp st={st.data} />}
+            {!msgs.length && ready && (
               <Stack gap="xs">
                 <Text size="sm" c="dimmed">Runs on your institution's server; nothing leaves it. It can look up your notebooks, inventory, orders and screens, and do calculations.</Text>
-                {['Which of my experiments used Pd(PPh3)4?', 'Do we have anhydrous THF in stock?', 'How many mg is 2.5 mmol of benzoic acid?', 'Summarise the findings of my Suzuki screening'].map((q) => (
+                {['Which of my experiments used Pd(PPh3)4?', 'Do we have anhydrous THF in stock?', 'How many mg is 2.5 mmol of benzoic acid?', 'Summarise the findings of my Suzuki screening', 'Where is triethylamine cheapest per gram?', 'Estimate the rotation barrier of 2,2\'-dimethylbiphenyl'].map((q) => (
                   <Button key={q} variant="light" size="xs" justify="start" onClick={() => setText(q)}>{q}</Button>
                 ))}
               </Stack>
@@ -120,9 +145,8 @@ export function AssistantFab() {
           </ScrollArea>
           <Group align="end" gap="xs" wrap="nowrap">
             <Textarea style={{ flex: 1 }} autosize minRows={1} maxRows={5} placeholder="Ask about your lab…" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }} />
-            <Button onClick={submit} disabled={!text.trim() || send.isPending}><IconSend size={16} /></Button>
+            <Button onClick={submit} disabled={!ready || !text.trim() || send.isPending}><IconSend size={16} /></Button>
           </Group>
-          {!st.data.reachable && <Text size="xs" c="red">The model server is not reachable{st.data.error ? `: ${st.data.error}` : ''}.</Text>}
         </Stack>
       </Drawer>
     </>

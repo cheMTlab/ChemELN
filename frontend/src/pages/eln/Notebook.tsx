@@ -48,7 +48,7 @@ export default function Notebook() {
   const [mine, setMine] = useState(params0.get('mine') === '1')
   const [rtype, setRtype] = useState<string | null>(null)
   const [minRating, setMinRating] = useState(0)
-  const [sub, setSub] = useState('')
+  const [sub, setSub] = useState(params0.get('substructure') ?? '')
   const [dsub] = useDebouncedValue(sub.trim(), 400)
   const [subRole, setSubRole] = useState('any')
   const [picked, setPicked] = useState<string[]>([])

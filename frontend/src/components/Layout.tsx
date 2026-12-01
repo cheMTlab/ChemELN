@@ -66,7 +66,7 @@ const SECTIONS: { title: string; links: Link[] }[] = [
   {
     title: 'Chemistry',
     links: [
-      { to: '/studio', label: 'Structure studio', icon: <IconAtom2 {...I} /> },
+      { to: '/studio', label: 'Comp-chem studio', icon: <IconAtom2 {...I} /> },
       { to: '/tools', label: 'Lab tools', icon: <IconTool {...I} /> },
     ],
   },
@@ -245,7 +245,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
           </Group>
         </Group>
       </AppShell.Header>
-      <CommandPalette />
+      <CommandPalette editorKind={config.structure_editor} />
       <AppShell.Navbar p="sm" className="ct-navbar">
         <ScrollArea scrollbarSize={6}>
           {SECTIONS.map((s) => (
@@ -284,7 +284,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
         <Box key={pathname.split('/').slice(0, 2).join('/')} className="ct-page" px={{ base: 'md', md: 40 }} py={{ base: 'md', md: 32 }} maw={1440} mx="auto">
           <Outlet context={{ config, me: me.data }} />
         </Box>
-        <AssistantFab />
+        <AssistantFab isStaff={!!me.data?.is_staff} />
       </AppShell.Main>
     </AppShell>
   )

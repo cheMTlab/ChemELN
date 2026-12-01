@@ -34,6 +34,7 @@ import {
 import Hazards from '../components/Hazards'
 import StructureEditorModal from '../components/StructureEditorModal'
 import { useApp, writableGroups } from '../components/context'
+import { looksLikeSmiles } from '../chem/smiles'
 
 const errorText = (e: unknown) =>
   e instanceof ApiError ? Object.values(e.body as object).flat().join(' ') : String(e)
@@ -48,27 +49,37 @@ export default function NewContainer() {
   // --- step 1: compound -----------------------------------------------------------------
   const [search, setSearch] = useState('')
   const [submitted, setSubmitted] = useState('')
+  // a typed SMILES searches by substructure, anything else by name / CAS / formula
+  const bySmiles = looksLikeSmiles(submitted)
   const existing = useQuery({
     queryKey: ['compounds', submitted],
-    queryFn: () => api<Page<Compound>>(`/api/compounds/?q=${encodeURIComponent(submitted)}`),
+    queryFn: () => api<Page<Compound>>(`/api/compounds/?${bySmiles ? 'substructure' : 'q'}=${encodeURIComponent(submitted)}`),
     enabled: submitted.length > 1,
+  })
+  const [drawn, setDrawn] = useState<{ smiles: string; svg: string } | null>(null)
+  const similar = useQuery({
+    queryKey: ['compounds-similar', drawn?.smiles],
+    queryFn: () => api<Page<Compound>>(`/api/compounds/?similar=${encodeURIComponent(drawn!.smiles)}&threshold=0.55`),
+    enabled: !!drawn?.smiles,
   })
   const [draft, setDraft] = useState<Partial<PubChemResult> & { structure?: string }>({})
   const [drawing, setDrawing] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  async function lookupPubChem() {
+  async function lookupPubChem(smiles?: string, molfile?: string) {
     setError(null)
     setBusy(true)
     try {
+      const q = smiles ?? search.trim()
+      const kind = smiles || looksLikeSmiles(q) ? 'smiles' : 'auto'
       const data = await api<PubChemResult>(
-        `/api/compounds/lookup/?q=${encodeURIComponent(search.trim())}`,
+        `/api/compounds/lookup/?q=${encodeURIComponent(q)}&kind=${kind}`,
       )
       if (data.existing_id) {
         setCompound(await api<Compound>(`/api/compounds/${data.existing_id}/`))
         setStep(1)
       } else {
-        setDraft({ ...data, structure: data.smiles })
+        setDraft({ ...data, structure: molfile ?? data.smiles })
       }
     } catch (e) {
       setError(errorText(e))
@@ -176,12 +187,12 @@ export default function NewContainer() {
         <Stepper.Step label="Compound" description={compound?.name ?? 'Find or create'}>
           <Stack mt="md">
             <Group align="flex-end">
-              <TextInput flex={1} label="Name or CAS number" value={search}
+              <TextInput flex={1} label="Name, CAS number or SMILES" placeholder="e.g. 2-bromopyridine, 109-04-6, Brc1ccccn1" value={search}
                 onChange={(e) => setSearch(e.currentTarget.value)}
                 onKeyDown={(e) => e.key === 'Enter' && setSubmitted(search.trim())} />
               <Button onClick={() => setSubmitted(search.trim())}>Search here</Button>
               {config.external_lookups && (
-                <Button variant="light" loading={busy} onClick={lookupPubChem}
+                <Button variant="light" loading={busy} onClick={() => lookupPubChem()}
                   disabled={!search.trim()}>
                   Look up in PubChem
                 </Button>
@@ -203,8 +214,41 @@ export default function NewContainer() {
                 </Group>
               </Card>
             ))}
+            {bySmiles && existing.data && existing.data.count > 0 && (
+              <Text size="xs" c="dimmed">Compounds containing this substructure:</Text>
+            )}
             {existing.data?.count === 0 && (
               <Text size="sm" c="dimmed">Not in this inventory yet. Create it below.</Text>
+            )}
+
+            {drawn && (
+              <Card withBorder>
+                <Group align="flex-start" wrap="nowrap">
+                  <div style={{ width: 150, flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: drawn.svg }} />
+                  <Stack gap={6} style={{ flex: 1 }}>
+                    <Text fw={600}>Drawn structure: not in the inventory yet</Text>
+                    <Text size="xs" c="dimmed" ff="ui-monospace, Menlo, monospace" style={{ wordBreak: 'break-all' }}>{drawn.smiles}</Text>
+                    {config.external_lookups && (
+                      <Group gap="xs">
+                        <Button size="xs" variant="light" loading={busy} onClick={() => lookupPubChem(drawn.smiles, draft.structure)}>Look up this structure in PubChem</Button>
+                      </Group>
+                    )}
+                    {similar.data && similar.data.results.length > 0 && (
+                      <>
+                        <Text size="xs" fw={600} mt={4}>Similar compounds you already have (check it is not one of these):</Text>
+                        <Group gap="xs">
+                          {similar.data.results.slice(0, 8).map((c) => (
+                            <Card key={c.id} withBorder padding={6} style={{ cursor: 'pointer', width: 150 }} onClick={() => { setCompound(c); setStep(1) }}>
+                              {c.smiles && <Image src={`/api/compounds/${c.id}/depict/`} h={60} fit="contain" alt="" />}
+                              <Text size="xs" fw={500} ta="center">{c.name}</Text>
+                            </Card>
+                          ))}
+                        </Group>
+                      </>
+                    )}
+                  </Stack>
+                </Group>
+              </Card>
             )}
 
             <Card withBorder>
@@ -274,7 +318,7 @@ export default function NewContainer() {
         editorKind={config.structure_editor}
         onSubmit={async (molfile) => {
           try {
-            const info = await api<{ formula: string; existing_id: string | null }>(
+            const info = await api<{ formula: string; smiles: string; svg: string; existing_id: string | null }>(
               '/api/chem/analyse/', { method: 'POST', body: JSON.stringify({ structure: molfile }) },
             )
             if (info.existing_id) {
@@ -282,6 +326,8 @@ export default function NewContainer() {
               setStep(1)
             } else {
               setDraft((d) => ({ ...d, structure: molfile, formula: info.formula }))
+              setDrawn({ smiles: info.smiles, svg: info.svg })
+              if (config.external_lookups) lookupPubChem(info.smiles, molfile)
             }
           } catch (e) {
             setError(errorText(e))

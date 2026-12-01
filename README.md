@@ -35,7 +35,7 @@ Chemistry groups need to know what they have, where it is, how dangerous it is, 
 | M5 Smart assist ✓ | Reaction safety check (GHS, structure alerts, conditions, PPE), storage conflicts, inventory alerts, in-app **notifications**, email alerts and a daily digest |
 | M6 Instruments ✓ (first version) | `chemtlab-agent` drop-folder uploader with tokens, auto-matching by notebook code, inbox, JCAMP-DX/CSV/**Bruker**/**mzML** spectrum viewer |
 | Lab books ✓ | Personal lab books per researcher with one-step student onboarding, clone (as-is, with changes, series), screening launched from an entry with runs back as entries, automatic variable-relationship analysis |
-| Structure studio ✓ | ChemDraw/SMILES/molfile/InChI → identifiers, 3D (ETKDG/MMFF), ORCA & Gaussian inputs, local xtb/CREST jobs |
+| Comp-chem studio ✓ | ChemDraw/SMILES/molfile/InChI → identifiers, 3D (ETKDG/MMFF), rotational barriers, ORCA & Gaussian inputs, local xtb (single point, opt, frequencies, dihedral scan) and CREST jobs |
 | Lab tools ✓ | 160+ calculators, linearised plots (Stern–Volmer, Arrhenius, Eyring, Lineweaver–Burk…) and reference tables |
 | Local AI ✓ | Offline assistant (Ollama/llama.cpp) with permission-aware tools over notebooks, inventory, orders and screens |
 | M7 Federation & FAIR ✓ (first version) | RO-Crate export, **Zenodo** deposit with DOI (opt-in), **partner network** for cross-institution chemical sharing with per-partner tokens (opt-in); next: Chemotion repository |

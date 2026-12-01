@@ -116,7 +116,13 @@ class SafetyDataSheet(BaseModel):
 class ComputeJob(BaseModel):
     """A local xtb optimisation or CREST conformer search."""
 
-    KINDS = [("xtb_opt", "xtb geometry optimisation (GFN2)"), ("crest", "CREST conformer search")]
+    KINDS = [
+        ("xtb_sp", "xtb single point (GFN2)"),
+        ("xtb_opt", "xtb geometry optimisation (GFN2)"),
+        ("xtb_hess", "xtb optimisation + frequencies (GFN2)"),
+        ("xtb_scan", "xtb relaxed dihedral scan (GFN2)"),
+        ("crest", "CREST conformer search"),
+    ]
     STATUSES = [
         ("queued", "Queued"),
         ("running", "Running"),
@@ -138,6 +144,8 @@ class ComputeJob(BaseModel):
     result_xyz = models.TextField(blank=True)
     energy_eh = models.FloatField(null=True, blank=True)
     ensemble = models.JSONField(default=list, blank=True)
+    # Extra numbers: HOMO-LUMO gap, thermochemistry, scan summary ...
+    results = models.JSONField(default=dict, blank=True)
     experiment = models.ForeignKey(
         "eln.Experiment",
         null=True,
