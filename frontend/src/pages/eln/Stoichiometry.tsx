@@ -193,6 +193,13 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
           {c.container_barcode && <Badge size="xs" color={c.consumed ? 'teal' : 'gray'} variant="dot">{c.container_barcode}</Badge>}
           {(c.used_mass_mg || c.used_volume_ml) && <UsedBadge c={c} />}
           {c.addition && <Text size="11px" c="dimmed" fs="italic">{c.addition}</Text>}
+          {c.phys?.bp != null && (
+            <Tooltip label={c.phys.bp_pressure_mbar ? `at ${c.phys.bp_pressure_mbar} mbar` : 'at atmospheric pressure'}>
+              <Text size="11px" c="dimmed" ff={MONO}>bp {sig(c.phys.bp, 3)} °C</Text>
+            </Tooltip>
+          )}
+          {c.phys?.mp_low != null && c.role !== 'solvent' && <Text size="11px" c="dimmed" ff={MONO}>mp {sig(c.phys.mp_low, 3)}{c.phys.mp_high != null && c.phys.mp_high !== c.phys.mp_low ? `–${sig(c.phys.mp_high, 3)}` : ''} °C</Text>}
+          {c.phys?.flash_point != null && c.phys.flash_point < 23 && <Badge size="xs" color="orange" variant="light">fp {sig(c.phys.flash_point, 3)} °C</Badge>}
           {!c.is_limiting && editable && c.role === 'reactant' && (
             <Anchor size="11px" onClick={() => S(c, { is_limiting: true })}>make limiting</Anchor>
           )}

@@ -270,8 +270,16 @@ export default function Characterisation({ p, editable, onSave, attachments, num
           <Block key={t.id} title={t.label} onRemove={remove}>
             <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="xs">
               <F {...fp} k="appearance" label="Appearance" ph="colourless oil, white solid" />
-              <F {...fp} k="mp" label="Melting point" ph="121–122 °C (EtOH)" />
-              <F {...fp} k="bp" label="Boiling point" ph="85 °C (12 mbar)" />
+              <Box>
+                <F {...fp} k="mp" label="Melting point" ph="121–122 °C (EtOH)" />
+                {p.phys?.mp_low != null && (
+                  <Text size="10px" c="dimmed" mt={2}>lit. {p.phys.mp_low}{p.phys.mp_high != null && p.phys.mp_high !== p.phys.mp_low ? `–${p.phys.mp_high}` : ''} °C</Text>
+                )}
+              </Box>
+              <Box>
+                <F {...fp} k="bp" label="Boiling point" ph="85 °C (12 mbar)" />
+                {p.phys?.bp != null && <Text size="10px" c="dimmed" mt={2}>lit. {p.phys.bp} °C{p.phys.bp_pressure_mbar ? ` (${p.phys.bp_pressure_mbar} mbar)` : ''}</Text>}
+              </Box>
             </SimpleGrid>
           </Block>
         )

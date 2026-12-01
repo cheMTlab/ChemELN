@@ -188,6 +188,7 @@ export interface Component {
   is_limiting: boolean
   step: number
   used_mass_mg: number | null
+  phys: { mp_low: number | null; mp_high: number | null; bp: number | null; bp_pressure_mbar: number | null; flash_point: number | null; refractive_index: number | null } | null
   used_volume_ml: number | null
   addition: string
   from_previous: boolean

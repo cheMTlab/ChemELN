@@ -67,6 +67,31 @@ def adjust(container: Container, amount: Decimal, user, note: str = "") -> Conta
 
 
 @transaction.atomic
+def weigh(container: Container, gross_g: Decimal, user, tare_g: float | None = None) -> Container:
+    """Weigh the bottle: content = gross - tare, converted to the container's unit."""
+    container = Container.objects.select_for_update().get(pk=container.pk)
+    if tare_g is not None:
+        container.tare_g = float(tare_g)
+    if container.tare_g is None:
+        raise InventoryError("Enter the empty container mass (tare) first.")
+    net_g = Decimal(str(gross_g)) - Decimal(str(container.tare_g))
+    if net_g < 0:
+        raise InventoryError("The gross mass is below the tare: check the numbers.")
+    dim = units.dimension(container.unit)
+    if dim == "mass":
+        amount = units.convert(net_g, "g", container.unit)
+    elif dim == "volume" and container.compound.density:
+        ml = net_g / Decimal(str(container.compound.density))
+        amount = units.convert(ml, "mL", container.unit)
+    else:
+        raise InventoryError("The density is unknown, so a mass cannot be turned into a volume.")
+    container.save(update_fields=["tare_g"])
+    return adjust(
+        container, amount.quantize(Decimal("0.0001")), user, note=f"Weighed: {gross_g} g gross"
+    )
+
+
+@transaction.atomic
 def set_status(container: Container, status: str, user, note: str = "") -> Container:
     old = container.status
     container.status = status

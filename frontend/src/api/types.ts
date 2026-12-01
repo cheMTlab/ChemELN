@@ -15,6 +15,15 @@ export interface CompoundSummary {
   signal_word: '' | 'warning' | 'danger'
   ghs_pictograms: string[]
   storage_class: string
+  density: number | null
+  mp_low: number | null
+  mp_high: number | null
+  bp: number | null
+  bp_pressure_mbar: number | null
+  refractive_index: number | null
+  flash_point: number | null
+  solubility: string
+  properties_source: string
 }
 
 export interface Compound extends CompoundSummary {
@@ -57,6 +66,8 @@ export interface Container {
   is_expired: boolean
   fraction_remaining: number | null
   storage_warning: string
+  tare_g: number | null
+  compartment: string
 }
 
 export interface ContainerEvent {

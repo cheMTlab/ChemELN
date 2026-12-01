@@ -25,6 +25,7 @@ from .serializers import (
     MoveSerializer,
     StatusSerializer,
     UseSerializer,
+    WeighSerializer,
 )
 
 
@@ -157,6 +158,16 @@ class ContainerViewSet(viewsets.ModelViewSet):
             request,
             AdjustSerializer,
             lambda c, d: services.adjust(c, d["amount"], request.user, d.get("note", "")),
+        )
+
+    @extend_schema(request=WeighSerializer, responses=ContainerSerializer)
+    @action(detail=True, methods=["post"])
+    def weigh(self, request, pk=None):
+        """Body: {"gross_g": 312.4, "tare_g": 250.1 (optional, stored)}"""
+        return self._action(
+            request,
+            WeighSerializer,
+            lambda c, d: services.weigh(c, d["gross_g"], request.user, d.get("tare_g")),
         )
 
     @extend_schema(request=StatusSerializer, responses=ContainerSerializer)

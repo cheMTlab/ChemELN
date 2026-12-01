@@ -229,6 +229,37 @@ def assess(experiment: Experiment) -> dict:
             "Use rated vessels and a blast shield; never exceed the fill volume.",
         )
 
+    if numbers:
+        t_max = max(numbers)
+        sealed = any(w in temp for w in ("sealed", "microwave", "autoclave", "reflux"))
+        volatile, ignitable = [], []
+        for c in comps:
+            comp = _compound_for(c)
+            if comp is None:
+                continue
+            name = c.name or comp.name
+            at_1atm = comp.bp is not None and not comp.bp_pressure_mbar
+            if at_1atm and comp.bp < t_max and not sealed:
+                volatile.append(f"{name} (bp {comp.bp:g} °C)")
+            if comp.flash_point is not None and comp.flash_point < t_max:
+                ignitable.append(f"{name} (fp {comp.flash_point:g} °C)")
+        if volatile:
+            add(
+                WARNING,
+                "Above the boiling point",
+                f"At {t_max:g} °C these boil off: use a reflux condenser or a pressure-rated "
+                "sealed vessel, and keep the headspace in mind.",
+                volatile,
+            )
+        if ignitable:
+            add(
+                INFO,
+                "Above the flash point",
+                f"At {t_max:g} °C these give flammable vapour: no open flames or hot plates "
+                "without a closed system; work in the fume hood.",
+                ignitable,
+            )
+
     limiting = next((c for c in comps if c.is_limiting), None)
     scale = (
         (limiting.mmol or 0)

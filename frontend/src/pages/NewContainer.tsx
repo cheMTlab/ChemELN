@@ -93,6 +93,11 @@ export default function NewContainer() {
           h_statements: draft.h_statements ?? [],
           p_statements: draft.p_statements ?? [],
           pubchem_cid: draft.pubchem_cid ?? null,
+          ...Object.fromEntries(
+            (['mp_low', 'mp_high', 'bp', 'bp_pressure_mbar', 'refractive_index', 'flash_point', 'solubility', 'properties_source'] as const)
+              .filter((k) => (draft as Record<string, unknown>)[k] != null)
+              .map((k) => [k, (draft as Record<string, unknown>)[k]]),
+          ),
         }),
       })
       setCompound(created)

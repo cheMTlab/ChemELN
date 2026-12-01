@@ -113,6 +113,110 @@ def parse_ghs(payload: dict) -> dict:
     }
 
 
+# --- experimental physical properties -------------------------------------------------------
+
+_NUM = r"-?\d+(?:\.\d+)?"
+PHYS_HEADINGS = {
+    "Melting Point": "mp",
+    "Boiling Point": "bp",
+    "Refractive Index": "n",
+    "Flash Point": "fp",
+    "Solubility": "sol",
+}
+
+
+def _strings(payload: dict) -> list[str]:
+    """Every value of a PUG View section as text ("122.4 °C", "1.5011 at 20 °C/D", …)."""
+    out = []
+    for node in _walk(payload):
+        value = node.get("Value")
+        if not isinstance(value, dict):
+            continue
+        for swm in value.get("StringWithMarkup", []):
+            if swm.get("String"):
+                out.append(swm["String"])
+        if value.get("Number"):
+            unit = value.get("Unit", "")
+            out.append(" ".join(str(n) for n in value["Number"]) + (f" {unit}" if unit else ""))
+    return out
+
+
+def to_celsius(text: str) -> tuple[float, float] | None:
+    """First temperature (or range) in a text, in °C: "122-123 °C", "250 °F", "-95 deg C"."""
+    t = text.replace("\u2212", "-").replace("\u2013", "-").replace("deg", "°")
+    m = re.search(rf"({_NUM})\s*(?:-|to)\s*({_NUM})\s*°?\s*([CFK])\b", t) or re.search(
+        rf"({_NUM})\s*°?\s*([CFK])\b", t
+    )
+    if not m:
+        return None
+    if len(m.groups()) == 3:
+        lo, hi, unit = float(m.group(1)), float(m.group(2)), m.group(3)
+        if hi < lo and unit == "C" and lo > 0:  # "122-23 °C" style ranges
+            hi = lo
+    else:
+        lo = hi = float(m.group(1))
+        unit = m.group(2)
+    conv = {"C": lambda x: x, "F": lambda x: (x - 32) * 5 / 9, "K": lambda x: x - 273.15}[unit]
+    return round(conv(lo), 1), round(conv(hi), 1)
+
+
+def _pressure_mbar(text: str) -> float | None:
+    m = re.search(rf"(?:at|@)\s*({_NUM})\s*(mm\s*Hg|mmHg|torr|Torr|mbar|hPa|kPa|atm)", text)
+    if not m:
+        return None
+    v, unit = float(m.group(1)), m.group(2).lower().replace(" ", "")
+    factor = {"mmhg": 1.33322, "torr": 1.33322, "mbar": 1, "hpa": 1, "kpa": 10, "atm": 1013.25}
+    return round(v * factor[unit], 1)
+
+
+def parse_properties(sections: dict[str, dict]) -> dict:
+    """{heading: PUG View payload} -> fields of Compound (only what could be read)."""
+    out: dict = {}
+    mps = [r for s in _strings(sections.get("Melting Point", {})) if (r := to_celsius(s))]
+    if mps:
+        # the most frequently reported value is usually the reliable one
+        best = max(mps, key=lambda r: sum(1 for x in mps if abs(x[0] - r[0]) <= 2))
+        out["mp_low"], out["mp_high"] = best
+    for s in _strings(sections.get("Boiling Point", {})):
+        r = to_celsius(s)
+        if not r:
+            continue
+        p = _pressure_mbar(s)
+        if p is None or 950 <= p <= 1050:  # prefer atmospheric pressure
+            out["bp"], out["bp_pressure_mbar"] = r[0], None
+            break
+        out.setdefault("bp", r[0])
+        out.setdefault("bp_pressure_mbar", p)
+    for s in _strings(sections.get("Refractive Index", {})):
+        m = re.search(r"\b(1\.\d{3,5})\b", s)
+        if m:
+            out["refractive_index"] = float(m.group(1))
+            break
+    fps = [r for s in _strings(sections.get("Flash Point", {})) if (r := to_celsius(s))]
+    if fps:
+        out["flash_point"] = min(r[0] for r in fps)  # the conservative (lowest) value
+    sol = _strings(sections.get("Solubility", {}))
+    if sol:
+        out["solubility"] = sol[0][:255]
+    return out
+
+
+def _physical(cid: int) -> dict:
+    sections = {}
+    for heading in PHYS_HEADINGS:
+        url = f"{BASE}/pug_view/data/compound/{cid}/JSON?heading={heading.replace(' ', '+')}"
+        try:
+            sections[heading] = fetch_json(url)
+        except NotFound:
+            continue
+        except Exception:  # noqa: BLE001, S112 - properties are optional; never fail the lookup
+            continue
+    props = parse_properties(sections)
+    if props:
+        props["properties_source"] = f"PubChem CID {cid}"
+    return props
+
+
 def _ghs(cid: int) -> dict:
     url = f"{BASE}/pug_view/data/compound/{cid}/JSON?heading=GHS+Classification"
     try:
@@ -149,6 +253,7 @@ def lookup(query: str, kind: str = "auto") -> dict:
         "cas": cas,
         "synonyms": [s for s in synonyms[:15] if s != cas],
         **_ghs(cid),
+        **_physical(cid),
     }
     cache.set(cache_key, result, 60 * 60 * 24)
     return result

@@ -48,6 +48,8 @@ class ContainerSerializer(serializers.ModelSerializer):
             "opened_date",
             "expiry_date",
             "notes",
+            "tare_g",
+            "compartment",
             "is_expired",
             "fraction_remaining",
             "storage_warning",
@@ -80,6 +82,11 @@ class UseSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=14, decimal_places=4, min_value=Decimal("0"))
     unit = serializers.ChoiceField(choices=Unit.choices)
     note = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+
+class WeighSerializer(serializers.Serializer):
+    gross_g = serializers.DecimalField(max_digits=14, decimal_places=4, min_value=0)
+    tare_g = serializers.FloatField(required=False, min_value=0)
 
 
 class AdjustSerializer(serializers.Serializer):

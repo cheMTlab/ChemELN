@@ -22,6 +22,7 @@ import { ApiError, api } from '../api/client'
 import { type Container, type ContainerEvent, type Location, type Page, UNITS } from '../api/types'
 import Hazards from '../components/Hazards'
 import { formatAmount } from '../components/context'
+import { PhysicalProperties, WeighBottle } from '../components/PhysicalProperties'
 
 const errorText = (e: unknown) =>
   e instanceof ApiError ? JSON.stringify(e.body) : 'Something went wrong'
@@ -94,7 +95,7 @@ export default function ContainerDetail() {
                 <Table.Tbody>
                   <Row label="Amount" value={`${formatAmount(c.amount, c.unit)} of ${formatAmount(c.initial_amount, c.unit)}`} />
                   <Row label="Status" value={<Badge variant="light">{c.status}</Badge>} />
-                  <Row label="Location" value={c.location_path || '—'} />
+                  <Row label="Location" value={[c.location_path, c.compartment].filter(Boolean).join(' · ') || '—'} />
                   <Row label="Group / owner" value={`${c.group_name} / ${c.owner_name || '—'}`} />
                   <Row label="Supplier" value={[c.supplier, c.catalog_number].filter(Boolean).join(' · ') || '—'} />
                   <Row label="Lot" value={c.lot_number || '—'} />
@@ -110,6 +111,8 @@ export default function ContainerDetail() {
 
         <Grid.Col span={{ base: 12, md: 4 }}>
           <Stack>
+            <PhysicalProperties compound={comp} editable onSaved={() => qc.invalidateQueries({ queryKey: ['container', id] })} />
+            <WeighBottle container={c} editable />
             <Card withBorder>
               <Text fw={600} mb="xs">Use</Text>
               <Group align="flex-end" wrap="nowrap">

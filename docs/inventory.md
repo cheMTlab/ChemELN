@@ -29,3 +29,20 @@ Expired, expiring within 30 days, peroxide formers opened more than 6 months ago
 
 ## History
 Every change to compounds, locations and containers is recorded with the user and time (visible in Administration → *History*). Each container also has a readable activity timeline.
+
+
+## Physical properties
+Each compound can store its **melting point** (range), **boiling point** (with the pressure, if not atmospheric), **density**, **refractive index n20/D**, **flash point** and **solubility**. With external lookups enabled, the PubChem lookup fills these from the "Experimental Properties" section:
+- the most consistently reported melting point;
+- the boiling point at atmospheric pressure when available, otherwise at the reported reduced pressure;
+- the lowest flash point (the conservative value).
+
+The source is recorded. You can edit the values on any bottle page.
+
+Where they are used:
+- **Reagent table:** bp and mp are shown under the name, and a badge flags flash points below 23 °C.
+- **Characterisation:** your measured mp or bp is shown next to the literature value (*lit. 121–122 °C*).
+- **Safety check:** warns when the reaction temperature is above a component's boiling point (unless the conditions say reflux, sealed tube, microwave or autoclave) or above its flash point.
+
+## Weighing a bottle
+Enter the **tare** (empty bottle) once. After that, put the closed bottle on the balance and type the gross mass. CheMTlab sets the amount left (for liquids, through the density) and logs it in the bottle's history. Each bottle also has a **compartment** (shelf, box, rack position) shown next to its location.

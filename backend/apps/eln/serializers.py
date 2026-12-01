@@ -99,6 +99,7 @@ class ComponentSerializer(serializers.ModelSerializer):
         source="container.barcode", read_only=True, default=""
     )
     container_left = serializers.SerializerMethodField()
+    phys = serializers.SerializerMethodField()
     registered_barcode = serializers.CharField(
         source="registered_container.barcode", read_only=True, default=""
     )
@@ -134,6 +135,7 @@ class ComponentSerializer(serializers.ModelSerializer):
             "registered_barcode",
             "consumed",
             "notes",
+            "phys",
             "used_mass_mg",
             "used_volume_ml",
             "addition",
@@ -157,6 +159,15 @@ class ComponentSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(f"{k}: expected text.")
             out[k] = str(v)[:10000]
         return out
+
+    def get_phys(self, c) -> dict | None:
+        """Melting/boiling/flash point of the substance, for hints in the reagent table."""
+        comp = c.compound or (c.container.compound if c.container else None)
+        if comp is None:
+            return None
+        keys = ("mp_low", "mp_high", "bp", "bp_pressure_mbar", "flash_point", "refractive_index")
+        data = {k: getattr(comp, k) for k in keys}
+        return data if any(v is not None for v in data.values()) else None
 
     def get_container_left(self, c) -> str:
         return f"{c.container.amount.normalize()} {c.container.unit}" if c.container else ""

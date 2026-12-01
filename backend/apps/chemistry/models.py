@@ -44,6 +44,15 @@ class Compound(BaseModel):
         max_length=20, choices=StorageClass.choices, default=StorageClass.GENERAL
     )
     is_peroxide_former = models.BooleanField(default=False)
+    # Physical properties (°C; boiling point at bp_pressure_mbar, 1013 mbar when empty)
+    mp_low = models.FloatField("melting point from (°C)", null=True, blank=True)
+    mp_high = models.FloatField("melting point to (°C)", null=True, blank=True)
+    bp = models.FloatField("boiling point (°C)", null=True, blank=True)
+    bp_pressure_mbar = models.FloatField(null=True, blank=True)
+    refractive_index = models.FloatField("refractive index n20/D", null=True, blank=True)
+    flash_point = models.FloatField("flash point (°C)", null=True, blank=True)
+    solubility = models.CharField(max_length=255, blank=True)
+    properties_source = models.CharField(max_length=100, blank=True)
     is_controlled = models.BooleanField(
         default=False, help_text="Controlled substance / drug precursor / dual-use"
     )

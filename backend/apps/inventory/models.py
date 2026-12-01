@@ -78,6 +78,15 @@ class Container(BaseModel):
     opened_date = models.DateField(null=True, blank=True)
     expiry_date = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True)
+    tare_g = models.FloatField(
+        "empty container mass (g)",
+        null=True,
+        blank=True,
+        help_text="Weigh the bottle to know what is left: content = gross - tare",
+    )
+    compartment = models.CharField(
+        max_length=100, blank=True, help_text="Shelf, box or rack position inside the location"
+    )
 
     history = HistoricalRecords()
 
