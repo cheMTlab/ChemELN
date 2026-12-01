@@ -46,6 +46,7 @@ import { hasRole, useApp } from '../../components/context'
 import Hazards from '../../components/Hazards'
 import { fmt, fmtDate, fmtDateTime, notifyError, notifyOk } from '../../components/pickers'
 import AssistantCard from '../../components/AssistantCard'
+import ReactionCost from './Cost'
 import { CloneDialog, ScreenDialog } from './CloneScreen'
 import { useFederationStatus, ZenodoDialog } from '../Federation'
 import { DataFiles, Discussion, Products, RegisterProduct, Section, TextBlock } from './parts'
@@ -272,6 +273,8 @@ export default function ExperimentPage() {
             </Card>
 
             <SafetyCard s={safety.data} />
+
+            <ReactionCost experimentId={e.id} version={`${e.updated_at}-${e.components.length}`} />
 
             <Literature e={e} editable={editable} onUpdate={(b) => update.mutate(b)} />
 

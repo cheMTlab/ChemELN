@@ -92,3 +92,10 @@ It can be uploaded to Zenodo, the Chemotion Repository or any other RO-Crate-awa
 - **Verify signatures** recomputes the hash. Any change made behind the application's back, for example directly in the database, shows up as "content has changed".
 - After signing, only status, tags, project and completion date can change. Corrections go in as **addenda**: comments marked as such, with the author and time.
 - Use **Repeat / scale up** to start a new draft from a signed experiment. The copy keeps a reference to the original.
+
+## Reaction cost
+The **Reaction cost** card in an experiment's sidebar adds up what the reagents cost, and the cost per gram of product (isolated mass when entered, otherwise the theoretical mass of the last step).
+- Each reagent uses the price of the bottle you actually took when it has one; otherwise the cheapest current price CheMTlab knows for the compound (catalogue, past order or bottle). Hover a line to see the amount, the price per gram and where the price came from.
+- Drawn reagents that are not linked to a bottle are matched to the compound with the same structure (InChIKey).
+- Intermediates carried over from a previous step are not counted; solvents are, because at scale they often dominate.
+- The biggest cost driver is named, and each line shows its share. Reagents without a price have an **add a price** link.

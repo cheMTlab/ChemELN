@@ -25,6 +25,7 @@ const TOOL_LABEL: Record<string, string> = {
   compare_prices: 'compared prices',
   structure_search: 'searched by structure',
   rotational_barrier: 'scanned a rotation',
+  reaction_cost: 'costed a reaction',
 }
 
 function SetupHelp({ st }: { st: Status }) {

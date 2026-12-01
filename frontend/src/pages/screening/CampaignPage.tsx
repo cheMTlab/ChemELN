@@ -173,7 +173,7 @@ function SummaryStrip({ c, runs }: { c: Campaign; runs: Run[] }) {
       ))}
       {best && (
         <Tooltip label={Object.entries(best.r.factors).map(([k, val]) => `${c.variables.find((x) => x.id === k)?.name ?? k}: ${val}`).join(' · ')} multiline maw={360}>
-          <Badge size="lg" color="teal" variant="light" style={{ textTransform: 'none' }}>best {main.name} {fmt(best.v, 3)}{main.unit ? ` ${main.unit}` : ''} (run {best.r.index + 1})</Badge>
+          <Badge size="lg" color="teal" variant="light" style={{ textTransform: 'none' }}>best {main.name} {fmt(best.v, 3)}{main.unit ? ` ${main.unit}` : ''} (run {best.r.index})</Badge>
         </Tooltip>
       )}
     </Group>
@@ -382,6 +382,29 @@ function factorLabel(_v: Variable, val: string | number | undefined) {
 }
 
 function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWrite: boolean; onChange: () => void }) {
+  // results are colour-scaled per response (green = better for that goal), so the good runs stand out
+  const [order, setOrder] = useState('run')
+  const ranges = Object.fromEntries(c.responses.map((r) => {
+    const vals = runs.map((x) => x.results[r.id]).filter((v): v is number => typeof v === 'number')
+    return [r.id, vals.length ? [Math.min(...vals), Math.max(...vals)] : null]
+  }))
+  const score = (r: ResponseDef, v: number | undefined) => {
+    const range = ranges[r.id]
+    if (v === undefined || !range || range[1] === range[0]) return null
+    const t = (v - range[0]) / (range[1] - range[0])
+    if (r.goal === 'minimize') return 1 - t
+    if (r.goal === 'target' && r.target != null) return 1 - Math.min(1, Math.abs(v - r.target) / Math.max(Math.abs(range[1] - r.target), Math.abs(range[0] - r.target), 1e-9))
+    if (r.goal === 'monitor') return null
+    return t
+  }
+  const heat = (r: ResponseDef, v: number | undefined) => {
+    const t = score(r, v)
+    return t === null ? undefined : { background: `rgba(52, 199, 89, ${(0.06 + 0.5 * t * t).toFixed(3)})` }
+  }
+  const main = c.responses[0]
+  const ordered = order === 'best' && main
+    ? [...runs].sort((a, b) => (score(main, b.results[main.id]) ?? -1) - (score(main, a.results[main.id]) ?? -1))
+    : runs
   const save = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Partial<Run> }) => patch(`/api/campaign-runs/${id}/`, body),
     onSuccess: onChange,
@@ -435,6 +458,10 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
         <Text size="xs" c="dimmed">
           CSV needs a <code>run</code> (or <code>well</code>) column plus one column per response name.
         </Text>
+        {c.responses.length > 0 && (
+          <SegmentedControl size="xs" ml="auto" value={order} onChange={setOrder}
+            data={[{ value: 'run', label: 'Run order' }, { value: 'best', label: `Best ${c.responses[0].name} first` }]} />
+        )}
       </Group>
       <ScrollArea>
         <Table striped withColumnBorders fz="sm" miw={700}>
@@ -458,7 +485,7 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {runs.map((run) => (
+            {ordered.map((run) => (
               <Table.Tr key={run.id} opacity={run.status === 'skipped' ? 0.5 : 1}>
                 <Table.Td>
                   {run.index}
@@ -480,7 +507,7 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
                   <Table.Td key={v.id}>{factorLabel(v, run.factors[v.id])}</Table.Td>
                 ))}
                 {c.responses.map((r) => (
-                  <Table.Td key={r.id}>
+                  <Table.Td key={r.id} style={heat(r, run.results[r.id])}>
                     <ResultCell
                       value={run.results[r.id]}
                       disabled={!canWrite}

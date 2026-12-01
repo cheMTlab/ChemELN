@@ -67,3 +67,5 @@ The remaining phases (time courses, flow mode, closed loop) are in [the M4 desig
 
 ## Compact campaign page
 A campaign opens with a summary strip (runs done, the variable ranges, the best result so far, with its conditions on hover) and only the section you are working on: **Variables & goals** for a new screen, **Runs** afterwards. Every other section (design, plate map, analysis, what next, materials, robot export, relationships) stays closed, showing a one-line summary, until you click it. The forms to add variables and responses also open only when you ask for them.
+
+In the runs table, each result is shaded green by how good it is for that response's goal (higher for maximise, lower for minimise, closer for a target), and **Best … first** sorts the runs by the main response, so the conditions that worked are at the top.

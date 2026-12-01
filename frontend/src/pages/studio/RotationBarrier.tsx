@@ -1,5 +1,5 @@
 /** Rotational barriers: pick a bond, get a relaxed scan (MMFF94 in seconds, or xtb as a job). */
-import { Alert, Badge, Box, Button, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core'
+import { Alert, Badge, Box, Button, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core'
 import { IconPlayerPlay, IconRotate } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -16,6 +16,55 @@ export function halfLife(s: number) {
   if (s > 3.156e7 * 1000) return '> 1000 years'
   for (const [f, u] of units) if (s >= f) return `${(s / f).toPrecision(2)} ${u}`
   return '< 1 ns'
+}
+
+// --- kinetics from a barrier (ΔG‡ in kcal/mol) ---------------------------------------------
+const KB = 1.380649e-23, HP = 6.62607015e-34, RK = 1.987204e-3
+/** Eyring rate constant (1/s) at temperature T (K). */
+export function eyringK(dg: number, T: number) {
+  return (KB * T / HP) * Math.exp(-dg / (RK * T))
+}
+/** Coalescence temperature (K) for two exchanging NMR signals Δν (Hz) apart:
+ * ΔG‡ = 4.575e-3 · Tc · (9.97 + log10(Tc/Δν)) kcal/mol, solved by bisection. */
+export function coalescenceK(dg: number, dnu: number) {
+  const f = (T: number) => 4.575e-3 * T * (9.97 + Math.log10(T / dnu)) - dg
+  let lo = 50, hi = 1500
+  if (f(lo) > 0) return lo
+  if (f(hi) < 0) return hi
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (f(mid) > 0) hi = mid; else lo = mid }
+  return (lo + hi) / 2
+}
+
+function Conditions({ dg }: { dg: number }) {
+  const [tC, setTC] = useState<number | ''>(80)
+  const [hours, setHours] = useState<number | ''>(16)
+  const [dnu, setDnu] = useState<number | ''>(20)
+  const T = Number(tC === '' ? 25 : tC) + 273.15
+  const k = eyringK(dg, T)
+  const eeLeft = Math.exp(-2 * k * Number(hours || 0) * 3600) * 100
+  const tc = coalescenceK(dg, Number(dnu || 20)) - 273.15
+  const nmr = tc > 35 ? 'two sets of signals (separate rotamers)' : tc > 15 ? 'broad, coalescing signals' : 'one averaged set of signals'
+  return (
+    <Paper withBorder p="sm" radius="md">
+      <Text size="sm" fw={600} mb={6}>Under your conditions</Text>
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+        <Stack gap={6}>
+          <Group gap="xs" grow>
+            <NumberInput size="xs" label="Temperature (°C)" value={tC} onChange={(x) => setTC(x === '' ? '' : Number(x))} />
+            <NumberInput size="xs" label="Time (h)" min={0} value={hours} onChange={(x) => setHours(x === '' ? '' : Number(x))} />
+          </Group>
+          <Text size="sm">Half-life <b>{halfLife(Math.log(2) / k)}</b> at {tC === '' ? 25 : tC} °C.</Text>
+          <Text size="sm" c={eeLeft > 98 ? 'teal' : eeLeft > 80 ? 'orange' : 'red'}>
+            An enantiopure atropisomer keeps <b>{eeLeft >= 99.95 ? '> 99.9' : eeLeft < 0.1 ? '< 0.1' : eeLeft.toFixed(1)}% ee</b> after {hours || 0} h.
+          </Text>
+        </Stack>
+        <Stack gap={6}>
+          <NumberInput size="xs" label="NMR shift difference Δν (Hz)" description="e.g. 0.05 ppm at 400 MHz = 20 Hz" min={1} value={dnu} onChange={(x) => setDnu(x === '' ? '' : Number(x))} />
+          <Text size="sm">Coalescence at about <b>{Math.round(tc)} °C</b>: at 25 °C expect {nmr}.</Text>
+        </Stack>
+      </SimpleGrid>
+    </Paper>
+  )
 }
 
 export function EnergyCurve({ points, ts }: { points: { angle: number; energy: number }[]; ts?: number }) {
@@ -70,6 +119,7 @@ export function ScanSummary({ r }: { r: ScanResult }) {
       {r.full_rotation_kcal > r.barrier_kcal + 0.5 && (
         <Text size="xs" c="dimmed">The other way round costs {r.full_rotation_kcal} kcal/mol; the molecule takes the easier path.</Text>
       )}
+      <Conditions dg={r.barrier_kcal} />
       <Text size="xs" c="dimmed">
         Minima at {r.minima.join('°, ')}°. Electronic energy used as ΔG‡ in the Eyring equation (no entropy, no solvent).
         {r.method !== 'GFN2-xTB' && ' MMFF94 tends to overestimate hindered biaryls and underestimate amides: confirm with xtb or DFT.'}

@@ -102,9 +102,21 @@ def _defs() -> list[dict]:
         fn(
             "rotational_barrier",
             "Quick MMFF94 estimate of the rotation barrier around a bond (biaryl axis, amide...). "
-            "Give a SMILES; optionally the two bonded atom numbers (1-based) to rotate about.",
-            {"smiles": s, "bond": {"type": "array", "items": {"type": "integer"}}},
+            "Give a SMILES; optionally the two bonded atom numbers (1-based) to rotate about, "
+            "and reaction conditions (temperature_c, hours) to check atropisomer stability.",
+            {
+                "smiles": s,
+                "bond": {"type": "array", "items": {"type": "integer"}},
+                "temperature_c": {"type": "number"},
+                "hours": {"type": "number"},
+            },
             ["smiles"],
+        ),
+        fn(
+            "reaction_cost",
+            "Reagent cost of an experiment (by notebook code) and cost per gram of product.",
+            {"code": s},
+            ["code"],
         ),
     ]
 
@@ -369,7 +381,28 @@ _TOOLS = {
     "compare_prices": lambda a, u: t_compare_prices(a, u),
     "structure_search": lambda a, u: t_structure_search(a, u),
     "rotational_barrier": lambda a, u: t_rotational_barrier(a, u),
+    "reaction_cost": lambda a, u: t_reaction_cost(a, u),
 }
+
+
+def t_reaction_cost(a, user):
+    from apps.orders.costing import experiment_cost
+
+    exp = _experiments(user).filter(code__iexact=a.get("code", "").strip()).first()
+    if not exp:
+        return {"error": "No experiment with that code that you can read."}
+    d = experiment_cost(exp, user)
+    return {
+        "experiment": exp.code,
+        "total": d["total"],
+        "currency": d["currency"],
+        "per_g_product": d["per_g_product"],
+        "biggest_cost": d["biggest"],
+        "without_price": d["missing"],
+        "rows": [
+            {k: r[k] for k in ("name", "grams", "per_g", "cost", "source")} for r in d["rows"]
+        ],
+    }
 
 
 def t_compare_prices(a, user):
@@ -434,7 +467,20 @@ def t_rotational_barrier(a, user):
         want = {int(bond[0]) - 1, int(bond[1]) - 1}
         pick = next((o for o in options if set(o["bond"]) == want), pick)
     r = torsion.scan(smi, pick["atoms"], 15)
+    out_extra = {}
+    if a.get("temperature_c") is not None:
+        t_k = float(a["temperature_c"]) + 273.15
+        half = torsion.eyring_half_life(r["barrier_kcal"], t_k)
+        out_extra["half_life_at_temperature_s"] = half
+        if a.get("hours") is not None:
+            import math
+
+            k = math.log(2) / half
+            out_extra["ee_left_percent"] = round(
+                100 * math.exp(-2 * k * float(a["hours"]) * 3600), 2
+            )
     return {
+        **out_extra,
         "bond": pick["label"],
         "kind": pick["kind"],
         "barrier_kcal_mol": r["barrier_kcal"],

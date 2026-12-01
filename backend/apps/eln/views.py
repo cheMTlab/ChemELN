@@ -383,6 +383,13 @@ class ExperimentViewSet(viewsets.ModelViewSet):
         return Response(safety.assess(self.get_object()))
 
     @action(detail=True, methods=["get"])
+    def cost(self, request, pk=None):
+        """Reagent costs (bottle used, else cheapest known price) and cost per gram of product."""
+        from apps.orders.costing import experiment_cost
+
+        return Response(experiment_cost(self.get_object(), request.user))
+
+    @action(detail=True, methods=["get"])
     def rocrate(self, request, pk=None):
         """Download the experiment as an RO-Crate zip (FAIR, repository-ready)."""
         from django.http import HttpResponse
