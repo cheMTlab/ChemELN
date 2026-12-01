@@ -100,3 +100,6 @@ def test_compare_prices(api, make_user, member_of, group, compound, settings):
     links = {s["name"]: s["url"] for s in data["sites"]}
     assert links["BLD Pharm"] == "https://www.bldpharm.com/products/109-99-9.html"
     assert "109-99-9" in links["Fluorochem"]
+    # the 500 mL bottle on the shelf is reported (444.5 g of THF)
+    assert data["stock"]["bottles"] == 1
+    assert data["stock"]["grams"] == pytest.approx(444.5)

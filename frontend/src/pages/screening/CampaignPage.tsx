@@ -19,15 +19,17 @@ import {
   SimpleGrid,
   Stack,
   Table,
-  Tabs,
   TagsInput,
   Text,
   TextInput,
   Title,
   Tooltip,
+  UnstyledButton,
+  Collapse,
 } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { IconChevronRight, IconPlus } from '@tabler/icons-react'
 import { Link, useParams } from 'react-router-dom'
 
 import { api, del, patch, post } from '../../api/client'
@@ -57,10 +59,16 @@ export default function CampaignPage() {
     qc.invalidateQueries({ queryKey: ['runs', id] })
     qc.invalidateQueries({ queryKey: ['analysis', id] })
   }
+  const [open, setOpen] = useState<string[] | null>(null)
   const c = campaign.data
   if (!c) return null
   const canWrite = hasRole(me, c.group, 'member')
   const allRuns = runs.data ?? []
+  const done = allRuns.filter((r) => r.status === 'done').length
+  const failed = allRuns.filter((r) => r.status === 'failed').length
+  // only the section you are working on is open: setup for a new screen, the runs afterwards
+  const opened = open ?? [c.variables.length ? 'runs' : 'setup']
+  const toggle = (k: string) => setOpen(opened.includes(k) ? opened.filter((x) => x !== k) : [...opened, k])
   return (
     <Stack>
       <div>
@@ -88,48 +96,87 @@ export default function CampaignPage() {
           <Anchor component={Link} to={`/eln/${c.source_experiment}`} size="sm">Screening of a lab-book reaction: open the source entry</Anchor>
         )}
       </div>
-      {c.reaction_smiles && <ReactionScheme smiles={c.reaction_smiles} />}
-      <Tabs defaultValue={c.variables.length ? 'runs' : 'setup'} keepMounted={false}>
-        <Tabs.List>
-          <Tabs.Tab value="setup">1 · Variables & goals</Tabs.Tab>
-          <Tabs.Tab value="design">2 · Design</Tabs.Tab>
-          <Tabs.Tab value="runs">3 · Runs ({allRuns.length})</Tabs.Tab>
-          {c.equipment === 'hte_plate' && <Tabs.Tab value="plate">Plate map</Tabs.Tab>}
-          <Tabs.Tab value="analysis">4 · Analysis</Tabs.Tab>
-          <Tabs.Tab value="links">Relationships</Tabs.Tab>
-          {c.source_experiment && <Tabs.Tab value="materials">Materials</Tabs.Tab>}
-          <Tabs.Tab value="robot">Robot</Tabs.Tab>
-          <Tabs.Tab value="next">5 · What next?</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="setup" pt="md">
-          <Setup c={c} canWrite={canWrite} onChange={refresh} />
-        </Tabs.Panel>
-        <Tabs.Panel value="design" pt="md">
-          <Design c={c} canWrite={canWrite} onChange={refresh} />
-        </Tabs.Panel>
-        <Tabs.Panel value="runs" pt="md">
-          <Runs c={c} runs={allRuns} canWrite={canWrite} onChange={refresh} />
-        </Tabs.Panel>
-        <Tabs.Panel value="plate" pt="md">
+      <SummaryStrip c={c} runs={allRuns} />
+      {c.reaction_smiles && (
+        <Section id="scheme" title="Reaction scheme" summary="the reaction being screened" open={opened} toggle={toggle}>
+          <ReactionScheme smiles={c.reaction_smiles} />
+        </Section>
+      )}
+      <Section id="setup" title="Variables & goals" summary={`${c.variables.length} variables · ${c.responses.length} responses${c.variables.length ? `: ${c.variables.map((v) => v.name).join(', ')}` : ''}`} open={opened} toggle={toggle}>
+        <Setup c={c} canWrite={canWrite} onChange={refresh} />
+      </Section>
+      <Section id="design" title="Design" summary={allRuns.length ? `${allRuns.length} runs planned; add more or start over` : 'generate the runs: factorial, Latin hypercube, centre points…'} open={opened} toggle={toggle}>
+        <Design c={c} canWrite={canWrite} onChange={refresh} />
+      </Section>
+      <Section id="runs" title="Runs" summary={`${done} of ${allRuns.length} done${failed ? ` · ${failed} failed` : ''}`} open={opened} toggle={toggle}>
+        <Runs c={c} runs={allRuns} canWrite={canWrite} onChange={refresh} />
+      </Section>
+      {c.equipment === 'hte_plate' && (
+        <Section id="plate" title="Plate map" summary="results on the plate layout" open={opened} toggle={toggle}>
           <PlateMap c={c} runs={allRuns} />
-        </Tabs.Panel>
-        <Tabs.Panel value="analysis" pt="md">
-          <Analysis c={c} />
-        </Tabs.Panel>
-        <Tabs.Panel value="materials" pt="md">
+        </Section>
+      )}
+      <Section id="analysis" title="Analysis" summary={done >= 3 ? 'effects, interactions and models from the results' : 'needs at least 3 finished runs'} open={opened} toggle={toggle}>
+        <Analysis c={c} />
+      </Section>
+      <Section id="next" title="What next?" summary="suggested next experiments (Bayesian optimisation)" open={opened} toggle={toggle}>
+        <Next c={c} canWrite={canWrite} onChange={refresh} />
+      </Section>
+      {c.source_experiment && (
+        <Section id="materials" title="Materials" summary="how much of each reagent the screen needs, and what is in stock" open={opened} toggle={toggle}>
           <MaterialsPanel c={c} />
-        </Tabs.Panel>
-        <Tabs.Panel value="robot" pt="md">
-          <RobotExport c={c} />
-        </Tabs.Panel>
-        <Tabs.Panel value="links" pt="md">
-          <Relationships c={c} />
-        </Tabs.Panel>
-        <Tabs.Panel value="next" pt="md">
-          <Next c={c} canWrite={canWrite} onChange={refresh} />
-        </Tabs.Panel>
-      </Tabs>
+        </Section>
+      )}
+      <Section id="robot" title="Robot export" summary="worklists for liquid handlers" open={opened} toggle={toggle}>
+        <RobotExport c={c} />
+      </Section>
+      <Section id="links" title="Relationships" summary="linked experiments and campaigns" open={opened} toggle={toggle}>
+        <Relationships c={c} />
+      </Section>
     </Stack>
+  )
+}
+
+// --- compact layout ----------------------------------------------------------------------
+
+function Section({ id, title, summary, open, toggle, children }: { id: string; title: string; summary: string; open: string[]; toggle: (k: string) => void; children: ReactNode }) {
+  const isOpen = open.includes(id)
+  return (
+    <Card withBorder padding={0}>
+      <UnstyledButton onClick={() => toggle(id)} px="md" py="sm" w="100%" aria-expanded={isOpen}>
+        <Group justify="space-between" wrap="nowrap" gap="sm">
+          <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+            <IconChevronRight size={16} style={{ transform: isOpen ? 'rotate(90deg)' : undefined, transition: 'transform 150ms', flexShrink: 0 }} />
+            <Text fw={600} style={{ flexShrink: 0 }}>{title}</Text>
+            {!isOpen && <Text size="sm" c="dimmed" style={{ wordBreak: 'break-word' }}>{summary}</Text>}
+          </Group>
+        </Group>
+      </UnstyledButton>
+      {isOpen && <div style={{ padding: '0 var(--mantine-spacing-md) var(--mantine-spacing-md)' }}>{children}</div>}
+    </Card>
+  )
+}
+
+function SummaryStrip({ c, runs }: { c: Campaign; runs: Run[] }) {
+  const done = runs.filter((r) => r.status === 'done')
+  const main = c.responses[0]
+  const vals = main ? done.map((r) => ({ r, v: r.results[main.id] })).filter((x) => typeof x.v === 'number') : []
+  const best = vals.length ? vals.reduce((a, b) => ((main.goal === 'minimize' ? b.v < a.v : b.v > a.v) ? b : a)) : null
+  const pct = runs.length ? Math.round((done.length / runs.length) * 100) : 0
+  return (
+    <Group gap="xs" wrap="wrap">
+      <Badge size="lg" variant="light" color="gray" style={{ textTransform: 'none' }}>{done.length}/{runs.length} runs done ({pct}%)</Badge>
+      {c.variables.map((v) => (
+        <Badge key={v.id} size="lg" variant="outline" color="gray" style={{ textTransform: 'none', fontWeight: 500 }}>
+          {v.name}: {v.kind === 'continuous' ? `${v.low}–${v.high} ${v.unit}` : `${v.levels.length} levels`}
+        </Badge>
+      ))}
+      {best && (
+        <Tooltip label={Object.entries(best.r.factors).map(([k, val]) => `${c.variables.find((x) => x.id === k)?.name ?? k}: ${val}`).join(' · ')} multiline maw={360}>
+          <Badge size="lg" color="teal" variant="light" style={{ textTransform: 'none' }}>best {main.name} {fmt(best.v, 3)}{main.unit ? ` ${main.unit}` : ''} (run {best.r.index + 1})</Badge>
+        </Tooltip>
+      )}
+    </Group>
   )
 }
 
@@ -138,6 +185,8 @@ export default function CampaignPage() {
 function Setup({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onChange: () => void }) {
   const [v, setV] = useState({ name: '', kind: 'continuous' as Variable['kind'], unit: '', low: '' as number | '', high: '' as number | '', levels: [] as string[] })
   const [r, setR] = useState({ name: 'Yield', unit: '%', goal: 'maximize' as ResponseDef['goal'], target: '' as number | '', weight: 1 })
+  const [addingVar, setAddingVar] = useState(c.variables.length === 0)
+  const [addingResp, setAddingResp] = useState(c.responses.length === 0)
   const addVar = useMutation({
     mutationFn: () =>
       post('/api/campaign-variables/', {
@@ -200,7 +249,8 @@ function Setup({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCh
               ))}
             </Table.Tbody>
           </Table>
-          {canWrite && (
+          {canWrite && !addingVar && <Button mt="xs" size="xs" variant="subtle" leftSection={<IconPlus size={14} />} onClick={() => setAddingVar(true)}>Add variable</Button>}
+          <Collapse in={canWrite && addingVar}>
             <Stack mt="sm" gap="xs">
               <Group grow align="end">
                 <TextInput label="Name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="Temperature" />
@@ -215,11 +265,12 @@ function Setup({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCh
               ) : (
                 <TagsInput label="Levels (Enter after each)" value={v.levels} onChange={(levels) => setV({ ...v, levels })} placeholder={v.kind === 'discrete' ? '1, 1.5, 2' : 'THF, toluene, DMF'} />
               )}
-              <Button onClick={() => addVar.mutate()} disabled={!v.name}>
-                Add variable
-              </Button>
+              <Group gap="xs">
+                <Button size="xs" onClick={() => addVar.mutate()} disabled={!v.name}>Add variable</Button>
+                <Button size="xs" variant="subtle" color="gray" onClick={() => setAddingVar(false)}>Done</Button>
+              </Group>
             </Stack>
-          )}
+          </Collapse>
         </Card>
       </Grid.Col>
       <Grid.Col span={{ base: 12, md: 5 }}>
@@ -252,7 +303,8 @@ function Setup({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCh
               ))}
             </Table.Tbody>
           </Table>
-          {canWrite && (
+          {canWrite && !addingResp && <Button mt="xs" size="xs" variant="subtle" leftSection={<IconPlus size={14} />} onClick={() => setAddingResp(true)}>Add response</Button>}
+          <Collapse in={canWrite && addingResp}>
             <Stack mt="sm" gap="xs">
               <Group grow>
                 <TextInput label="Name" value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} />
@@ -263,11 +315,12 @@ function Setup({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCh
                 {r.goal === 'target' && <NumberInput label="Target" value={r.target} onChange={(x) => setR({ ...r, target: x === '' ? '' : Number(x) })} />}
                 <NumberInput label="Weight" min={0.1} step={0.5} value={r.weight} onChange={(x) => setR({ ...r, weight: Number(x) || 1 })} />
               </Group>
-              <Button onClick={() => addResp.mutate()} disabled={!r.name}>
-                Add response
-              </Button>
+              <Group gap="xs">
+                <Button size="xs" onClick={() => addResp.mutate()} disabled={!r.name}>Add response</Button>
+                <Button size="xs" variant="subtle" color="gray" onClick={() => setAddingResp(false)}>Done</Button>
+              </Group>
             </Stack>
-          )}
+          </Collapse>
         </Card>
       </Grid.Col>
     </Grid>

@@ -143,12 +143,38 @@ def _entry(
         "currency": currency,
         "per_g": round(float(per_g), 4) if per_g is not None else None,
         "per_mol": round(float(per_mol), 2) if per_mol is not None else None,
+        # price per gram of the pure compound (a 95% grade costs more per useful gram)
+        "per_g_pure": (
+            round(float(per_g) * 100 / float(purity), 4) if per_g is not None and purity else None
+        ),
         "date": when.isoformat() if when else None,
         "stale": bool(when and date.today() - when > STALE_AFTER),
         "purity": float(purity) if purity is not None else None,
         "url": url,
         "lead_time_days": lead_time,
         "note": note,
+    }
+
+
+def stock(compound, groups) -> dict:
+    """What the user's groups already have, so nobody orders what is on the shelf."""
+    bottles = Container.objects.filter(
+        compound=compound, group__in=groups, status="available"
+    ).select_related("location")
+    total, unknown = Decimal(0), 0
+    places = []
+    for c in bottles:
+        g = grams(c.amount, c.unit, compound)
+        if g is None:
+            unknown += 1
+        else:
+            total += g
+        if c.location and c.location.name not in places:
+            places.append(c.location.name)
+    return {
+        "bottles": len(bottles),
+        "grams": round(float(total), 3) if bottles and len(bottles) > unknown else None,
+        "places": places[:4],
     }
 
 
@@ -248,6 +274,9 @@ def compare(compound, user) -> dict:
     return {
         "compound": str(compound.id),
         "currency": home,
+        "mw": float(compound.mw) if compound.mw else None,
+        "density": float(compound.density) if compound.density else None,
+        "stock": stock(compound, groups),
         "sites": sites,
         "entries": entries,
         "best": best,

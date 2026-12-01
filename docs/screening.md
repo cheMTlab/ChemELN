@@ -63,3 +63,7 @@ The **Robot** tab turns the run list into pipetting instructions:
 4. Download a **worklist CSV** (for any liquid handler) or a ready-to-run **Opentrons protocol** (Python, API 2.15).
 
 The remaining phases (time courses, flow mode, closed loop) are in [the M4 design](roadmap/m4-optimization.md).
+
+
+## Compact campaign page
+A campaign opens with a summary strip (runs done, the variable ranges, the best result so far, with its conditions on hover) and only the section you are working on: **Variables & goals** for a new screen, **Runs** afterwards. Every other section (design, plate map, analysis, what next, materials, robot export, relationships) stays closed, showing a one-line summary, until you click it. The forms to add variables and responses also open only when you ask for them.

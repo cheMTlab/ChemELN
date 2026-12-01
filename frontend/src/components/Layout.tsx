@@ -38,6 +38,8 @@ import {
   IconUsers,
   IconWorld,
   IconShieldHalfFilled,
+  IconHexagons,
+  IconSparkles,
 } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
@@ -48,6 +50,8 @@ import { api, type InstanceConfig, type Me } from '../api/client'
 import { AssistantFab } from './AssistantCard'
 import NotificationBell from './NotificationBell'
 import CommandPalette from './CommandPalette'
+import { askAssistant, looksLikeQuestion, openFinder } from './assistantBus'
+import { looksLikeSmiles } from '../chem/smiles'
 
 type Link = { to: string; label: string; icon: ReactNode; exact?: boolean; match?: string[] }
 const I = { size: 18, stroke: 1.6 }
@@ -127,8 +131,11 @@ export default function Layout({ config }: { config: InstanceConfig }) {
     e.preventDefault()
     const s = q.trim()
     if (!s) return
-    // Notebook codes (AB-0001) go to the ELN, everything else to the inventory search.
+    // Notebook codes (AB-0001) go to the ELN, SMILES to a structure search, questions to the
+    // assistant, everything else to the inventory search.
     if (/^[A-Za-z]{1,6}-\d{3,}$/.test(s)) navigate(`/eln?q=${encodeURIComponent(s)}`)
+    else if (looksLikeSmiles(s)) navigate(`/inventory?substructure=${encodeURIComponent(s)}`)
+    else if (looksLikeQuestion(s)) askAssistant(s)
     else navigate(`/inventory?q=${encodeURIComponent(s)}`)
     setQ('')
   }
@@ -174,9 +181,23 @@ export default function Layout({ config }: { config: InstanceConfig }) {
             <TextInput
               radius="xl"
               leftSection={<IconSearch size={16} stroke={1.6} />}
-              placeholder="Search compounds, CAS, barcodes, notebook codes…"
-              rightSection={<span className="ct-kbd" style={{ cursor: 'pointer' }} onClick={() => window.dispatchEvent(new Event('ct-open-palette'))} title="Quick finder">Ctrl K</span>}
-              rightSectionWidth={64}
+              placeholder="Search compounds, CAS, SMILES, codes… or ask a question"
+              rightSection={
+                <Group gap={2} wrap="nowrap" pr={4}>
+                  <Tooltip label="Search by structure: draw a molecule">
+                    <ActionIcon type="button" variant="subtle" color="gray" radius="xl" aria-label="Draw a molecule to search" onClick={() => openFinder({ draw: true })}>
+                      <IconHexagons size={17} stroke={1.6} />
+                    </ActionIcon>
+                  </Tooltip>
+                  <Tooltip label="Ask the lab assistant">
+                    <ActionIcon type="button" variant="subtle" color="grape" radius="xl" aria-label="Ask the lab assistant" onClick={() => askAssistant(q)}>
+                      <IconSparkles size={17} stroke={1.6} />
+                    </ActionIcon>
+                  </Tooltip>
+                  <span className="ct-kbd" style={{ cursor: 'pointer' }} onClick={() => openFinder({ q })} title="Quick finder">Ctrl K</span>
+                </Group>
+              }
+              rightSectionWidth={128}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               styles={{ input: { background: '#f5f5f7', border: 'none' } }}

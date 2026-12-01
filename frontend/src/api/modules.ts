@@ -767,6 +767,7 @@ export interface PriceEntry {
   currency: string
   per_g: number | null
   per_mol: number | null
+  per_g_pure: number | null
   date: string | null
   stale: boolean
   purity: number | null
@@ -780,6 +781,9 @@ export interface PriceEntry {
 export interface PriceComparison {
   compound: string
   currency: string
+  mw: number | null
+  density: number | null
+  stock: { bottles: number; grams: number | null; places: string[] }
   sites: { supplier: string; name: string; url: string }[]
   entries: PriceEntry[]
   best: PriceEntry | null

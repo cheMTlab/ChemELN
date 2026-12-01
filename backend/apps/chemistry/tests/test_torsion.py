@@ -65,3 +65,17 @@ def test_xtb_scan_input_and_parsers(tmp_path):
     res = compute._read_scan(tmp_path / "xtbscan.log", {"scan_start": -180})
     assert res["barrier_kcal"] == pytest.approx(0.008 * 627.5095, rel=1e-3)
     assert res["method"] == "GFN2-xTB"
+
+
+def test_scan_frames_use_their_measured_angle():
+    from rdkit import Chem
+    from rdkit.Chem import AllChem, rdMolTransforms
+
+    from apps.chemistry.compchem import xyz_block
+
+    m = Chem.AddHs(Chem.MolFromSmiles("CCCC(O)c1ccccc1"))
+    AllChem.EmbedMolecule(m, randomSeed=7)
+    conf = m.GetConformer()
+    for atoms in [(0, 1, 2, 3), (2, 3, 5, 6)]:
+        ref = rdMolTransforms.GetDihedralDeg(conf, *atoms)
+        assert compute._frame_dihedral(xyz_block(m), atoms) == pytest.approx(ref, abs=0.01)

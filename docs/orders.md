@@ -27,6 +27,10 @@ Every bottle page, and the order form once you pick a compound, has a **Prices**
 
 Each price is converted to **price per gram** (liquids through the density, moles through the molar mass) and **per mole**, so a 25 g bottle and a 2.5 L can are compared directly. The best price is highlighted, the others show how many times more they cost, and prices older than a year are marked *old*. Prices in other currencies are listed but not ranked.
 
+- **Already in stock**: if your groups already have the compound, the card says how many bottles, how much, and where, before you buy more.
+- **I need …**: type the amount for your reaction (mg, g, kg, mL, L, mmol or mol; volumes and moles are converted with the density and molar mass). CheMTlab works out the cheapest way to buy it from each supplier, mixing pack sizes (e.g. 1 × 1 L + 2 × 250 mL), shows the three best options with the amount left over, and starts the order in one click.
+- **Purity**: for grades below 99.5% the price per gram of pure compound is shown as well.
+
 **Search catalogues** opens each supplier's own search for the compound (by CAS number where the site supports it): Sigma-Aldrich, BLD Pharm, Fluorochem, TCI, Thermo Fisher (Alfa Aesar, Acros), Ambeed, abcr, Apollo Scientific, Carl Roth and Combi-Blocks. **Open all** opens them in one go. Combi-Blocks only shows prices after logging in.
 
 To record prices quickly, select the size/price table on the supplier's product page, copy it, and use **Paste price table**: every line with a package size and a price ("25 g  € 18,50") becomes one price. You can also **Add price** by hand. The cart button on any row starts an order with that supplier, catalogue number, package size and price filled in.

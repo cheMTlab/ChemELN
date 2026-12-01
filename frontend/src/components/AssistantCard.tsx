@@ -85,6 +85,8 @@ export function AssistantFab({ isStaff }: { isStaff: boolean }) {
 
   const [open, setOpen] = useState(false)
   const [msgs, setMsgs] = useState<Msg[]>([])
+  const msgsRef = useRef<Msg[]>([])
+  msgsRef.current = msgs
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [msgs])
@@ -97,8 +99,22 @@ export function AssistantFab({ isStaff }: { isStaff: boolean }) {
     onSuccess: (r) => setMsgs((m) => [...m, { role: 'assistant', content: r.answer, trace: r.trace }]),
     onError: (e) => setMsgs((m) => [...m, { role: 'assistant', content: `⚠ ${errorText(e)}` }]),
   })
+  const ready = !!st.data && st.data.enabled && st.data.reachable && st.data.model_installed !== false
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const q = (e as CustomEvent<{ question: string }>).detail?.question?.trim()
+      setOpen(true)
+      if (!q) return
+      if (!ready) { setText(q); return }
+      // outside the state updater: React may run updaters twice
+      const next = [...msgsRef.current, { role: 'user' as const, content: q }]
+      setMsgs(next)
+      send.mutate(next)
+    }
+    window.addEventListener('ct-ask-assistant', onAsk)
+    return () => window.removeEventListener('ct-ask-assistant', onAsk)
+  }, [ready]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!st.data || (!st.data.enabled && !isStaff)) return null
-  const ready = st.data.enabled && st.data.reachable && st.data.model_installed !== false
   const submit = () => {
     const t = text.trim()
     if (!t) return

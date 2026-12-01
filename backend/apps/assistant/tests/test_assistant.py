@@ -82,3 +82,25 @@ def test_tool_loop_uses_users_data(api, make_user, member_of, group, settings, m
     )
     r = api.post(f"/api/assistant/experiments/{exp['id']}/summary/")
     assert r.status_code == 200 and r.json()["answer"] == "- summary"
+
+
+def test_ollama_gets_tool_arguments_as_objects():
+    from apps.assistant.llm import _ollama_messages
+
+    msgs = [
+        {"role": "user", "content": "THF?"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_0",
+                    "type": "function",
+                    "function": {"name": "search_inventory", "arguments": '{"query": "THF"}'},
+                }
+            ],
+        },
+    ]
+    out = _ollama_messages(msgs)
+    assert out[1]["tool_calls"][0]["function"]["arguments"] == {"query": "THF"}
+    assert out[0] == msgs[0]

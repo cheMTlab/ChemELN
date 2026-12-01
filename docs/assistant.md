@@ -3,6 +3,7 @@
 CheMTlab can use a **language model running on your own server**, so no notebook data leaves the institution. The assistant is **off by default**.
 
 ## What it does
+- **From anywhere**: type a question into the search bar at the top and press Enter (questions such as "which…", "how much…" or anything ending in "?" go to the assistant), click the ✦ in the search bar, or pick "Ask the lab assistant" in the Ctrl/Cmd+K finder.
 - **Chat**: the ✦ button on every page. Questions such as "Which of my experiments used Pd(PPh3)4?", "Do we have dry THF?", "How many mg is 2.5 mmol of benzoic acid?" or "Summarise my Suzuki screen". The model answers by calling CheMTlab **tools** that search notebooks, read an experiment, search the inventory, look up compounds, compare supplier prices, search by structure (SMILES), estimate rotation barriers, list orders, summarise screens and calculate. The tools always run **with the asking user's permissions**, and the answer shows which tools were used.
 - **Quick actions on an experiment**: summary for a group meeting, procedure draft in Supporting-Information style, safety review, suggested next experiments. All of these are drafts to check.
 

@@ -73,6 +73,28 @@ def _post(url: str, payload: dict, timeout: int) -> dict:
         raise LLMError(f"Cannot reach the local model server ({e}).") from e
 
 
+def _ollama_messages(messages: list[dict]) -> list[dict]:
+    """Ollama wants tool-call arguments as objects (the OpenAI format uses JSON strings)."""
+    out = []
+    for m in messages:
+        calls = m.get("tool_calls")
+        if not calls:
+            out.append(m)
+            continue
+        fixed = []
+        for tc in calls:
+            fn = dict(tc.get("function") or {})
+            args = fn.get("arguments")
+            if isinstance(args, str):
+                try:
+                    fn["arguments"] = json.loads(args or "{}")
+                except json.JSONDecodeError:
+                    fn["arguments"] = {}
+            fixed.append({"function": fn})
+        out.append({**m, "tool_calls": fixed})
+    return out
+
+
 def chat(messages: list[dict], tools: list[dict] | None = None, temperature: float = 0.2) -> dict:
     """Returns {"content": str, "tool_calls": [{"name", "arguments", "id"?}]}."""
     c = config()
@@ -83,7 +105,7 @@ def chat(messages: list[dict], tools: list[dict] | None = None, temperature: flo
     if c["provider"] == "ollama":
         payload = {
             "model": c["model"],
-            "messages": messages,
+            "messages": _ollama_messages(messages),
             "stream": False,
             "options": {"temperature": temperature},
         }

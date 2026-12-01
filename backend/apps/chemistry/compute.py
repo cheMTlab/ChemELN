@@ -143,21 +143,59 @@ def _read_scan(path: Path, o: dict) -> dict:
     frames = _read_ensemble(path, limit=200)
     if not frames:
         return {}
+    frames = [f for f in frames if f["energy_eh"] is not None]
+    if not frames:
+        return {}
     start = float(o.get("scan_start", -180))
-    n = len(frames)
-    step = 360 / max(1, n - 1)
-    es = [f["energy_eh"] for f in frames]
-    e0 = min(e for e in es if e is not None)
+    step = 360 / max(1, len(frames) - 1)
+    dih = o.get("dihedral")
+    # The angle of each frame is measured from its own coordinates, so it does not matter
+    # how xtb spaces or orders the scan points.
+    by_angle: dict[float, dict] = {}
+    for i, f in enumerate(frames):
+        ang = _frame_dihedral(f["xyz"], dih) if dih else None
+        if ang is None:
+            ang = start + i * step
+        ang = round(((ang + 180) % 360) - 180)  # whole degrees in [-180, 180)
+        if ang not in by_angle or f["energy_eh"] < by_angle[ang]["energy_eh"]:
+            by_angle[ang] = f
+    angles = sorted(by_angle)
+    e0 = min(f["energy_eh"] for f in by_angle.values())
     points = [
-        {"angle": round(start + i * step, 1), "energy": round((e - e0) * EH_TO_KCAL, 3)}
-        for i, e in enumerate(es)
-        if e is not None
+        {"angle": a, "energy": round((by_angle[a]["energy_eh"] - e0) * EH_TO_KCAL, 3)}
+        for a in angles
     ]
-    res = summarise(points, method="GFN2-xTB")
-    i_min = min(range(len(points)), key=lambda i: points[i]["energy"])
-    i_max = max(range(len(points) - 1), key=lambda i: points[i]["energy"])
-    res["xyz_min"], res["xyz_max"] = frames[i_min]["xyz"], frames[i_max]["xyz"]
-    return res
+    points.append({"angle": angles[0] + 360, "energy": points[0]["energy"]})  # close the circle
+    frames_by = {a: by_angle[a]["xyz"] for a in angles}
+    return summarise(points, method="GFN2-xTB", frames=frames_by)
+
+
+def _frame_dihedral(xyz: str, atoms) -> float | None:
+    """Dihedral (degrees) of four atoms (0-based) in an XYZ block."""
+    import math
+
+    try:
+        lines = xyz.strip().splitlines()[2:]
+        p = [tuple(map(float, lines[int(i)].split()[1:4])) for i in atoms]
+    except (IndexError, ValueError):
+        return None
+
+    def sub(a, b):
+        return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+    def cross(a, b):
+        return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+    def dot(a, b):
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+    b0, b1, b2 = sub(p[0], p[1]), sub(p[2], p[1]), sub(p[3], p[2])
+    norm = math.sqrt(dot(b1, b1)) or 1.0
+    b1 = tuple(x / norm for x in b1)
+    # components perpendicular to the central bond
+    v = sub(b0, tuple(dot(b0, b1) * x for x in b1))
+    w = sub(b2, tuple(dot(b2, b1) * x for x in b1))
+    return math.degrees(math.atan2(dot(cross(b1, v), w), dot(v, w)))
 
 
 def _read_ensemble(path: Path, limit: int = 50) -> list[dict]:
@@ -198,6 +236,8 @@ def run_job(job_id) -> None:
             cwd=work,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=TIMEOUT[job.kind],
             env={**os.environ, "OMP_STACKSIZE": "1G"},
         )

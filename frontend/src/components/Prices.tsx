@@ -1,7 +1,7 @@
 /** Price comparison for one compound: catalogue offers, past orders, bought bottles; links to
  * every supplier's catalogue; add prices by hand or by pasting a supplier's price table. */
-import { Anchor, Badge, Button, Card, Collapse, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
-import { IconClipboardText, IconExternalLink, IconPlus, IconShoppingCart, IconTrophy } from '@tabler/icons-react'
+import { Alert, Anchor, Badge, Button, Card, Collapse, Group, NumberInput, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
+import { IconBox, IconClipboardText, IconExternalLink, IconPlus, IconShoppingCart, IconTrophy } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -18,9 +18,45 @@ const SOURCE: Record<PriceEntry['source'], [string, string]> = {
   order: ['paid', 'teal'],
   bottle: ['bottle', 'gray'],
 }
+const fmtG = (g: number) => (g >= 1000 ? `${(g / 1000).toPrecision(3)} kg` : g >= 1 ? `${g.toPrecision(3)} g` : `${(g * 1000).toPrecision(3)} mg`)
 const money = (v: number, cur: string, digits = 2) => `${v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${cur}`
 
 type Row = { package_amount: number; package_unit: string; price: number; currency: string }
+
+type Plan = { supplier: string; cost: number; grams: number; currency: string; picks: { e: PriceEntry; n: number }[] }
+
+/** Cheapest mix of one supplier's pack sizes that covers `need` grams (small exhaustive search). */
+export function cheapestPlan(entries: PriceEntry[], need: number): Plan | null {
+  const sizes = entries.filter((e) => e.grams && e.grams > 0).sort((a, b) => b.grams! - a.grams!).slice(0, 6)
+  if (!sizes.length || need <= 0) return null
+  let best: Plan | null = null
+  const counts = new Array(sizes.length).fill(0)
+  const go = (i: number, grams: number, cost: number) => {
+    if (best && cost >= best.cost) return
+    if (grams >= need - 1e-9) {
+      best = { supplier: sizes[0].supplier, cost, grams, currency: sizes[0].currency, picks: sizes.map((e, k) => ({ e, n: counts[k] })).filter((p) => p.n > 0) }
+      return
+    }
+    if (i === sizes.length) return
+    const max = Math.ceil((need - grams) / sizes[i].grams!)
+    for (let n = max; n >= 0; n--) {
+      counts[i] = n
+      go(i + 1, grams + n * sizes[i].grams!, cost + n * sizes[i].price)
+    }
+    counts[i] = 0
+  }
+  go(0, 0, 0)
+  return best
+}
+
+const NEED_UNITS = ['mg', 'g', 'kg', 'mL', 'L', 'mmol', 'mol']
+function toGrams(x: number, unit: string, mw: number | null, density: number | null): number | null {
+  const f: Record<string, number> = { mg: 1e-3, g: 1, kg: 1e3 }
+  if (unit in f) return x * f[unit]
+  if (unit === 'mL' || unit === 'L') return density ? x * (unit === 'L' ? 1000 : 1) * density : null
+  if (unit === 'mmol' || unit === 'mol') return mw ? x * (unit === 'mol' ? 1 : 1e-3) * mw : null
+  return null
+}
 
 export function orderLink(compoundId: string, name: string, e?: Partial<PriceEntry>) {
   const p = new URLSearchParams({ new: '1', compound: compoundId, name })
@@ -43,6 +79,8 @@ export default function PriceComparisonCard({ compoundId, compoundName, compact 
   const [v, setV] = useState(blank)
   const [text, setText] = useState('')
   const [rows, setRows] = useState<Row[]>([])
+  const [need, setNeed] = useState<number | ''>('')
+  const [needUnit, setNeedUnit] = useState('g')
   const refresh = () => qc.invalidateQueries({ queryKey: key })
 
   const add = useMutation({
@@ -57,6 +95,22 @@ export default function PriceComparisonCard({ compoundId, compoundName, compact 
   const remove = useMutation({ mutationFn: (id: string) => del(`/api/supplier-offers/${id}/`), onSuccess: refresh, onError: notifyError })
 
   const d = data.data
+  const needG = d && need !== '' ? toGrams(Number(need), needUnit, d.mw, d.density) : null
+  // current catalogue prices (not old purchases) per supplier, in the home currency
+  const plans: Plan[] = []
+  if (d && needG) {
+    const bySupplier = new Map<string, PriceEntry[]>()
+    for (const e of d.entries) {
+      if (e.source !== 'offer' || e.currency !== d.currency || !e.grams) continue
+      bySupplier.set(e.supplier, [...(bySupplier.get(e.supplier) ?? []), e])
+    }
+    for (const list of bySupplier.values()) {
+      const p = cheapestPlan(list, needG)
+      if (p) plans.push(p)
+    }
+    plans.sort((a, b) => a.cost - b.cost)
+  }
+  const maxPerG = Math.max(0, ...(d?.entries.filter((e) => e.currency === d.currency).map((e) => e.per_g ?? 0) ?? []))
   const supplierOk = !!v.supplier || !!v.supplier_name.trim()
   const supplierFields = (
     <Group grow align="end">
@@ -74,6 +128,38 @@ export default function PriceComparisonCard({ compoundId, compoundName, compact 
           <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={13} />} onClick={() => { setAdding((a) => !a); setPasting(false) }}>Add price</Button>
         </Group>
       </Group>
+
+      {d && d.stock.bottles > 0 && (
+        <Alert color="teal" variant="light" p="xs" mb="sm" icon={<IconBox size={16} />}>
+          <Text size="sm">
+            <b>Already in stock:</b> {d.stock.bottles} bottle{d.stock.bottles > 1 ? 's' : ''}
+            {d.stock.grams != null && ` (${fmtG(d.stock.grams)})`}
+            {d.stock.places.length > 0 && ` in ${d.stock.places.join(', ')}`}.{' '}
+            <Anchor component={Link} to={`/inventory?q=${encodeURIComponent(compoundName)}`} size="sm">Show them</Anchor>
+          </Text>
+        </Alert>
+      )}
+
+      <Group gap="xs" align="end" mb="sm" wrap="wrap">
+        <NumberInput size="xs" w={110} label="I need" min={0} placeholder="amount" value={need} onChange={(x) => setNeed(x === '' ? '' : Number(x))} />
+        <Select size="xs" w={90} data={NEED_UNITS} value={needUnit} onChange={(x) => setNeedUnit(x ?? 'g')} aria-label="Unit" />
+        {need !== '' && needG == null && <Text size="xs" c="orange">{['mL', 'L'].includes(needUnit) ? 'Needs the density' : 'Needs the molar mass'} to convert.</Text>}
+        {needG != null && !plans.length && <Text size="xs" c="dimmed">No catalogue prices to plan with yet.</Text>}
+      </Group>
+      {plans.length > 0 && needG != null && (
+        <Stack gap={4} mb="sm">
+          {plans.slice(0, 3).map((p, i) => (
+            <Group key={p.supplier} gap="xs" wrap="nowrap" p={6} style={{ borderRadius: 8, background: i === 0 ? 'var(--mantine-color-teal-light)' : '#f5f5f7' }}>
+              <Text size="sm" fw={i === 0 ? 700 : 500} style={{ flex: 1, wordBreak: 'break-word' }}>
+                {i === 0 && 'Cheapest: '}{p.picks.map((x) => `${x.n} × ${x.e.package_amount} ${x.e.package_unit}`).join(' + ')} from {p.supplier}
+                <Text span size="xs" c="dimmed"> · {fmtG(p.grams - needG)} spare</Text>
+              </Text>
+              <Text size="sm" ff={MONO} fw={i === 0 ? 700 : 400} className="ct-nowrap">{money(p.cost, p.currency)}</Text>
+              <Tooltip label="Order this"><Button size="compact-xs" variant="subtle" component={Link} to={orderLink(compoundId, compoundName, p.picks[0].e)}><IconShoppingCart size={13} /></Button></Tooltip>
+            </Group>
+          ))}
+        </Stack>
+      )}
 
       {d && d.sites.length > 0 && (
         <Group gap={6} mb="sm">
@@ -149,7 +235,11 @@ export default function PriceComparisonCard({ compoundId, compoundName, compact 
                         <Text size="sm" ff={MONO} fw={e.best ? 700 : 400}>{money(e.per_g, e.currency, e.per_g < 1 ? 3 : 2)}</Text>
                       </Tooltip>
                     ) : <Text size="xs" c="dimmed">{['uL', 'mL', 'L'].includes(e.package_unit) ? 'needs density' : '—'}</Text>}
+                    {e.per_g != null && e.currency === d.currency && maxPerG > 0 && (
+                      <div style={{ height: 3, borderRadius: 2, marginTop: 2, marginLeft: 'auto', width: `${Math.max(6, (e.per_g / maxPerG) * 100)}%`, background: e.best ? 'var(--mantine-color-teal-6)' : 'var(--mantine-color-gray-4)' }} />
+                    )}
                     {e.times_best != null && e.times_best > 1 && <Text size="10px" c="dimmed">×{e.times_best}</Text>}
+                    {e.per_g_pure != null && e.purity != null && e.purity < 99.5 && <Text size="10px" c="dimmed">{money(e.per_g_pure, e.currency, 3)} pure</Text>}
                   </Table.Td>
                   {!compact && <Table.Td ta="right" className="ct-nowrap"><Text size="sm" ff={MONO}>{e.per_mol != null ? money(e.per_mol, e.currency, 0) : '—'}</Text></Table.Td>}
                   {!compact && <Table.Td className="ct-nowrap"><Text size="xs" c={e.stale ? 'orange' : 'dimmed'}>{fmtDate(e.date)}{e.stale ? ' · old' : ''}</Text></Table.Td>}
