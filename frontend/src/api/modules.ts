@@ -748,7 +748,7 @@ export interface ComputeJob {
   finished_at: string | null
 }
 
-export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_freq' | 'xtb_scan' | 'xtb_ts' | 'xtb_fukui' | 'xtb_ipea' | 'crest'
+export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_freq' | 'xtb_scan' | 'xtb_ts' | 'xtb_fukui' | 'xtb_ipea' | 'uvvis' | 'crest'
 
 export interface ScanResult {
   method: string

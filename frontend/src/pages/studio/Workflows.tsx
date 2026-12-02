@@ -19,9 +19,9 @@ const KCAL = 627.5095
 
 export const KIND_LABEL: Record<string, string> = {
   xtb_sp: 'Single point', xtb_opt: 'Optimisation', xtb_hess: 'Opt + frequencies', xtb_freq: 'Frequencies (TS check)', xtb_scan: 'Scan', crest: 'CREST conformers',
-  xtb_ts: 'TS optimisation', xtb_fukui: 'Fukui indices', xtb_ipea: 'IP / EA',
+  xtb_ts: 'TS optimisation', xtb_fukui: 'Fukui indices', xtb_ipea: 'IP / EA', uvvis: 'UV-Vis (sTDA)',
 }
-const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' }[] = [
+const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' | 'stda' }[] = [
   { value: 'xtb_opt', label: 'Optimisation', prog: 'xtb' },
   { value: 'xtb_hess', label: 'Opt + frequencies', prog: 'xtb' },
   { value: 'xtb_freq', label: 'Frequencies at this geometry (TS check)', prog: 'xtb' },
@@ -30,6 +30,7 @@ const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' }[] = [
   { value: 'xtb_ts', label: 'Transition state: P-RFO optimisation + frequencies', prog: 'xtb' },
   { value: 'xtb_fukui', label: 'Fukui indices (radical / nucleophilic / electrophilic sites)', prog: 'xtb' },
   { value: 'xtb_ipea', label: 'Vertical IP / EA (redox, electrophilicity)', prog: 'xtb' },
+  { value: 'uvvis', label: 'UV-Vis spectrum (sTDA-xTB)', prog: 'stda' },
   { value: 'crest', label: 'CREST conformer search', prog: 'crest' },
 ]
 const START = [
@@ -52,7 +53,7 @@ const TEMPLATES: { label: string; help: string; steps: Step[]; needs?: 'crest' }
 
 export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mult, avail }: {
   molfile?: string; xyz?: string; start: { xyz: string; label: string } | null; onClearStart: () => void
-  charge: number; mult: number; avail: { xtb: boolean; crest: boolean }
+  charge: number; mult: number; avail: { xtb: boolean; crest: boolean; stda?: boolean }
 }) {
   const qc = useQueryClient()
   const [steps, setSteps] = useState<Step[]>(TEMPLATES[0].steps)
@@ -90,7 +91,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
     onSuccess: (jobs) => { notifyOk(`Workflow started: ${jobs.length} step${jobs.length > 1 ? 's' : ''}`); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
-  const missing = steps.some((s) => (s.kind === 'crest' ? !avail.crest : !avail.xtb))
+  const missing = steps.some((s) => (s.kind === 'crest' ? !avail.crest : s.kind === 'uvvis' ? !avail.stda : !avail.xtb))
   return (
     <Stack gap="xs">
       <Group justify="space-between">
@@ -126,7 +127,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
           <Card key={i} withBorder padding="xs">
             <Group gap="xs" wrap="nowrap" align="end">
               <Badge variant="filled" color="dark" circle>{i + 1}</Badge>
-              <Select size="xs" style={{ flex: 1 }} data={KINDS.map((k) => ({ value: k.value, label: k.label, disabled: k.prog === 'crest' && !avail.crest }))} value={s.kind} onChange={(x) => x && setStep(i, { kind: x as JobKind })} allowDeselect={false} />
+              <Select size="xs" style={{ flex: 1 }} data={KINDS.map((k) => ({ value: k.value, label: k.label, disabled: (k.prog === 'crest' && !avail.crest) || (k.prog === 'stda' && !avail.stda) }))} value={s.kind} onChange={(x) => x && setStep(i, { kind: x as JobKind })} allowDeselect={false} />
               <ActionIcon size="sm" variant="subtle" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up"><IconArrowUp size={14} /></ActionIcon>
               <ActionIcon size="sm" variant="subtle" disabled={i === steps.length - 1} onClick={() => move(i, 1)} aria-label="Move down"><IconArrowDown size={14} /></ActionIcon>
               <ActionIcon size="sm" variant="subtle" color="red" disabled={steps.length === 1} onClick={() => setSteps(steps.filter((_, k) => k !== i))} aria-label="Remove step"><IconTrash size={14} /></ActionIcon>

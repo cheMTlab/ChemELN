@@ -32,6 +32,7 @@ import { fmt, notifyError, notifyOk } from '../components/pickers'
 import RotationBarrier from './studio/RotationBarrier'
 import MechanismBuilder from './studio/Mechanism'
 import ReactionBuilder from './studio/ReactionBuilder'
+import TsFinder from './studio/TsFinder'
 import PropertiesPanel from './studio/Properties'
 import { JobsPanel, WorkflowBuilder } from './studio/Workflows'
 
@@ -79,7 +80,7 @@ export default function Studio() {
   const [charge, setCharge] = useState<number | ''>('')
   const [mult, setMult] = useState<number | ''>('')
   const xtbOpts = { solvent: '', ewin: 6, nprocs: 4, level: 'tight' }
-  const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ xtb: boolean; crest: boolean }>('/api/chem/compute/availability/') })
+  const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ xtb: boolean; crest: boolean; stda: boolean }>('/api/chem/compute/availability/') })
 
   useEffect(() => {
     if (!host) return
@@ -293,7 +294,7 @@ export default function Studio() {
                     onClearStart={() => setStartGeom(null)}
                     charge={result!.charge}
                     mult={result!.multiplicity}
-                    avail={{ xtb: !!avail.data?.xtb, crest: !!avail.data?.crest }}
+                    avail={{ xtb: !!avail.data?.xtb, crest: !!avail.data?.crest, stda: !!avail.data?.stda }}
                   />
                   <Stack gap={4} mt="md">
                     <Copyable label="xtb command" value={result.xtb ?? ''} />
@@ -316,8 +317,9 @@ export default function Studio() {
         </Group>
         <Tabs value={calcTab} onChange={(t) => setCalcTab(t ?? 'jobs')} keepMounted={false}>
           <Tabs.List>
+            <Tabs.Tab value="finder">Find a TS</Tabs.Tab>
             <Tabs.Tab value="jobs">Your calculations</Tabs.Tab>
-            <Tabs.Tab value="reaction">Reaction profile (A + B)</Tabs.Tab>
+            <Tabs.Tab value="reaction">Two reactants (A + B)</Tabs.Tab>
             <Tabs.Tab value="mechanism">Mechanisms</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="jobs" pt="md">
@@ -329,7 +331,7 @@ export default function Studio() {
                     onClearStart={() => setStartGeom(null)}
                     charge={startGeom.charge ?? 0}
                     mult={startGeom.mult ?? 1}
-                    avail={{ xtb: !!avail.data?.xtb, crest: !!avail.data?.crest }}
+                    avail={{ xtb: !!avail.data?.xtb, crest: !!avail.data?.crest, stda: !!avail.data?.stda }}
                   />
                 </Grid.Col>
               )}
@@ -344,6 +346,9 @@ export default function Studio() {
                 />
               </Grid.Col>
             </Grid>
+          </Tabs.Panel>
+          <Tabs.Panel value="finder" pt="md">
+            <TsFinder />
           </Tabs.Panel>
           <Tabs.Panel value="reaction" pt="md">
             <ReactionBuilder />

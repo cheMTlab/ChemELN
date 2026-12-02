@@ -65,6 +65,8 @@ def dihedral_scan(request):
 
 
 WORKFLOW_KINDS = [k for k, _ in ComputeJob.KINDS]
+# per user; the server queue runs a few at a time (CHEMTLAB_MAX_PARALLEL_JOBS)
+MAX_ACTIVE = 10
 
 
 def check_scan(o: dict, n_atoms: int | None = None) -> None:
@@ -720,7 +722,9 @@ def excited_results(request, workflow):
         s1 = out["emission"][0]
         out["fluorescence_ev"], out["fluorescence_nm"] = s1["ev"], s1["nm"]
     if out.get("absorption"):
-        out["lambda_max_nm"] = max(out["absorption"], key=lambda x: x["f"])["nm"]
+        # the measurable UV-Vis window (spectrometers start around 200 nm)
+        window = [x for x in out["absorption"] if x["nm"] >= 200] or out["absorption"]
+        out["lambda_max_nm"] = max(window, key=lambda x: x["f"])["nm"]
     out["stda_available"] = bool(compute.binary("stda") and compute.binary("xtb4stda"))
     return Response(out)
 
@@ -832,8 +836,8 @@ def create_workflow(request):
         if rule.startswith("step:") and not rule.split(":", 1)[1].isdigit():
             raise ValidationError({"steps": f"Unknown starting geometry '{rule}'."})
     active = ComputeJob.objects.filter(user=request.user, status__in=["queued", "running"]).count()
-    if active >= 3:
-        raise ValidationError("You already have 3 jobs waiting or running.")
+    if active >= MAX_ACTIVE:
+        raise ValidationError(f"You already have {MAX_ACTIVE} calculations waiting or running.")
     wf, parent, jobs = uuid.uuid4(), None, []
     for i, st in enumerate(d["steps"]):
         job = ComputeJob.objects.create(
@@ -963,8 +967,8 @@ class ComputeJobViewSet(
         active = ComputeJob.objects.filter(
             user=self.request.user, status__in=["queued", "running"]
         ).count()
-        if active >= 3:
-            raise ValidationError("You already have 3 jobs waiting or running.")
+        if active >= MAX_ACTIVE:
+            raise ValidationError(f"You already have {MAX_ACTIVE} calculations waiting or running.")
         job = serializer.save(user=self.request.user)
         compute.dispatch(job)
 
@@ -1175,3 +1179,149 @@ def job_cube(request, pk):
         raise ValidationError("The orbital calculation took too long.") from e
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+class FinderSerializer(serializers.Serializer):
+    title = serializers.CharField(required=False, allow_blank=True, default="")
+    complex_xyz = serializers.CharField(trim_whitespace=False)
+    reactants = serializers.ListField(
+        child=serializers.DictField(), required=False, default=list, max_length=3
+    )
+    approach = serializers.ChoiceField(choices=["bond", "concerted", "dihedral", "direct"])
+    atoms = serializers.ListField(
+        child=serializers.IntegerField(min_value=0), required=False, default=list, max_length=4
+    )
+    atoms2 = serializers.ListField(
+        child=serializers.IntegerField(min_value=0), required=False, default=list, max_length=2
+    )
+    scan_start = serializers.FloatField(required=False)
+    scan_end = serializers.FloatField(required=False)
+    steps = serializers.IntegerField(min_value=8, max_value=60, default=20)
+    charge = serializers.IntegerField(default=0)
+    multiplicity = serializers.IntegerField(default=1, min_value=1)
+    solvent = serializers.CharField(required=False, allow_blank=True, default="")
+    method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
+
+
+@api_view(["POST"])
+def start_finder(request):
+    """Find the TS and the minima it connects: scan (or a TS guess) → P-RFO TS, verified →
+    quasi-IRC to the reaction complex and the product → energy profile."""
+    import uuid
+
+    s = FinderSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    if not compute.binary("xtb"):
+        raise ValidationError("xtb is not installed on this server.")
+    xyz = d["complex_xyz"]
+    try:
+        n = int(xyz.strip().splitlines()[0])
+    except (ValueError, IndexError) as e:
+        raise ValidationError({"complex_xyz": "Not an XYZ geometry."}) from e
+    atoms, approach = d["atoms"], d["approach"]
+    if any(not 0 <= i < n for i in atoms + d["atoms2"]):
+        raise ValidationError({"atoms": "Atoms outside the structure."})
+    need = {"bond": 2, "concerted": 2, "dihedral": 4}
+    if approach in need and len(atoms) != need[approach]:
+        raise ValidationError({"atoms": f"This approach needs {need[approach]} atoms."})
+    if approach == "concerted" and len(d["atoms2"]) != 2:
+        raise ValidationError({"atoms2": "Pick the second forming bond (2 atoms)."})
+    finder = str(uuid.uuid4())
+    base = {
+        "method": d["method"],
+        "solvent": d["solvent"] or None,
+        "nprocs": 4,
+        "charge": d["charge"],
+        "multiplicity": d["multiplicity"],
+        "spinpol": d["multiplicity"] > 1 or None,
+        "finder": finder,
+    }
+    bonds = []
+    if approach in ("bond", "concerted"):
+        bonds.append(atoms)
+    if approach == "concerted":
+        bonds.append(d["atoms2"])
+    if approach == "direct" and len(atoms) == 2:
+        bonds.append(atoms)
+    specs = []
+    for k, r in enumerate(d["reactants"]):
+        rx = str(r.get("xyz", ""))
+        if not rx.strip():
+            continue
+        specs.append(
+            {
+                "kind": "xtb_hess",
+                "xyz": rx,
+                "options": {
+                    "role": "reactant",
+                    "independent": True,
+                    "charge": int(r.get("charge", 0)),
+                    "multiplicity": int(r.get("multiplicity", 1)),
+                    "spinpol": int(r.get("multiplicity", 1)) > 1 or None,
+                },
+            }
+        )
+        specs[-1]["title"] = r.get("label") or f"reactant {k + 1}"
+    title = d["title"] or "Reaction"
+    if approach == "direct":
+        specs.append(
+            {
+                "kind": "xtb_ts",
+                "xyz": xyz,
+                "options": {
+                    "role": "ts",
+                    "auto_irc": True,
+                    "independent": True,
+                    "ts_coordinate": atoms or None,
+                    "bonds": bonds,
+                },
+            }
+        )
+    else:
+        if approach == "dihedral":
+            scan = {
+                "atoms": atoms,
+                "scan_steps": d["steps"],
+                "scan_start": d.get("scan_start", -180),
+            }
+            if d.get("scan_end") is not None:
+                scan["scan_end"] = d["scan_end"]
+        else:
+            if d.get("scan_start") is None or d.get("scan_end") is None:
+                raise ValidationError("Give the start and end distances of the scan.")
+            scan = {
+                "atoms": atoms,
+                "scan_start": d["scan_start"],
+                "scan_end": d["scan_end"],
+                "scan_steps": d["steps"],
+            }
+            if approach == "concerted":
+                scan["atoms2"] = d["atoms2"]
+        check_scan(scan, n)
+        specs.append(
+            {
+                "kind": "xtb_scan",
+                "xyz": xyz,
+                "options": {
+                    **scan,
+                    "role": "scan",
+                    "auto_ts": True,
+                    "independent": True,
+                    "bonds": bonds,
+                },
+            }
+        )
+    wf, jobs = _chain(request.user, specs, title, "", base)
+    for sp, j in zip(specs, jobs, strict=True):
+        if sp.get("title"):
+            j.title = f"{title}: {sp['title']}"
+            j.save(update_fields=["title"])
+    return Response({"finder": finder, "jobs": [str(j.id) for j in jobs]}, status=201)
+
+
+@api_view(["GET"])
+def finder_status(request, finder):
+    from . import finder as f
+
+    return Response(f.status(str(finder), request.user))

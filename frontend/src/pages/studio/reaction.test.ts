@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseXyzMol, placeComplex, placeConcerted } from './ReactionBuilder'
+import { parseXyzMol, placeComplex, placeConcerted } from './rxngeom'
 
 const MEBR = parseXyzMol('5\nCH3Br\nC 0 0 0\nBr 0 0 1.95\nH 1.03 0 -0.36\nH -0.515 0.892 -0.36\nH -0.515 -0.892 -0.36\n')
 const CL = parseXyzMol('1\nCl\nCl 0 0 0\n')

@@ -19,6 +19,17 @@ from django.conf import settings
 from django.db import close_old_connections, transaction
 from django.utils import timezone
 
+
+def _run_low(args, **kw):
+    """Run a calculation at reduced CPU priority, so the website and the local assistant stay
+    responsive while xtb is busy (below-normal on Windows, nice 10 elsewhere)."""
+    if os.name == "nt":
+        kw.setdefault("creationflags", 0x00004000)  # BELOW_NORMAL_PRIORITY_CLASS
+    else:
+        kw.setdefault("preexec_fn", lambda: os.nice(10))  # noqa: PLW1509
+    return subprocess.run(args, **kw)  # noqa: S603 - callers pass fixed argument lists
+
+
 MAX_ATOMS = 200
 TIMEOUT = {
     "xtb_sp": 10 * 60,
@@ -117,7 +128,7 @@ def _args(job) -> list[str]:
     o = job.options or {}
     chrg, uhf = str(int(o.get("charge", 0))), str(max(0, int(o.get("multiplicity", 1)) - 1))
     solv = ["--alpb", str(o["solvent"])] if o.get("solvent") else []
-    nprocs = str(max(1, min(int(o.get("nprocs", 4)), os.cpu_count() or 4)))
+    nprocs = str(max(1, min(int(o.get("nprocs", 4)), (os.cpu_count() or 4) // MAX_PARALLEL)))
     spin = ["--tblite", "--spinpol"] if o.get("spinpol") else []
     if job.kind in XTB_KINDS:
         level = o.get("level", "tight")
@@ -285,6 +296,33 @@ def _coordinate(xyz: str, atoms: list[int]) -> float | None:
     return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
 
 
+def ts_candidates(energies: list[float]) -> list[int]:
+    """Scan points worth a TS search, best first.
+
+    The bond really forms or breaks where the energy falls most steeply; the TS is the last
+    local maximum before that drop. A higher maximum earlier in the scan is usually a
+    conformational change (a chain folding over), so it only comes later in the list.
+    """
+    n = len(energies)
+    if n < 3:
+        return list(range(n))
+    maxima = [
+        i
+        for i in range(1, n - 1)
+        if energies[i] >= energies[i - 1] and energies[i] >= energies[i + 1]
+    ]
+    drops = [(energies[i] - energies[i + 1], i) for i in range(n - 1)]
+    steep = max(drops)[1]  # the step with the largest energy decrease
+    before = [i for i in maxima if i <= steep]
+    first = max(before) if before else (max(range(n), key=lambda i: energies[i]))
+    rest = sorted((i for i in maxima if i != first), key=lambda i: -energies[i])
+    out = [first, *rest]
+    glob = max(range(n), key=lambda i: energies[i])
+    if glob not in out:
+        out.append(glob)
+    return out[:4]
+
+
 def _read_linear_scan(frames: list[dict], kind: str, atoms: list[int], o: dict) -> dict:
     """A bond or angle scan from reactant towards product: barrier from the start, reaction
     energy to the end, and the highest point as the TS guess."""
@@ -300,16 +338,19 @@ def _read_linear_scan(frames: list[dict], kind: str, atoms: list[int], o: dict) 
         )
     i_max = max(range(len(pts)), key=lambda i: pts[i]["energy"])
     i_min = min(range(len(pts)), key=lambda i: pts[i]["energy"])
+    candidates = ts_candidates([p["energy"] for p in pts])
     method = METHOD_LABEL.get(o.get("method", "gfn2"), "GFN2-xTB")
     return {
+        "ts_candidates": candidates,
         "scan_type": kind,
         "unit": "Å" if kind == "distance" else "°",
         "method": method,
         "linear_points": pts,
         "barrier_kcal": round(pts[i_max]["energy"], 2),
         "reaction_kcal": round(pts[-1]["energy"], 2),
-        "ts_index": i_max,
-        "ts_value": pts[i_max]["x"],
+        "ts_index": candidates[0] if candidates else i_max,
+        "ts_value": pts[candidates[0] if candidates else i_max]["x"],
+        "highest_index": i_max,
         "min_index": i_min,
         "xyz_max": frames[i_max]["xyz"],
         "xyz_min": frames[i_min]["xyz"],
@@ -373,15 +414,31 @@ def _run_stda(job, work: Path) -> None:
         timeout=TIMEOUT["uvvis"],
         env=env,
     )
-    solv = ["-gbsa", str(o["solvent"])] if o.get("solvent") else []
+    # xtb4stda has GBSA parameters for these solvents (water is called h2o)
+    gbsa = {
+        "water": "h2o",
+        "h2o": "h2o",
+        "acetone": "acetone",
+        "acetonitrile": "acetonitrile",
+        "benzene": "benzene",
+        "ch2cl2": "ch2cl2",
+        "chcl3": "chcl3",
+        "cs2": "cs2",
+        "dmso": "dmso",
+        "ether": "ether",
+        "methanol": "methanol",
+        "thf": "thf",
+        "toluene": "toluene",
+    }.get(str(o.get("solvent") or "").lower())
+    solv = ["-gbsa", gbsa] if gbsa else []
     try:
         # fixed argument lists, no shell
         wfn_args = [binary("xtb4stda"), "input.xyz", "-chrg", chrg, "-uhf", uhf, *solv]
-        a = subprocess.run(wfn_args, **run)  # noqa: S603
+        a = _run_low(wfn_args, **run)  # noqa: S603
         b = None
         if a.returncode == 0:
-            stda_args = [binary("stda"), "-xtb", "-e", str(float(o.get("ev_max", 8.0)))]
-            b = subprocess.run(stda_args, **run)  # noqa: S603
+            stda_args = [binary("stda"), "-xtb", "-e", str(float(o.get("ev_max", 10.0)))]
+            b = _run_low(stda_args, **run)  # noqa: S603
         log = (a.stdout or "") + "\n--- stda ---\n" + ((b.stdout or "") if b else "")
         job.log = log[-200_000:]
         if b is None or b.returncode != 0:
@@ -392,7 +449,7 @@ def _run_stda(job, work: Path) -> None:
             job.results = {"excitations": exc[:60], "method": "sTDA-xTB"}
             job.result_xyz = job.input_xyz
             if exc:
-                bright = max(exc, key=lambda e: e["f"])
+                bright = max([e for e in exc if e["nm"] >= 200] or exc, key=lambda e: e["f"])
                 job.results.update(
                     {
                         "s1_ev": exc[0]["ev"],
@@ -468,7 +525,7 @@ def _attempt(job, xyz: str, sub: Path) -> dict | None:
         base = [a for a in _args(job)[2:] if a != "--hess"]
 
         def run_xtb(extra):
-            r = subprocess.run(  # noqa: S603 - fixed argument list
+            r = _run_low(  # noqa: S603 - fixed argument list
                 [binary("xtb"), "geom.xyz", *extra, *base],
                 cwd=sub,
                 capture_output=True,
@@ -486,7 +543,7 @@ def _attempt(job, xyz: str, sub: Path) -> dict | None:
         res = tsopt.optimise_ts(xyz, run_xtb, sub, coordinate=coord, max_iter=80)
         geom = res["xyz"]
         (sub / "input.xyz").write_text(geom, encoding="utf-8")
-    proc = subprocess.run(  # noqa: S603 - fixed argument list
+    proc = _run_low(  # noqa: S603 - fixed argument list
         _args(job),
         cwd=sub,
         capture_output=True,
@@ -611,7 +668,7 @@ def _run_ts_optimisation(job, work: Path) -> None:
     base = [a for a in _args(job)[2:] if a != "--hess"]  # method, charge, spin, solvent...
 
     def run_xtb(extra: list[str]) -> str:
-        proc = subprocess.run(  # noqa: S603 - fixed argument list
+        proc = _run_low(  # noqa: S603 - fixed argument list
             [binary("xtb"), "geom.xyz", *extra, *base],
             cwd=work,
             capture_output=True,
@@ -738,7 +795,7 @@ def run_job(job_id) -> None:
             return
         if job.kind == "xtb_scan":
             (work / "scan.inp").write_text(scan_input(job.options or {}))
-        proc = subprocess.run(  # noqa: S603 - args are a fixed list built above
+        proc = _run_low(  # noqa: S603 - args are a fixed list built above
             _args(job),
             cwd=work,
             capture_output=True,
@@ -836,6 +893,12 @@ def run_job(job_id) -> None:
             advance(job)
         except Exception:  # noqa: BLE001, S110 - a broken chain must not kill the worker
             pass
+        try:
+            from .finder import on_finished
+
+            on_finished(job)
+        except Exception:  # noqa: BLE001, S110 - a finder step must not kill the worker
+            pass
         if job.kind == "xtb_scan" and (job.options or {}).get("auto_profile"):
             try:
                 from .studio_views import continue_profile
@@ -844,6 +907,15 @@ def run_job(job_id) -> None:
             except Exception:  # noqa: BLE001, S110
                 pass
         close_old_connections()
+
+
+MAX_PARALLEL = int(os.environ.get("CHEMTLAB_MAX_PARALLEL_JOBS", "2"))
+_slots = threading.Semaphore(MAX_PARALLEL)
+
+
+def _queued(job_id) -> None:
+    with _slots:
+        run_job(job_id)
 
 
 def dispatch(job) -> None:
@@ -857,7 +929,7 @@ def dispatch(job) -> None:
             from .tasks import run_compute_job
 
             run_compute_job.delay(str(job.id))
-        else:  # development without a broker
-            threading.Thread(target=run_job, args=(job.id,), daemon=True).start()
+        else:  # development without a broker: a small queue, at most MAX_PARALLEL at once
+            threading.Thread(target=_queued, args=(job.id,), daemon=True).start()
 
     transaction.on_commit(start)

@@ -139,3 +139,47 @@ A quick xtb single point on the geometry writes the orbitals, and CheMTlab evalu
 
 ## Calculations without a structure
 The **Calculations** section at the bottom of the studio is always there. It lists every calculation you have run, with its results, frames, modes and orbitals. Any geometry from it can start a new workflow without entering a molecule first.
+
+## Two-reactant studies (A + B)
+**Calculations → Two reactants (A + B)** is the planner for bimolecular chemistry.
+
+1. **Reactants:** type a SMILES, **draw** in the editor, or take an optimised geometry **from a past calculation**, for A and for B, with charge and multiplicity (open-shell species run spin-polarised). Presets cover SN2, Diels–Alder (butadiene + acrolein), Michael addition, radical (Giese) addition, HAT (t-BuO• + THF) and an aldol.
+2. **What to compute** (tick what you need, then **Run selected**):
+   - *For each reactant:* conformer search (CREST), verified opt + freq, reactivity descriptors (vertical IP/EA and Fukui indices), excited states (E_T, phosphorescence, UV-Vis and fluorescence with sTDA-xTB), redox potentials.
+   - *For the pair:* the FMO / conceptual-DFT analysis, the reactant complex, the full reaction profile.
+3. **Reactivity analysis**, from the descriptors:
+   - μ, η and ω for each reactant;
+   - the direction and size of electron flow (ΔN), which partner is the electrophile, and Δω (polar vs non-polar reaction);
+   - the dominant frontier interaction (IP(A)−EA(B) vs IP(B)−EA(A)), i.e. normal vs inverse electron demand;
+   - **the suggested bonding atoms**: the largest f⁻ on the nucleophile meeting the largest f⁺ on the electrophile, f⁰ for radicals, and the top two sites for concerted cycloadditions. **Use the suggested atoms** places B accordingly.
+4. **Reacting atoms and the reactant complex:** adjust by clicking, set the distance and rotation, and run the reaction profile.
+
+Jobs wait in a queue and run two at a time on the server (`CHEMTLAB_MAX_PARALLEL_JOBS`), so a large plan does not overload it. Each user can have up to ten waiting or running.
+
+## UV-Vis with sTDA-xTB
+With `stda` and `xtb4stda` installed (official Linux binaries from github.com/grimme-lab/xtb4stda; set `CHEMTLAB_STDA` and `CHEMTLAB_XTB4STDA`, and `XTB4STDAHOME` to the folder with the `.param_stda*` files), UV-Vis is available as a workflow step and in the excited-state calculation. On a Windows workstation the Linux binaries run through WSL via two small `.cmd` launchers. Benzene's lowest excited state comes out at 5.00 eV / 248 nm (experiment about 4.9 eV / 254 nm).
+
+## Find a TS (step by step)
+**Calculations → Find a TS** finds a transition state in four touch-friendly steps:
+1. **What do you have?** Two reactants (draw, type or pick from your calculations), one molecule (intramolecular), a reaction complex you already computed, or a TS guess.
+2. **How to look for it?** Form or break a bond, two bonds at once (concerted cycloadditions), rotate around a bond (a dihedral), or optimise the guess directly.
+3. **Tap the atoms** in 3D. CheMTlab works out whether the bond forms or breaks and proposes the end distance; for two reactants, sliders set their distance and orientation.
+4. **Find it.** One button runs the whole chain, each step starting by itself:
+   - the separated reactants (for the profile);
+   - a relaxed scan;
+   - P-RFO from the best scan point, verified to have exactly one imaginary mode;
+   - a check that this mode really moves the forming or breaking bond(s);
+   - a quasi-IRC: the TS displaced along the imaginary mode both ways and optimised;
+   - the minima labelled reaction complex and product, and the profile.
+
+How CheMTlab avoids false TSs:
+- **The TS guess** is the last local maximum before the steepest energy drop, where the bond really forms. An earlier, higher maximum is usually a conformational change (e.g. a chain folding over) and is only a fallback.
+- **A TS whose imaginary mode barely moves the bond** (a torsion, a rotor) is rejected, and the next candidate point is tried automatically.
+
+Worked example, the 5-hexenyl radical 5-exo cyclisation (open shell):
+- **TS:** C···C 2.47 Å, 168i cm⁻¹, the mode on the forming bond.
+- **Quasi-IRC:** the reaction complex at 2.68 Å and the cyclopentylmethyl radical at 1.55 Å (ΔE −28.8 kcal/mol).
+- **Barrier:** GFN2-xTB puts it near zero, against about 10 kcal/mol from experiment. Like cycloadditions, radical additions need DFT single points on the xTB structures for meaningful barriers.
+
+## Responsiveness
+Calculations run at reduced CPU priority (below normal on Windows, nice 10 elsewhere), with a fair share of cores each, so the website and the local assistant stay responsive while xtb works. In development, calculations interrupted by a server restart are resumed automatically.

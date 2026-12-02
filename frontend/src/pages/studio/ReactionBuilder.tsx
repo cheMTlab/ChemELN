@@ -1,141 +1,134 @@
-/** Bimolecular reaction profiles: place B against A in 3D, pick the forming bond(s), run.
- * The server optimises A and B, scans the forming bond(s) from the reactant complex, then
- * optimises (and verifies) RC, TS and PC and assembles the profile. */
-import { Alert, Badge, Box, Button, Card, Group, NumberInput, Select, SimpleGrid, Slider, Stack, Switch, Text, TextInput } from '@mantine/core'
-import { IconArrowsJoin, IconPlayerPlay } from '@tabler/icons-react'
+/** Two-reactant studies: draw or pick A and B, choose what to compute for each and for the
+ * pair (descriptors, FMO / conceptual-DFT analysis, excited states, redox, complex, full
+ * reaction profile), then place B against A in 3D and run the profile. */
+import { Alert, Badge, Box, Button, Card, Checkbox, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Slider, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { IconArrowsJoin, IconBulb, IconPencil, IconPlayerPlay, IconSparkles } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { api, post } from '../../api/client'
 import type { ComputeJob, StudioResult } from '../../api/modules'
 import type { Page } from '../../api/types'
+import { useApp } from '../../components/context'
 import { notifyError, notifyOk } from '../../components/pickers'
+import StructureEditorModal from '../../components/StructureEditorModal'
 import { energeticSpan, Profile } from './Mechanism'
+import { ExcitedResults } from './Properties'
+import { PhotoredoxResults } from './Photoredox'
+import { type Descriptors, pairAnalysis } from './reactivity'
+import { type Mol, parseXyzMol, placeComplex, placeConcerted, RADII, toXyz, type Vec } from './rxngeom'
 import Viewer3D from './Viewer3D'
 
-type Vec = [number, number, number]
-type Mol = { sym: string[]; pos: Vec[]; charge: number; mult: number; label: string }
+export { bestTheta, parseXyzMol, placeComplex, placeConcerted, toXyz } from './rxngeom'
 
-const RADII: Record<string, number> = { H: 0.31, C: 0.76, N: 0.71, O: 0.66, F: 0.57, P: 1.07, S: 1.05, Cl: 1.02, Br: 1.2, I: 1.39, B: 0.84, Si: 1.11 }
-const SOLVENTS = ['acetonitrile', 'water', 'methanol', 'dmso', 'dmf', 'ch2cl2', 'thf', 'toluene', 'benzene', 'hexane']
+const SOLVENTS = ['acetonitrile', 'water', 'methanol', 'dmso', 'dmf', 'ch2cl2', 'chcl3', 'thf', 'toluene', 'benzene', 'hexane']
+const MONO = 'ui-monospace, Menlo, monospace'
+const PRESETS: { label: string; a: string; b: string; concerted?: boolean; hint: string }[] = [
+  { label: 'SN2', a: 'CBr', b: '[Cl-]', hint: 'Cl⁻ attacks C, backside to Br' },
+  { label: 'Diels–Alder', a: 'C=CC=C', b: 'C=CC=O', concerted: true, hint: 'butadiene + acrolein: normal electron demand' },
+  { label: 'Michael addition', a: 'C=CC(=O)C', b: '[O-]C', hint: 'methoxide adds to the β-carbon of MVK' },
+  { label: 'Radical addition', a: '[CH3]', b: 'C=CC#N', hint: 'methyl radical + acrylonitrile (Giese)' },
+  { label: 'HAT', a: '[O]C(C)(C)C', b: 'C1CCOC1', hint: 't-BuO• abstracts H from THF (α to O)' },
+  { label: 'Aldol (enolate)', a: 'C=C([O-])C', b: 'CC=O', hint: 'acetone enolate + acetaldehyde' },
+]
 
-const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-const mul = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k]
-const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-const norm = (a: Vec): Vec => { const l = Math.hypot(...a) || 1; return mul(a, 1 / l) }
-const dist = (a: Vec, b: Vec) => Math.hypot(...sub(a, b))
-/** Rodrigues rotation of v about a unit axis k by angle t. */
-const rot = (v: Vec, k: Vec, t: number): Vec => add(add(mul(v, Math.cos(t)), mul(cross(k, v), Math.sin(t))), mul(k, dot(k, v) * (1 - Math.cos(t))))
-const centroid = (p: Vec[]): Vec => mul(p.reduce((s, x) => add(s, x), [0, 0, 0] as Vec), 1 / p.length)
+export type Reactant = { source: 'smiles' | 'job'; smiles: string; jobId: string | null; charge: number | null; mult: number | null }
+type Plan = { conformers: boolean; opt: boolean; descriptors: boolean; excited: boolean; redox: boolean; analysis: boolean; complex: boolean; profile: boolean }
 
-export function parseXyzMol(xyz: string, charge = 0, mult = 1, label = ''): Mol {
-  const lines = xyz.trim().split('\n')
-  const n = parseInt(lines[0], 10)
-  const sym: string[] = [], pos: Vec[] = []
-  for (const l of lines.slice(2, 2 + n)) { const p = l.trim().split(/\s+/); sym.push(p[0]); pos.push([+p[1], +p[2], +p[3]]) }
-  return { sym, pos, charge, mult, label }
-}
-export const toXyz = (sym: string[], pos: Vec[], title: string) => `${sym.length}\n${title}\n${sym.map((s, i) => `${s} ${pos[i].map((v) => v.toFixed(6)).join(' ')}`).join('\n')}\n`
-
-/** Place B so that its atom b faces A's atom a along A's outward direction, at distance d,
- * then rotate B about that axis by theta (radians). */
-export function placeComplex(A: Mol, B: Mol, a: number, b: number, d: number, theta: number): Vec[] {
-  let uA = sub(A.pos[a], centroid(A.pos))
-  uA = Math.hypot(...uA) < 1e-3 ? [0, 0, 1] : norm(uA)
-  let uB = sub(B.pos[b], centroid(B.pos))
-  uB = Math.hypot(...uB) < 1e-3 ? [0, 0, 1] : norm(uB)
-  const target = mul(uA, -1)
-  // rotation taking uB onto -uA
-  const axis = cross(uB, target)
-  const s = Math.hypot(...axis), c = dot(uB, target)
-  const k: Vec = s < 1e-6 ? (Math.abs(uB[0]) < 0.9 ? norm(cross(uB, [1, 0, 0])) : norm(cross(uB, [0, 1, 0]))) : mul(axis, 1 / s)
-  const ang = s < 1e-6 ? (c > 0 ? 0 : Math.PI) : Math.atan2(s, c)
-  const bAtom = B.pos[b]
-  return B.pos.map((p) => {
-    let v = rot(sub(p, bAtom), k, ang)
-    v = rot(v, uA, theta)
-    return add(add(A.pos[a], mul(uA, d)), v)
-  })
-}
-
-/** Local plane normal of a molecule at a pair of atoms: from the atom farthest from their line. */
-function pairNormal(M: Mol, i: number, j: number): Vec {
-  const e = norm(sub(M.pos[j], M.pos[i]))
-  let best: Vec | null = null, bd = 0.3
-  M.pos.forEach((p, k) => {
-    if (k === i || k === j) return
-    const v = sub(p, M.pos[i])
-    const perp = sub(v, mul(e, dot(v, e)))
-    if (Math.hypot(...perp) > bd) { bd = Math.hypot(...perp); best = perp }
-  })
-  const ref: Vec = best ?? (Math.abs(e[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0])
-  return norm(cross(e, ref))
-}
-
-/** Face-to-face approach for a concerted cycloaddition: B's pair (b, b2) is laid parallel
- * over A's pair (a, a2), the two π-faces facing each other, midpoints d apart; then B is
- * turned by theta about the approach normal. */
-export function placeConcerted(A: Mol, B: Mol, a: number, b: number, a2: number, b2: number, d: number, theta = 0): Vec[] {
-  const e1 = norm(sub(A.pos[a2], A.pos[a])), e3 = pairNormal(A, a, a2), e2 = cross(e3, e1)
-  const f1 = norm(sub(B.pos[b2], B.pos[b])), f3 = pairNormal(B, b, b2), f2 = cross(f3, f1)
-  const midA = mul(add(A.pos[a], A.pos[a2]), 0.5), midB = mul(add(B.pos[b], B.pos[b2]), 0.5)
-  // put B on the side of A's face that points away from A's own centre
-  const side = dot(sub(centroid(A.pos), midA), e3) > 0 ? -1 : 1
-  const n = mul(e3, side)
-  const tgt: [Vec, Vec, Vec] = [e1, mul(e2, -side), mul(e3, -side)] // f1, f2, f3 map onto these
-  return B.pos.map((p) => {
-    const v = sub(p, midB)
-    const c: Vec = [dot(v, f1), dot(v, f2), dot(v, f3)]
-    let w = add(add(mul(tgt[0], c[0]), mul(tgt[1], c[1])), mul(tgt[2], c[2]))
-    w = rot(w, n, theta)
-    return add(add(midA, mul(n, d)), w)
-  })
-}
-
-/** Rotation about the approach axis that brings a second pair of atoms closest (concerted). */
-export function bestTheta(A: Mol, B: Mol, a: number, b: number, d: number, a2: number, b2: number) {
-  let best = 0, bd = Infinity
-  for (let deg = 0; deg < 360; deg += 3) {
-    const p = placeComplex(A, B, a, b, d, (deg * Math.PI) / 180)
-    const x = dist(A.pos[a2], p[b2])
-    if (x < bd) { bd = x; best = deg }
-  }
-  return best
-}
-
-function useMolecule(smiles: string) {
-  return useQuery({
-    queryKey: ['rxn-mol', smiles],
-    queryFn: () => post<StudioResult>('/api/chem/studio/', { structure: smiles, outputs: ['ids', 'xyz'] }),
-    enabled: smiles.trim().length > 0,
+export function useGeometry(r: Reactant, jobs: ComputeJob[]) {
+  const q = useQuery({
+    queryKey: ['rxn-mol', r.smiles],
+    queryFn: () => post<StudioResult>('/api/chem/studio/', { structure: r.smiles, outputs: ['ids', 'xyz'] }),
+    enabled: r.source === 'smiles' && r.smiles.trim().length > 0,
     staleTime: Infinity,
     retry: false,
   })
+  if (r.source === 'job') {
+    const j = jobs.find((x) => x.id === r.jobId)
+    if (!j) return { xyz: '', charge: 0, mult: 1, label: '', smiles: '', error: false, molfile: '' }
+    return { xyz: j.result_xyz || j.input_xyz, charge: r.charge ?? Number(j.options?.charge ?? 0), mult: r.mult ?? Number(j.options?.multiplicity ?? 1), label: j.title || j.smiles, smiles: j.smiles, error: false, molfile: '' }
+  }
+  return {
+    xyz: q.data?.xyz ?? '', charge: r.charge ?? q.data?.charge ?? 0, mult: r.mult ?? q.data?.multiplicity ?? 1,
+    label: r.smiles, smiles: q.data?.molecules[0]?.smiles ?? r.smiles, error: q.isError, molfile: q.data?.molecules[0]?.molfile ?? '',
+  }
+}
+
+export function ReactantCard({ name, r, set, geom, jobs, editorKind }: {
+  name: 'A' | 'B'; r: Reactant; set: (r: Reactant) => void; geom: ReturnType<typeof useGeometry>; jobs: ComputeJob[]; editorKind: string
+}) {
+  const [drawing, setDrawing] = useState(false)
+  const done = jobs.filter((j) => j.status === 'done' && (j.result_xyz || j.input_xyz) && j.kind !== 'xtb_scan')
+  return (
+    <Card withBorder padding="xs">
+      <Group justify="space-between" mb={4}>
+        <Text fw={700}>Reactant {name}</Text>
+        <SegmentedControl size="xs" value={r.source} onChange={(v) => set({ ...r, source: v as Reactant['source'], charge: null, mult: null })} data={[{ value: 'smiles', label: 'Draw / SMILES' }, { value: 'job', label: 'From a calculation' }]} />
+      </Group>
+      {r.source === 'smiles' ? (
+        <Group gap="xs" align="end" wrap="nowrap">
+          <TextInput size="xs" style={{ flex: 1 }} label="SMILES" value={r.smiles} onChange={(e) => set({ ...r, smiles: e.target.value, charge: null, mult: null })} error={geom.error ? 'not a structure' : undefined} />
+          <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => setDrawing(true)}>Draw</Button>
+        </Group>
+      ) : (
+        <Select size="xs" label="Optimised geometry from your calculations" searchable placeholder="pick a finished calculation" value={r.jobId} onChange={(v) => set({ ...r, jobId: v, charge: null, mult: null })}
+          data={done.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.verified ? ' ✓' : ''} · q${j.options?.charge ?? 0} m${j.options?.multiplicity ?? 1}` }))} />
+      )}
+      <Group gap="xs" mt={6}>
+        <NumberInput size="xs" w={90} label="Charge" value={geom.charge} onChange={(x) => set({ ...r, charge: Number(x) || 0 })} />
+        <NumberInput size="xs" w={110} label="Multiplicity" min={1} value={geom.mult} onChange={(x) => set({ ...r, mult: Number(x) || 1 })} />
+        {geom.mult > 1 && <Badge mt={18} color="grape" variant="light">open shell</Badge>}
+      </Group>
+      <StructureEditorModal opened={drawing} onClose={() => setDrawing(false)} editorKind={editorKind} initialMolfile={geom.molfile || undefined} title={`Draw reactant ${name}`}
+        onSubmit={async (mol) => {
+          try {
+            const res = await post<{ smiles: string }>('/api/chem/analyse/', { structure: mol })
+            set({ ...r, source: 'smiles', smiles: res.smiles, charge: null, mult: null })
+          } catch (e) { notifyError(e) }
+        }} />
+    </Card>
+  )
+}
+
+/** Descriptor results of a reactant's workflow (IP/EA job and Fukui job). */
+function descriptorsOf(jobs: ComputeJob[], wf: string | null, radical: boolean): Descriptors | null {
+  if (!wf) return null
+  const mine = jobs.filter((j) => j.workflow === wf)
+  const ip = mine.find((j) => j.kind === 'xtb_ipea' && j.status === 'done')
+  const fk = mine.find((j) => j.kind === 'xtb_fukui' && j.status === 'done')
+  if (!ip?.results?.ip_ev || ip.results.ea_ev == null) return null
+  return { ip: ip.results.ip_ev, ea: ip.results.ea_ev, fukui: fk?.results?.fukui, radical }
 }
 
 export default function ReactionBuilder() {
+  const { config } = useApp()
   const qc = useQueryClient()
-  const [sa, setSa] = useState('CBr')
-  const [sb, setSb] = useState('[Cl-]')
-  const ra = useMolecule(sa)
-  const rb = useMolecule(sb)
-  const [qa, setQa] = useState<number | null>(null)
-  const [qb, setQb] = useState<number | null>(null)
-  const A = useMemo(() => (ra.data?.xyz ? parseXyzMol(ra.data.xyz, qa ?? ra.data.charge, ra.data.multiplicity, sa) : null), [ra.data, qa, sa])
-  const B = useMemo(() => (rb.data?.xyz ? parseXyzMol(rb.data.xyz, qb ?? rb.data.charge, rb.data.multiplicity, sb) : null), [rb.data, qb, sb])
-  const [pick, setPick] = useState<number[]>([]) // complex indices: a, b(+nA), a2, b2(+nA)
+  const jobsQ = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), refetchInterval: 5000 })
+  const jobs = jobsQ.data?.results ?? []
+  const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ xtb: boolean; crest: boolean; stda: boolean }>('/api/chem/compute/availability/') })
+  const [ra, setRa] = useState<Reactant>({ source: 'smiles', smiles: 'CBr', jobId: null, charge: null, mult: null })
+  const [rb, setRb] = useState<Reactant>({ source: 'smiles', smiles: '[Cl-]', jobId: null, charge: null, mult: null })
+  const ga = useGeometry(ra, jobs)
+  const gb = useGeometry(rb, jobs)
+  const A = useMemo<Mol | null>(() => (ga.xyz ? parseXyzMol(ga.xyz, ga.charge, ga.mult, ga.label) : null), [ga.xyz, ga.charge, ga.mult, ga.label])
+  const B = useMemo<Mol | null>(() => (gb.xyz ? parseXyzMol(gb.xyz, gb.charge, gb.mult, gb.label) : null), [gb.xyz, gb.charge, gb.mult, gb.label])
+  const [plan, setPlan] = useState<Plan>({ conformers: false, opt: true, descriptors: true, excited: false, redox: false, analysis: true, complex: false, profile: true })
+  const [solvent, setSolvent] = useState<string | null>(null)
+  const [title, setTitle] = useState('')
+  const [runs, setRuns] = useState<{ a?: string; b?: string; exA?: string; exB?: string; rdA?: string; rdB?: string; profile?: string }>(() => {
+    try { return JSON.parse(localStorage.getItem('ct-rxn-runs') || '{}') } catch { return {} }
+  })
+  useEffect(() => { localStorage.setItem('ct-rxn-runs', JSON.stringify(runs)) }, [runs])
+  // placement
+  const [pick, setPick] = useState<number[]>([])
   const [concerted, setConcerted] = useState(false)
   const [d, setD] = useState<number | ''>(3.2)
   const [deg, setDeg] = useState(0)
   const [dEnd, setDEnd] = useState<number | ''>('')
   const [steps, setSteps] = useState<number | ''>(18)
-  const [solvent, setSolvent] = useState<string | null>(null)
-  const [title, setTitle] = useState('')
-  const [wf, setWf] = useState<string | null>(null)
-
   const nA = A?.sym.length ?? 0
+  useEffect(() => { setPick([]) }, [ga.xyz, gb.xyz])
+
   const pairs = useMemo(() => {
     const p: [number, number][] = []
     for (let i = 0; i + 1 < pick.length; i += 2) p.push([pick[i], pick[i + 1] - nA])
@@ -144,9 +137,8 @@ export default function ReactionBuilder() {
   const placed = useMemo(() => {
     if (!A || !B) return null
     if (!pairs.length) {
-      // side by side so atoms can be picked
       const wA = Math.max(...A.pos.map((p) => p[0])) - Math.min(...B.pos.map((p) => p[0])) + 4
-      return B.pos.map((p) => add(p, [wA, 0, 0] as Vec))
+      return B.pos.map((p) => [p[0] + wA, p[1], p[2]] as Vec)
     }
     const [a, b] = pairs[0]
     if (concerted && pairs[1]) return placeConcerted(A, B, a, b, pairs[1][0], pairs[1][1], Number(d || 3.2), (deg * Math.PI) / 180)
@@ -155,96 +147,216 @@ export default function ReactionBuilder() {
   const complexXyz = A && B && placed ? toXyz([...A.sym, ...B.sym], [...A.pos, ...placed], 'reactant complex') : ''
   const onPick = (i: number) => {
     const want = pick.length % 2 === 0 ? 'A' : 'B'
-    if ((want === 'A' && i >= nA) || (want === 'B' && i < nA)) { notifyError(new Error(`Pick an atom of ${want === 'A' ? 'molecule A (left)' : 'molecule B'} next`)); return }
+    if ((want === 'A' && i >= nA) || (want === 'B' && i < nA)) { notifyError(new Error(`Pick an atom of ${want === 'A' ? 'A (left)' : 'B'} next`)); return }
     const max = concerted ? 4 : 2
-    const next = pick.length >= max ? [i] : [...pick, i]
-    setPick(next)
-    if (next.length === 4) setDeg(0)
+    setPick(pick.length >= max ? [i] : [...pick, i])
+    if (pick.length + 1 === 4) setDeg(0)
   }
-  const bondLabel = (a: number, bIdx: number) => (A && B ? `${A.sym[a]}${a + 1}(A) ··· ${B.sym[bIdx]}${bIdx + 1}(B)` : '')
   const productLen = pairs.length && A && B ? +(1.05 * ((RADII[A.sym[pairs[0][0]]] ?? 0.8) + (RADII[B.sym[pairs[0][1]]] ?? 0.8))).toFixed(2) : 1.6
 
+  // reactivity analysis from the descriptor jobs
+  const dA = descriptorsOf(jobs, runs.a ?? null, ga.mult > 1)
+  const dB = descriptorsOf(jobs, runs.b ?? null, gb.mult > 1)
+  const analysis = dA && dB ? pairAnalysis(dA, dB, concerted) : null
+  const useSuggested = () => {
+    if (!analysis?.pairs.length) return
+    setPick(analysis.pairs.slice(0, concerted ? 2 : 1).flatMap(([x, y]) => [x, y + nA]))
+    setDeg(0)
+    notifyOk('Suggested reacting atoms placed: adjust distance or rotation if needed')
+  }
+
+  const reactantSteps = () => {
+    const s: { kind: string; start_from?: string; options?: Record<string, unknown> }[] = []
+    if (plan.conformers && avail.data?.crest) s.push({ kind: 'crest', options: { ewin: 6 } })
+    if (plan.opt) s.push({ kind: 'xtb_hess', start_from: 'best' })
+    const base = Math.max(0, s.length - 1)
+    if (plan.descriptors) {
+      s.push({ kind: 'xtb_ipea', start_from: s.length ? `step:${base}` : 'best' })
+      s.push({ kind: 'xtb_fukui', start_from: `step:${base}` })
+    }
+    return s
+  }
+  const startReactant = (name: 'A' | 'B') => {
+    const g = name === 'A' ? ga : gb
+    const r = name === 'A' ? ra : rb
+    const st = reactantSteps()
+    if (!st.length) return Promise.resolve(null)
+    const body = r.source === 'job' || !g.molfile ? { input_xyz: g.xyz } : { structure: g.molfile }
+    return post<ComputeJob[]>('/api/chem/workflows/', {
+      title: `${title || 'reaction'} · ${name}: ${g.label}`, ...body,
+      options: { charge: g.charge, multiplicity: g.mult, solvent: solvent || undefined, spinpol: g.mult > 1 || undefined },
+      steps: st,
+    }).then((j) => j[0]?.workflow ?? null)
+  }
   const run = useMutation({
-    mutationFn: () => post<{ workflow: string }>('/api/chem/reaction-profile/', {
-      title: title || `${sa} + ${sb}`, a_xyz: ra.data!.xyz, b_xyz: rb.data!.xyz, complex_xyz: complexXyz,
-      a_charge: A!.charge, b_charge: B!.charge, a_multiplicity: A!.mult, b_multiplicity: B!.mult,
-      bond: [pairs[0][0], pairs[0][1] + nA], bond2: pairs[1] ? [pairs[1][0], pairs[1][1] + nA] : [],
-      d_start: Number(d || 3.2), d_end: Number(dEnd || productLen), steps: Number(steps || 18), solvent: solvent ?? '',
-      spinpol: A!.mult > 1 || B!.mult > 1,
-    }),
-    onSuccess: (r) => { setWf(r.workflow); notifyOk('Reaction profile started'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
+    mutationFn: async () => {
+      const out: typeof runs = { ...runs }
+      out.a = (await startReactant('A')) ?? undefined
+      out.b = (await startReactant('B')) ?? undefined
+      for (const [name, g] of [['A', ga], ['B', gb]] as const) {
+        if (!g.molfile) continue
+        if (plan.excited) out[name === 'A' ? 'exA' : 'exB'] = (await post<{ workflow: string }>('/api/chem/excited/', { structure: g.molfile, charge: g.charge, solvent: solvent ?? '' })).workflow
+        if (plan.redox) out[name === 'A' ? 'rdA' : 'rdB'] = (await post<{ workflow: string }>('/api/chem/photoredox/', { structure: g.molfile, charge: g.charge, multiplicity: g.mult, solvent: solvent || 'acetonitrile' })).workflow
+      }
+      if (plan.complex && pairs.length) {
+        await post('/api/chem/workflows/', { title: `${title || 'reaction'} · complex`, input_xyz: complexXyz, options: { charge: ga.charge + gb.charge, multiplicity: ga.mult + gb.mult - 1, solvent: solvent || undefined }, steps: [{ kind: 'xtb_hess' }] })
+      }
+      if (plan.profile && pairs.length && (!concerted || pairs.length > 1)) out.profile = (await startProfile()).workflow
+      return out
+    },
+    onSuccess: (o) => { setRuns(o); notifyOk('Calculations queued: they run two at a time'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
-  const optComplex = useMutation({
-    mutationFn: () => post('/api/chem/workflows/', { title: `${title || `${sa} + ${sb}`} · complex`, input_xyz: complexXyz, options: { charge: (A?.charge ?? 0) + (B?.charge ?? 0), multiplicity: (A?.mult ?? 1) + (B?.mult ?? 1) - 1, solvent: solvent || undefined }, steps: [{ kind: 'xtb_hess' }] }),
-    onSuccess: () => { notifyOk('Optimising the complex (with verification)'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
+  const startProfile = () => post<{ workflow: string }>('/api/chem/reaction-profile/', {
+    title: title || `${ga.label} + ${gb.label}`, a_xyz: ga.xyz, b_xyz: gb.xyz, complex_xyz: complexXyz,
+    a_charge: ga.charge, b_charge: gb.charge, a_multiplicity: ga.mult, b_multiplicity: gb.mult,
+    bond: [pairs[0][0], pairs[0][1] + nA], bond2: pairs[1] ? [pairs[1][0], pairs[1][1] + nA] : [],
+    d_start: Number(d || 3.2), d_end: Number(dEnd || productLen), steps: Number(steps || 18), solvent: solvent ?? '',
+    spinpol: ga.mult > 1 || gb.mult > 1,
+  })
+  const runProfile = useMutation({
+    mutationFn: startProfile,
+    onSuccess: (r) => { setRuns((x) => ({ ...x, profile: r.workflow })); notifyOk('Reaction profile started'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
+  const label = (a: number, b: number) => (A && B ? `${A.sym[a]}${a + 1}(A) ··· ${B.sym[b]}${b + 1}(B)` : '')
+  const P = (k: keyof Plan, text: string, help: string, disabled = false) => (
+    <Tooltip label={help} multiline maw={300} withArrow><Checkbox size="xs" label={text} checked={plan[k] && !disabled} disabled={disabled} onChange={(e) => setPlan({ ...plan, [k]: e.currentTarget.checked })} /></Tooltip>
+  )
 
   return (
     <Stack gap="sm">
-      <Group gap={6}><IconArrowsJoin size={16} /><Text fw={600}>Reaction profile: A + B</Text></Group>
-      <Text size="xs" c="dimmed">Enter two reactants, click the atom of A then the atom of B that bond (for a concerted cycloaddition switch on the second bond and pick a second pair). B is turned to face A along A's outward direction (backside attack for SN2), at the chosen distance; rotate it about the approach axis as you like.</Text>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
-        <Group gap="xs" align="end" wrap="nowrap">
-          <TextInput size="xs" style={{ flex: 1 }} label="A (SMILES)" value={sa} onChange={(e) => { setSa(e.target.value); setPick([]) }} error={ra.isError ? 'not a structure' : undefined} />
-          <NumberInput size="xs" w={70} label="charge" value={qa ?? ra.data?.charge ?? 0} onChange={(x) => setQa(Number(x) || 0)} />
-        </Group>
-        <Group gap="xs" align="end" wrap="nowrap">
-          <TextInput size="xs" style={{ flex: 1 }} label="B (SMILES)" value={sb} onChange={(e) => { setSb(e.target.value); setPick([]) }} error={rb.isError ? 'not a structure' : undefined} />
-          <NumberInput size="xs" w={70} label="charge" value={qb ?? rb.data?.charge ?? 0} onChange={(x) => setQb(Number(x) || 0)} />
-        </Group>
-      </SimpleGrid>
-      <Group gap="xs">
-        {[['SN2: CH3Br + Cl⁻', 'CBr', '[Cl-]'], ['Diels–Alder: butadiene + ethylene', 'C=CC=C', 'C=C'], ['Radical addition: CH3• + ethylene', '[CH3]', 'C=C'], ['HAT: CH3• + methanol', '[CH3]', 'CO']].map(([l, x, y]) => (
-          <Button key={l} size="compact-xs" variant="light" onClick={() => { setSa(x); setSb(y); setPick([]); setQa(null); setQb(null); setConcerted(l.startsWith('Diels')) }}>{l}</Button>
+      <Group gap={6}><IconArrowsJoin size={16} /><Text fw={600}>Two-reactant study: A + B</Text></Group>
+      <Group gap={6}>
+        {PRESETS.map((p) => (
+          <Tooltip key={p.label} label={p.hint}>
+            <Button size="compact-xs" variant="light" onClick={() => {
+              setRa({ source: 'smiles', smiles: p.a, jobId: null, charge: null, mult: null })
+              setRb({ source: 'smiles', smiles: p.b, jobId: null, charge: null, mult: null })
+              setConcerted(!!p.concerted); setRuns({}); setTitle(p.label)
+            }}>{p.label}</Button>
+          </Tooltip>
         ))}
       </Group>
-      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
-        <Box>
-          {complexXyz ? <Viewer3D xyz={complexXyz} labels highlight={pick} onPick={onPick} height={340} /> : <Text size="sm" c="dimmed">Enter both reactants.</Text>}
-        </Box>
-        <Stack gap="xs">
-          <Switch size="xs" label="Concerted: a second bond forms at the same time (cycloaddition)" checked={concerted} onChange={(e) => { setConcerted(e.currentTarget.checked); setPick(pick.slice(0, 2)) }} />
-          <Group gap={4}>
-            {pairs.map(([a, b], k) => <Badge key={k} variant="light" style={{ textTransform: 'none' }}>{k === 0 ? 'bond' : 'second bond'}: {bondLabel(a, b)}</Badge>)}
-            {!pairs.length && <Text size="xs" c="orange">Click an atom of A, then an atom of B{concerted ? ' (twice: two pairs)' : ''}.</Text>}
-            {pick.length % 2 === 1 && <Text size="xs" c="dimmed">now an atom of B…</Text>}
-          </Group>
-          <Group grow gap="xs">
-            <NumberInput size="xs" label="Start distance (Å)" min={2} max={5} step={0.1} decimalScale={2} value={d} onChange={(x) => setD(x === '' ? '' : Number(x))} />
-            <NumberInput size="xs" label="End: bond length (Å)" min={0.9} max={3} step={0.05} decimalScale={2} placeholder={String(productLen)} value={dEnd} onChange={(x) => setDEnd(x === '' ? '' : Number(x))} />
-            <NumberInput size="xs" label="Points" min={8} max={40} value={steps} onChange={(x) => setSteps(x === '' ? '' : Number(x))} />
-          </Group>
-          {pairs.length > 0 && (
-            <Box>
-              <Text size="xs" fw={500}>Rotation of B about the approach axis: {deg}°</Text>
-              <Slider size="sm" min={0} max={357} step={3} value={deg} onChange={setDeg} label={(v) => `${v}°`} />
-            </Box>
-          )}
-          <Group grow gap="xs">
-            <Select size="xs" label="Solvent (ALPB)" placeholder="gas phase" clearable data={SOLVENTS} value={solvent} onChange={setSolvent} />
-            <TextInput size="xs" label="Title" placeholder={`${sa} + ${sb}`} value={title} onChange={(e) => setTitle(e.target.value)} />
-          </Group>
-          {A && B && <Text size="xs" c="dimmed">Total charge {A.charge + B.charge}, multiplicity {A.mult + B.mult - 1}{A.mult > 1 || B.mult > 1 ? ' (spin-polarised)' : ''}.</Text>}
-          <Group gap="xs">
-            <Button size="xs" leftSection={<IconPlayerPlay size={14} />} disabled={!pairs.length || (concerted && pairs.length < 2)} loading={run.isPending} onClick={() => run.mutate()}>Run reaction profile</Button>
-            <Button size="xs" variant="default" disabled={!pairs.length} loading={optComplex.isPending} onClick={() => optComplex.mutate()}>Only optimise this complex</Button>
-          </Group>
-          <Text size="10px" c="dimmed">Runs: A and B (opt + freq), a relaxed scan of the forming bond{concerted ? 's (concerted)' : ''} from the complex, then RC, TS (P-RFO) and PC with frequencies, each verified (no imaginary mode for minima, exactly one for the TS, up to 10 min of displaced retries).</Text>
-        </Stack>
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xs">
+        <ReactantCard name="A" r={ra} set={setRa} geom={ga} jobs={jobs} editorKind={config.structure_editor} />
+        <ReactantCard name="B" r={rb} set={setRb} geom={gb} jobs={jobs} editorKind={config.structure_editor} />
       </SimpleGrid>
-      {wf && <ProfileProgress workflow={wf} />}
+
+      <Card withBorder padding="sm">
+        <Text fw={600} size="sm" mb={6}>What to compute</Text>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+          <Stack gap={6}>
+            <Text size="xs" c="dimmed" fw={600}>For each reactant</Text>
+            {P('conformers', 'Conformer search first (CREST)', 'Find the lowest conformer before anything else; flexible molecules need it.', !avail.data?.crest)}
+            {P('opt', 'Optimise + frequencies (verified minimum)', 'GFN2-xTB opt + freq; imaginary modes are removed automatically.')}
+            {P('descriptors', 'Reactivity descriptors: IP, EA, Fukui', 'Vertical IP/EA and condensed Fukui indices: who is the nucleophile, where it attacks.')}
+            {P('excited', `Excited states: E_T, phosphorescence${avail.data?.stda ? ', UV-Vis (sTDA)' : ''}`, 'S0 and T1 with frequencies; sTDA-xTB spectrum when installed.')}
+            {P('redox', 'Redox potentials (photocatalysis)', 'Radical cation, radical anion, triplet: E_ox, E_red, excited-state potentials vs SCE.')}
+          </Stack>
+          <Stack gap={6}>
+            <Text size="xs" c="dimmed" fw={600}>For the pair</Text>
+            {P('analysis', 'FMO / conceptual-DFT analysis', 'Electron flow (ΔN), electrophile (ω), polar character (Δω), normal vs inverse demand, suggested bonding atoms. Needs the descriptors.', !plan.descriptors)}
+            {P('complex', 'Optimise the reactant complex', 'The pre-reaction complex as placed below, opt + freq.')}
+            {P('profile', 'Reaction profile: scan → TS → RC/PC (needs the bonding atoms)', 'Relaxed scan of the forming bond(s), then RC, TS (P-RFO) and PC, verified, and the energy profile.')}
+            <Group grow gap="xs">
+              <Select size="xs" label="Solvent (ALPB)" placeholder="gas phase" clearable data={SOLVENTS} value={solvent} onChange={setSolvent} />
+              <TextInput size="xs" label="Title" placeholder={`${ga.label} + ${gb.label}`} value={title} onChange={(e) => setTitle(e.target.value)} />
+            </Group>
+          </Stack>
+        </SimpleGrid>
+        <Group mt="sm" justify="space-between">
+          <Text size="xs" c="dimmed">
+            Total charge {ga.charge + gb.charge}, multiplicity {ga.mult + gb.mult - 1}{plan.profile && !pairs.length ? ' · the profile starts once you pick the bonding atoms (or use the suggested ones after the analysis)' : ''}
+          </Text>
+          <Button leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} disabled={!A || !B} onClick={() => run.mutate()}>Run selected</Button>
+        </Group>
+      </Card>
+
+      {(runs.a || runs.b) && plan.descriptors && (
+        <Card withBorder padding="sm">
+          <Group gap={6} mb={6}><IconBulb size={16} /><Text fw={600} size="sm">Reactivity analysis</Text></Group>
+          {!analysis ? <Alert color="gray" p="xs">Waiting for the optimisations and descriptors of A and B…</Alert> : (
+            <Stack gap="xs">
+              <Table fz="xs" verticalSpacing={3} withColumnBorders>
+                <Table.Thead><Table.Tr><Table.Th /><Table.Th ta="right">IP (eV)</Table.Th><Table.Th ta="right">EA (eV)</Table.Th><Table.Th ta="right">μ</Table.Th><Table.Th ta="right">η</Table.Th><Table.Th ta="right">ω</Table.Th><Table.Th>Most reactive (f⁻ / f⁺ / f⁰)</Table.Th></Table.Tr></Table.Thead>
+                <Table.Tbody>
+                  {([['A', dA!, analysis.a, A!], ['B', dB!, analysis.b, B!]] as const).map(([n, dd, c, M]) => {
+                    const best = (k: 'f_minus' | 'f_plus' | 'f_zero') => { const f = [...(dd.fukui ?? [])].filter((x) => x.symbol !== 'H').sort((x, y) => y[k] - x[k])[0]; return f ? `${M.sym[f.atom] ?? f.symbol}${f.atom + 1}` : '—' }
+                    return (
+                      <Table.Tr key={n}>
+                        <Table.Td fw={700}>{n}{analysis.electrophile === n ? ' (electrophile)' : ' (nucleophile)'}</Table.Td>
+                        <Table.Td ta="right" ff={MONO}>{dd.ip.toFixed(2)}</Table.Td><Table.Td ta="right" ff={MONO}>{dd.ea.toFixed(2)}</Table.Td>
+                        <Table.Td ta="right" ff={MONO}>{c.mu.toFixed(2)}</Table.Td><Table.Td ta="right" ff={MONO}>{c.eta.toFixed(2)}</Table.Td><Table.Td ta="right" ff={MONO} fw={700}>{c.omega.toFixed(2)}</Table.Td>
+                        <Table.Td ff={MONO}>{best('f_minus')} / {best('f_plus')} / {best('f_zero')}</Table.Td>
+                      </Table.Tr>
+                    )
+                  })}
+                </Table.Tbody>
+              </Table>
+              <Text size="sm">
+                Electrons flow from <b>{analysis.donor}</b> to <b>{analysis.donor === 'A' ? 'B' : 'A'}</b> (ΔN = {Math.abs(analysis.dN).toFixed(3)} e); Δω = {analysis.dOmega.toFixed(2)} eV: a <b>{analysis.polar}</b> reaction.
+                Dominant interaction <b>{analysis.dominant}</b> (gaps {analysis.gapAB.toFixed(2)} vs {analysis.gapBA.toFixed(2)} eV){concerted ? (analysis.dominant.startsWith('HOMO(A)') ? ': normal electron demand if A is the diene.' : ': inverse electron demand if A is the diene.') : '.'}
+              </Text>
+              {analysis.pairs.length > 0 && (
+                <Group gap="xs">
+                  <Text size="sm">Suggested bond{analysis.pairs.length > 1 ? 's' : ''}: {analysis.pairs.map(([x, y]) => label(x, y)).join(' and ')} <Text span size="xs" c="dimmed">({analysis.rationale})</Text></Text>
+                  <Button size="compact-xs" leftSection={<IconSparkles size={12} />} onClick={useSuggested}>Use the suggested atoms</Button>
+                </Group>
+              )}
+              <Text size="10px" c="dimmed">Vertical IP/EA (GFN2-xTB, IPEA parametrisation) and condensed Fukui functions. μ = −(IP+EA)/2, η = IP−EA, ω = μ²/2η. A guide to polarity and regioselectivity, not a substitute for the TS energies.</Text>
+            </Stack>
+          )}
+        </Card>
+      )}
+
+      <Card withBorder padding="sm">
+        <Text fw={600} size="sm" mb={4}>Reacting atoms and the reactant complex</Text>
+        <Text size="xs" c="dimmed" mb={6}>Click an atom of A, then the atom of B that bonds to it{concerted ? ' (twice for a concerted reaction: B is stacked face to face over A)' : ' (B approaches along A\'s outward direction: backside attack for SN2)'}.</Text>
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
+          <Box>{complexXyz ? <Viewer3D xyz={complexXyz} labels highlight={pick} onPick={onPick} height={340} /> : <Text size="sm" c="dimmed">Enter both reactants.</Text>}</Box>
+          <Stack gap="xs">
+            <Switch size="xs" label="Concerted: a second bond forms at the same time (cycloaddition)" checked={concerted} onChange={(e) => { setConcerted(e.currentTarget.checked); setPick(pick.slice(0, 2)) }} />
+            <Group gap={4}>
+              {pairs.map(([a, b], k) => <Badge key={k} variant="light" style={{ textTransform: 'none' }}>{k === 0 ? 'bond' : 'second bond'}: {label(a, b)}</Badge>)}
+              {!pairs.length && <Text size="xs" c="orange">No bonding atoms yet.</Text>}
+              {pick.length % 2 === 1 && <Text size="xs" c="dimmed">now an atom of B…</Text>}
+            </Group>
+            <Group grow gap="xs">
+              <NumberInput size="xs" label="Start distance (Å)" min={2} max={5} step={0.1} decimalScale={2} value={d} onChange={(x) => setD(x === '' ? '' : Number(x))} />
+              <NumberInput size="xs" label="End: bond length (Å)" min={0.9} max={3} step={0.05} decimalScale={2} placeholder={String(productLen)} value={dEnd} onChange={(x) => setDEnd(x === '' ? '' : Number(x))} />
+              <NumberInput size="xs" label="Points" min={8} max={40} value={steps} onChange={(x) => setSteps(x === '' ? '' : Number(x))} />
+            </Group>
+            {pairs.length > 0 && (
+              <Box>
+                <Text size="xs" fw={500}>Rotation of B about the approach axis: {deg}°</Text>
+                <Slider size="sm" min={0} max={357} step={3} value={deg} onChange={setDeg} label={(v) => `${v}°`} />
+              </Box>
+            )}
+            <Button size="xs" leftSection={<IconPlayerPlay size={14} />} disabled={!pairs.length || (concerted && pairs.length < 2)} loading={runProfile.isPending} onClick={() => runProfile.mutate()}>Run the reaction profile now</Button>
+          </Stack>
+        </SimpleGrid>
+      </Card>
+
+      {runs.profile && <ProfileProgress workflow={runs.profile} />}
+      {(runs.exA || runs.exB) && (
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xs">
+          {runs.exA && <Card withBorder padding="xs"><Text fw={600} size="sm" mb={4}>A: excited states</Text><ExcitedResults workflow={runs.exA} /></Card>}
+          {runs.exB && <Card withBorder padding="xs"><Text fw={600} size="sm" mb={4}>B: excited states</Text><ExcitedResults workflow={runs.exB} /></Card>}
+        </SimpleGrid>
+      )}
+      {(runs.rdA || runs.rdB) && (
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xs">
+          {runs.rdA && <Card withBorder padding="xs"><Text fw={600} size="sm" mb={4}>A: redox</Text><PhotoredoxResults workflow={runs.rdA} /></Card>}
+          {runs.rdB && <Card withBorder padding="xs"><Text fw={600} size="sm" mb={4}>B: redox</Text><PhotoredoxResults workflow={runs.rdB} /></Card>}
+        </SimpleGrid>
+      )}
     </Stack>
   )
 }
 
 function ProfileProgress({ workflow }: { workflow: string }) {
-  const jobs = useQuery({
-    queryKey: ['rxn-jobs', workflow],
-    queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'),
-    refetchInterval: 5000,
-  })
+  const jobs = useQuery({ queryKey: ['rxn-jobs', workflow], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), refetchInterval: 5000 })
   const mine = (jobs.data?.results ?? []).filter((j) => j.workflow === workflow).sort((a, b) => a.step - b.step)
   const scan = mine.find((j) => j.kind === 'xtb_scan')
   const mechId = scan?.results?.profile_mechanism
@@ -258,17 +370,18 @@ function ProfileProgress({ workflow }: { workflow: string }) {
   const sp = energies.data?.species ?? []
   return (
     <Card withBorder padding="sm">
+      <Text fw={600} size="sm" mb={4}>Reaction profile</Text>
       <Group gap={4} mb={6}>
         {[...mine, ...study].map((j) => (
           <Badge key={j.id} size="sm" variant="light" color={{ done: 'teal', failed: 'red', running: 'blue', queued: 'gray', waiting: 'gray' }[j.status]} style={{ textTransform: 'none' }}>
-            {String(j.options?.role ?? j.kind).replace('reactant', 'reactant').toUpperCase()} {j.status}
+            {String(j.options?.role ?? j.kind).toUpperCase()} {j.status}{j.results?.verified ? ' ✓' : ''}
           </Badge>
         ))}
       </Group>
-      {sp.length > 0 && sp.some((x) => x.g != null) ? (
+      {sp.some((x) => x.g != null) ? (
         <>
           <Profile species={sp.map((x) => ({ id: x.id, label: x.label, kind: x.kind as 'int' | 'ts', terms: [] }))} values={sp.map((x) => x.g)} span={energeticSpan(sp.map((x) => x.g), sp.map((x) => x.kind), false)} />
-          <Text size="xs" c="dimmed">ΔG (quasi-harmonic, 298 K, 1 M) relative to the separated reactants; ΔE: {sp.map((x) => `${x.label} ${x.e ?? '…'}`).join(' · ')}. Saved as a profile in the mechanism builder.</Text>
+          <Text size="xs" c="dimmed">ΔG (quasi-harmonic, 298 K, 1 M) relative to the separated reactants; ΔE: {sp.map((x) => `${x.label} ${x.e ?? '…'}`).join(' · ')}. Saved in Mechanisms.</Text>
         </>
       ) : <Alert color="gray" p="xs">Running: reactants, then the scan; RC, TS and PC start automatically when the scan is done.</Alert>}
     </Card>
