@@ -303,5 +303,10 @@ def test_reaction_profile_builds_the_chain(api, make_user, monkeypatch):
         ("xtb_hess", 11),
         ("xtb_ts", 6),
     ]
+    # labelled by what they are and tied to one reaction
+    assert [j.options["species"] for j in study] == ["rc", "pc", "ts"]
+    rxn = jobs[0].options["reaction"]
+    assert all(j.options["reaction"] == rxn for j in jobs + study)
+    assert [j.title for j in jobs] == ["SN2: reactant A", "SN2: reactant B", "SN2: scan"]
     continue_profile(scan)  # only once
     assert Mechanism.objects.count() == 1

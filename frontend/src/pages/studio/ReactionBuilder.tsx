@@ -17,6 +17,7 @@ import { ExcitedResults } from './Properties'
 import { PhotoredoxResults } from './Photoredox'
 import { type Descriptors, pairAnalysis } from './reactivity'
 import { type Mol, parseXyzMol, placeComplex, placeConcerted, RADII, toXyz, type Vec } from './rxngeom'
+import { byProfile, SPECIES, speciesLabel, speciesOf } from './species'
 import Viewer3D from './Viewer3D'
 
 export { bestTheta, parseXyzMol, placeComplex, placeConcerted, toXyz } from './rxngeom'
@@ -372,11 +373,14 @@ function ProfileProgress({ workflow }: { workflow: string }) {
     <Card withBorder padding="sm">
       <Text fw={600} size="sm" mb={4}>Reaction profile</Text>
       <Group gap={4} mb={6}>
-        {[...mine, ...study].map((j) => (
-          <Badge key={j.id} size="sm" variant="light" color={{ done: 'teal', failed: 'red', running: 'blue', queued: 'gray', waiting: 'gray' }[j.status]} style={{ textTransform: 'none' }}>
-            {String(j.options?.role ?? j.kind).toUpperCase()} {j.status}{j.results?.verified ? ' ✓' : ''}
-          </Badge>
-        ))}
+        {[...mine, ...study].sort(byProfile).map((j) => {
+          const k = speciesOf(j)
+          return (
+            <Badge key={j.id} size="sm" variant={j.status === 'done' ? 'light' : 'outline'} color={j.status === 'failed' ? 'red' : k ? SPECIES[k].color : 'gray'} style={{ textTransform: 'none' }}>
+              {speciesLabel(j) || j.kind} · {j.status}{j.results?.verified ? ' ✓' : ''}
+            </Badge>
+          )
+        })}
       </Group>
       {sp.some((x) => x.g != null) ? (
         <>

@@ -10,6 +10,8 @@ import type { Page } from '../../api/types'
 import { fmtDateTime, notifyError, notifyOk } from '../../components/pickers'
 import { PhotoredoxResults } from './Photoredox'
 import { BdeResults, ExcitedResults } from './Properties'
+import ReactionProfile from './ReactionProfile'
+import { byProfile, reactionColor, reactionOf, SPECIES, speciesLabel, speciesOf, withIrcSides } from './species'
 import { scanAtoms, ScanStudy, StudyResults } from './Study'
 import Viewer3D, { ModeViewer, OrbitalPanel } from './Viewer3D'
 import { download, INPUTS, makeInput, trajectory } from './xyz'
@@ -178,17 +180,23 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
   const all = jobs.data?.results ?? []
   const groups = new Map<string, ComputeJob[]>()
   for (const j of all) {
-    const k = j.workflow ?? j.id
+    const rxn = reactionOf(j)
+    const k = rxn ? `rxn:${rxn}` : (j.workflow ?? j.id)
     groups.set(k, [...(groups.get(k) ?? []), j])
   }
   const open = all.find((j) => j.id === openId) ?? null
-  const [panel, setPanel] = useState<{ kind: 'study' | 'redox' | 'bde' | 'excited'; wf: string } | null>(null)
+  const [panel, setPanel] = useState<{ kind: 'study' | 'redox' | 'bde' | 'excited' | 'profile'; wf: string; title?: string } | null>(null)
   const setStudyId = (wf: string | null) => setPanel(wf ? { kind: 'study', wf } : null)
   return (
     <Stack gap="xs">
       <Text fw={600}>Your calculations</Text>
       {!all.length && <Text size="sm" c="dimmed">No calculations yet. Build a workflow on the left, or use a template.</Text>}
-      {[...groups.values()].map((list) => {
+      {[...groups.entries()].map(([key, list]) => {
+        if (key.startsWith('rxn:')) {
+          return <ReactionCard key={key} id={key.slice(4)} jobs={list} onOpen={setOpenId}
+            onProfile={(m, t) => setPanel({ kind: 'profile', wf: m, title: t })}
+            onDelete={() => list.filter((j) => j.status !== 'running').forEach((j) => remove.mutate(j.id))} />
+        }
         const sorted = [...list].sort((a, b) => a.step - b.step)
         const first = sorted[0]
         const role = String(first.options?.role ?? '')
@@ -210,7 +218,7 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
                 <Group key={j.id} gap={4} wrap="nowrap">
                   {i > 0 && <Tooltip label={j.start_from === 'max' ? 'from the highest-energy frame' : j.start_from?.startsWith('frame:') ? `from ${j.start_from}` : 'from the result'}><IconArrowRight size={12} color="#86868b" /></Tooltip>}
                   <Button size="compact-xs" variant="light" color={STATUS_COLOR[j.status]} onClick={() => setOpenId(j.id)}>
-                    {KIND_LABEL[j.kind] ?? j.kind}{j.status !== 'done' ? ` · ${j.status}` : ''}
+                    {speciesLabel(j) ? `${speciesLabel(j)} · ` : ''}{KIND_LABEL[j.kind] ?? j.kind}{j.status !== 'done' ? ` · ${j.status}` : ''}
                   </Button>
                 </Group>
               ))}
@@ -223,17 +231,73 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
           </Card>
         )
       })}
-      <Drawer opened={!!open} onClose={() => setOpenId(null)} position="right" size="xl" title={open ? `${KIND_LABEL[open.kind] ?? open.kind} · ${open.title || open.smiles}` : ''}>
+      <Drawer opened={!!open} onClose={() => setOpenId(null)} position="right" size="xl" title={open ? `${speciesOf(open) ? `${SPECIES[speciesOf(open)!].label} · ` : ''}${KIND_LABEL[open.kind] ?? open.kind} · ${open.title || open.smiles}` : ''}>
         {open && <JobDetail job={open} onUseGeometry={(x, l) => { setOpenId(null); onUseGeometry(x, l, Number(open.options?.charge ?? 0), Number(open.options?.multiplicity ?? 1)) }} onShowCurve={(r) => { setOpenId(null); onShowCurve(r) }} onStudy={(wf) => { setOpenId(null); setStudyId(wf) }} />}
       </Drawer>
       <Drawer opened={!!panel} onClose={() => setPanel(null)} position="right" size="xl"
-        title={panel?.kind === 'study' ? 'Barrier study' : panel?.kind === 'bde' ? 'Bond dissociation energies' : panel?.kind === 'excited' ? 'Excited states' : 'Photocatalyst profile'}>
+        title={panel?.kind === 'study' ? 'Barrier study' : panel?.kind === 'bde' ? 'Bond dissociation energies' : panel?.kind === 'excited' ? 'Excited states' : panel?.kind === 'profile' ? `Reaction profile · ${panel.title ?? ''}` : 'Photocatalyst profile'}>
+        {panel?.kind === 'profile' && <ReactionProfile mechanism={panel.wf} refresh={all.filter((j) => j.status === 'done').length.toString()} />}
         {panel?.kind === 'study' && <StudyResults workflow={panel.wf} />}
         {panel?.kind === 'redox' && <PhotoredoxResults workflow={panel.wf} />}
         {panel?.kind === 'bde' && <BdeResults workflow={panel.wf} />}
         {panel?.kind === 'excited' && <ExcitedResults workflow={panel.wf} />}
       </Drawer>
     </Stack>
+  )
+}
+
+/** Every calculation of one reaction in one card, ordered along the profile and colour-coded by
+ * what it is (separated reactant → scan → reaction complex → TS → product). */
+function ReactionCard({ id, jobs, onOpen, onProfile, onDelete }: {
+  id: string; jobs: ComputeJob[]; onOpen: (id: string) => void
+  onProfile: (mechanism: string, title: string) => void; onDelete: () => void
+}) {
+  const sorted = withIrcSides(jobs).sort(byProfile)
+  const color = reactionColor(id)
+  const title = String(sorted.find((j) => j.options?.reaction_title)?.options?.reaction_title ?? '') || (sorted[0].title.split(': ')[0]) || 'Reaction'
+  const mech = sorted.map((j) => j.results?.profile_mechanism).find(Boolean) as string | undefined
+  const busy = sorted.some((j) => ['running', 'queued', 'waiting'].includes(j.status))
+  const stages = [...new Set(sorted.map((j) => SPECIES[speciesOf(j) ?? 'scan'].order))]
+  const tsOk = sorted.find((j) => speciesOf(j) === 'ts' && j.results?.imaginary === 1)
+  return (
+    <Card withBorder padding="xs" style={{ borderLeft: `4px solid var(--mantine-color-${color}-6)` }}>
+      <Group justify="space-between" wrap="nowrap" mb={4}>
+        <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+          <Badge size="sm" color={color} variant="filled" style={{ textTransform: 'none' }}>Reaction</Badge>
+          <Text size="sm" fw={600} style={{ wordBreak: 'break-word' }}>{title}</Text>
+        </Group>
+        <Group gap={4} wrap="nowrap">
+          <Text size="xs" c="dimmed" className="ct-nowrap">{fmtDateTime(sorted[0].created_at)}</Text>
+          {!sorted.some((j) => j.status === 'running') && <ActionIcon size="sm" variant="subtle" color="gray" onClick={onDelete} aria-label="Delete this reaction's calculations"><IconTrash size={13} /></ActionIcon>}
+        </Group>
+      </Group>
+      <Group gap={4} wrap="wrap" align="center">
+        {stages.map((order, si) => (
+          <Group key={order} gap={4} wrap="nowrap">
+            {si > 0 && <IconArrowRight size={12} color="#86868b" />}
+            {sorted.filter((j) => SPECIES[speciesOf(j) ?? 'scan'].order === order).map((j) => {
+              const k = speciesOf(j) ?? 'scan'
+              const sp = SPECIES[k]
+              return (
+                <Tooltip key={j.id} label={`${sp.label} · ${KIND_LABEL[j.kind] ?? j.kind} · ${j.status}. ${sp.help}`} multiline maw={300}>
+                  <Button size="compact-xs" color={j.status === 'failed' ? 'red' : sp.color} variant={j.status === 'done' ? 'light' : 'outline'}
+                    style={k === 'ts_rejected' ? { textDecoration: 'line-through' } : undefined} onClick={() => onOpen(j.id)}>
+                    {speciesLabel(j)}{j.status !== 'done' ? ` · ${j.status}` : j.results?.verified ? ' ✓' : ''}
+                  </Button>
+                </Tooltip>
+              )
+            })}
+          </Group>
+        ))}
+      </Group>
+      <Group gap="xs" mt={6}>
+        {mech && <Button size="compact-xs" variant="filled" color={color} onClick={() => onProfile(mech, title)}>Energy profile</Button>}
+        <Text size="xs" c="dimmed">
+          {tsOk ? `TS ${Math.round(Math.abs(tsOk.results?.imaginary_freqs?.[0] ?? 0))}i cm⁻¹` : busy ? 'running…' : sorted.some((j) => j.status === 'failed') ? 'a step failed: open it for the reason' : ''}
+          {busy && tsOk ? ' · running…' : ''}
+        </Text>
+      </Group>
+    </Card>
   )
 }
 
@@ -312,6 +376,11 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
             ? (job.kind === 'xtb_ts' ? 'Verified: exactly one imaginary mode.' : 'Verified: a true minimum (no imaginary modes).')
             : 'Not verified.'}{' '}{r.verify_note}
           {r.verify_attempts && r.verify_attempts.length > 0 && ` Attempts: ${r.verify_attempts.map((x) => x.imaginary ?? '×').join(' → ')} imaginary.`}
+        </Alert>
+      )}
+      {r.stereo_check && (
+        <Alert color={r.stereo_check.ok ? 'teal' : 'red'} p="xs" title={r.stereo_check.ok ? undefined : 'Stereochemistry changed during the calculation'}>
+          {r.stereo_check.ok ? 'Stereochemistry kept: every R/S centre and E/Z double bond matches the drawn structure.' : `${r.stereo_check.note}. Check the starting geometry (or an inversion/isomerisation on the way) before using these energies.`}
         </Alert>
       )}
       {r.frequencies && (

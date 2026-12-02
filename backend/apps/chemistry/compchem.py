@@ -211,6 +211,13 @@ def describe(
         "charge": charge,
         "multiplicity": mult,
     }
+    from . import stereo  # local import: stereo imports nothing from here, keeps startup light
+
+    try:
+        res["stereo"] = stereo.report(mol)
+        res["stereo_svg"] = stereo.picture(mol)
+    except Exception:  # noqa: BLE001 - a drawing problem never blocks the conversion
+        res["stereo"] = None
     if {"xyz", "orca", "gaussian", "xtb", "crest"} & set(outputs):
         geo = embed_3d(mol, n_conf=int(opts.get("conformers", 10)))
         res["geometry"] = {

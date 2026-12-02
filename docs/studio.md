@@ -8,6 +8,24 @@
 - **Gaussian input**: method, basis set, task, D3(BJ) dispersion, SMD solvent, `%nprocshared`, `%mem`, `%chk`.
 - **Charge and multiplicity** come from the structure (formal charges, radicals), and you can override them.
 
+## Stereochemistry, radicals and charges
+After **Convert** or **Use drawing**, a panel shows the structure with atom numbers and CIP labels. It lists every stereocentre (R/S) and every stereogenic double bond (E/Z), using RDKit's new CIP labeller.
+- **Undefined stereo is flagged in orange.** Otherwise the 3D embedding would pick one isomer at random, and the energies would belong to it. One tap on R/S or E/Z fixes it, and the other centres are kept.
+- **Radical •**: pick an atom and tap it. One hydrogen is removed, one unpaired electron is added, and the multiplicity follows (an open-shell calculation is suggested). Tap again to remove it.
+- **+ / −** set a formal charge on that atom; hydrogens follow its valence (for example an alkoxide, or an ammonium ion).
+- Every change goes back into the drawing, so the editor, the SMILES and the calculations always agree.
+- **After each calculation** (optimisation, opt + freq, CREST), the optimised geometry is checked against the intended R/S and E/Z labels. An inverted centre or an isomerised alkene shows as a red alert in the job. Transition states, complexes and products are not checked, because they are meant to differ from the drawn reactant.
+
+## How calculations are labelled
+Every calculation of one reaction carries the same reaction id, whether it came from **Find a TS** or from **Two reactants (A + B)**. In **Your calculations**, each reaction is one card with a coloured edge. The chips are ordered along the profile and coloured by what each one is:
+- **Reactant** (blue): optimised alone, the zero of the profile.
+- **Scan** (grey).
+- **Reaction complex** (cyan).
+- **TS** (red). A rejected TS guess is shown struck through.
+- **Product** (green).
+
+The two downhill optimisations from a TS are named reaction complex and product once both finish. **Energy profile** opens the ΔG/ΔE diagram for that reaction.
+
 ## Rotational barriers
 The **Rotational barrier** tab estimates how hard it is to turn a bond, which tells you, for example, whether a biaryl will exist as separable atropisomers or whether an amide shows two rotamers in the NMR.
 - The studio lists the bonds that can rotate, with biaryl axes and amide C–N bonds first, and draws the structure with atom numbers.

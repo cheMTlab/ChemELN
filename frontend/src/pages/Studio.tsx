@@ -34,6 +34,7 @@ import MechanismBuilder from './studio/Mechanism'
 import ReactionBuilder from './studio/ReactionBuilder'
 import TsFinder from './studio/TsFinder'
 import PropertiesPanel from './studio/Properties'
+import StereoPanel from './studio/StereoPanel'
 import { JobsPanel, WorkflowBuilder } from './studio/Workflows'
 
 function download(name: string, text: string) {
@@ -209,6 +210,11 @@ export default function Studio() {
                   ))}
                 </SimpleGrid>
                 {result!.molecules.length > 1 && <Text size="xs" c="dimmed" mt="xs">{result!.molecules.length} molecules found; outputs use the first.</Text>}
+              </Card>
+            )}
+            {m && result?.stereo && (
+              <Card>
+                <StereoPanel molfile={m.molfile} report={result.stereo} svg={result.stereo_svg} onChange={(mol) => { setInput(''); analyse.mutate(mol) }} />
               </Card>
             )}
           </Stack>

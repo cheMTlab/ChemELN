@@ -30,11 +30,20 @@ def _chain(user, specs, title, base):
 
 
 def _base(o: dict) -> dict:
-    return {
-        k: v
-        for k, v in o.items()
-        if k in ("charge", "multiplicity", "solvent", "method", "nprocs", "spinpol", "finder")
-    }
+    return {k: v for k, v in o.items() if k in BASE_KEYS}
+
+
+BASE_KEYS = (
+    "charge",
+    "multiplicity",
+    "solvent",
+    "method",
+    "nprocs",
+    "spinpol",
+    "finder",
+    "reaction",
+    "reaction_title",
+)
 
 
 def _distance(xyz: str, atoms: list[int]) -> float:
@@ -190,6 +199,9 @@ def after_irc(job: ComputeJob) -> None:
             rc, pc = sorted(done, key=stretch, reverse=True)
         else:
             rc, pc = sorted(done, key=lambda j: j.energy_eh or 0, reverse=True)
+        for j, sp in ((rc, "rc"), (pc, "pc")):
+            j.options = {**(j.options or {}), "species": sp}
+            j.save(update_fields=["options"])
     finder = o.get("finder")
     reactants = (
         list(

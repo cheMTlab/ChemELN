@@ -40,6 +40,66 @@ def studio(request):
         raise ValidationError({"structure": str(e)}) from e
 
 
+class EditSerializer(serializers.Serializer):
+    structure = serializers.CharField(trim_whitespace=False)
+    radicals = serializers.DictField(
+        child=serializers.IntegerField(min_value=0, max_value=3), required=False, default=dict
+    )
+    charges = serializers.DictField(
+        child=serializers.IntegerField(min_value=-3, max_value=3), required=False, default=dict
+    )
+    set_atoms = serializers.DictField(
+        child=serializers.ChoiceField(choices=["R", "S"]), required=False, default=dict
+    )
+    set_bonds = serializers.DictField(
+        child=serializers.ChoiceField(choices=["E", "Z"]), required=False, default=dict
+    )
+
+
+@api_view(["POST"])
+def edit_structure(request):
+    """Radicals, charges and configurations set by atom/bond number (as in the drawing):
+    returns the new molfile for the editor with its stereo report and picture."""
+    from . import stereo
+
+    s = EditSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    try:
+        mol = compchem.read_any(d["structure"])[0]
+        n_at, n_b = mol.GetNumAtoms(), mol.GetNumBonds()
+
+        def idx(m: dict, n: int) -> dict:
+            out = {int(k): v for k, v in m.items()}
+            if any(not 0 <= k < n for k in out):
+                raise ValidationError("Atom or bond number out of range.")
+            return out
+
+        new = stereo.edit(
+            mol,
+            radicals=idx(d["radicals"], n_at),
+            charges=idx(d["charges"], n_at),
+            set_atoms=idx(d["set_atoms"], n_at),
+            set_bonds=idx(d["set_bonds"], n_b),
+        )
+    except InvalidStructure as e:
+        raise ValidationError({"structure": str(e)}) from e
+    except (ValueError, RuntimeError) as e:
+        raise ValidationError(str(e)) from e
+    from rdkit import Chem
+
+    return Response(
+        {
+            "molfile": Chem.MolToMolBlock(new),
+            "smiles": Chem.MolToSmiles(new),
+            "charge": compchem.formal_charge(new),
+            "multiplicity": compchem.multiplicity(new),
+            "stereo": stereo.report(new),
+            "stereo_svg": stereo.picture(new),
+        }
+    )
+
+
 class ScanSerializer(serializers.Serializer):
     structure = serializers.CharField(trim_whitespace=False)
     atoms = serializers.ListField(child=serializers.IntegerField(min_value=0), required=False)
@@ -187,7 +247,17 @@ def make_study(user, scan, gs: list[int], ts: list[int]):
     base = {
         k: v
         for k, v in (scan.options or {}).items()
-        if k in ("charge", "multiplicity", "solvent", "method", "nprocs", "spinpol")
+        if k
+        in (
+            "charge",
+            "multiplicity",
+            "solvent",
+            "method",
+            "nprocs",
+            "spinpol",
+            "reaction",
+            "reaction_title",
+        )
     }
     specs = [
         {
@@ -236,6 +306,10 @@ def continue_profile(scan) -> None:
     ]
     if ap.get("reverse"):  # the scan ran from the product side: RC is the last frame
         species[1]["terms"], species[3]["terms"] = species[3]["terms"], species[1]["terms"]
+        rc, pc = pc, rc
+    for j, sp in ((rc, "rc"), (ts, "ts"), (pc, "pc")):
+        j.options = {**j.options, "species": sp}
+        j.save(update_fields=["options"])
     mech = Mechanism.objects.create(
         user=scan.user,
         title=ap.get("title") or scan.title,
@@ -329,7 +403,13 @@ def start_reaction_profile(request):
         {"kind": "xtb_scan", "xyz": d["complex_xyz"], "options": scan_opts},
     ]
     title = d["title"] or "Reaction profile"
+    import uuid
+
+    base["reaction"], base["reaction_title"] = str(uuid.uuid4()), title
     wf, jobs = _chain(request.user, specs, title, "", base)
+    for j, name in zip(jobs, ("reactant A", "reactant B", "scan"), strict=True):
+        j.title = f"{title}: {name}"
+        j.save(update_fields=["title"])
     scan = jobs[2]
     scan.options = {
         **scan.options,
@@ -1236,6 +1316,8 @@ def start_finder(request):
         "multiplicity": d["multiplicity"],
         "spinpol": d["multiplicity"] > 1 or None,
         "finder": finder,
+        "reaction": finder,
+        "reaction_title": d["title"] or "Reaction",
     }
     bonds = []
     if approach in ("bond", "concerted"):

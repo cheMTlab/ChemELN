@@ -716,6 +716,16 @@ export interface StudioResult {
   xtb?: string
   crest?: string
   sdf3d?: string
+  stereo?: StereoReport | null
+  stereo_svg?: string
+}
+export interface StereoReport {
+  centres: { atom: number; symbol: string; label: string; defined: boolean }[]
+  double_bonds: { bond: number; atoms: [number, number]; label: string; defined: boolean }[]
+  radicals: { atom: number; symbol: string; electrons: number }[]
+  charges: { atom: number; symbol: string; charge: number }[]
+  undefined: number
+  atoms: { atom: number; symbol: string; h: number }[]
 }
 export interface ComputeJob {
   id: string
@@ -738,6 +748,7 @@ export interface ComputeJob {
     ip_ev?: number; ea_ev?: number; electrophilicity_ev?: number
     verified?: boolean; verify_note?: string; verify_attempts?: { attempt: number; imaginary?: number; energy_eh?: number; result?: string }[]
     profile_mechanism?: string; profile_study?: string
+    stereo_check?: { ok: boolean; changes?: string[]; note: string }
   }
   files: Record<string, string>
   workflow: string | null

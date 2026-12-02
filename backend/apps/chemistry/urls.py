@@ -14,6 +14,7 @@ urlpatterns = [
     path("chem/analyse/", views.analyse_structure, name="analyse-structure"),
     path("chem/depict/", views.depict_many, name="depict-many"),
     path("chem/studio/", studio_views.studio, name="structure-studio"),
+    path("chem/edit-structure/", studio_views.edit_structure, name="edit-structure"),
     path("chem/dihedral-scan/", studio_views.dihedral_scan, name="dihedral-scan"),
     path("chem/workflows/", studio_views.create_workflow, name="compute-workflow"),
     path("compute-jobs/<uuid:pk>/thermo/", studio_views.job_thermo, name="compute-thermo"),

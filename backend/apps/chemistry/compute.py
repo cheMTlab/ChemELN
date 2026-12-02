@@ -776,6 +776,29 @@ def _read_ensemble(path: Path, limit: int = 50) -> list[dict]:
     return out[:limit]
 
 
+STEREO_ROLES_SKIPPED = {"ts", "ts_rejected", "scan", "irc_plus", "irc_minus", "complex", "pc", "rc"}
+
+
+def _stereo_check(job) -> None:
+    """Minima only: did the optimisation keep the intended R/S and E/Z?  (A TS, a complex or a
+    product legitimately differs from the drawn reactant.)"""
+    if job.kind not in ("xtb_opt", "xtb_hess", "crest") or not job.smiles or not job.result_xyz:
+        return
+    o = job.options or {}
+    if o.get("role") in STEREO_ROLES_SKIPPED or o.get("species") in STEREO_ROLES_SKIPPED:
+        return
+    from . import stereo
+
+    try:
+        res = stereo.check_geometry(
+            job.result_xyz, job.smiles, int((job.options or {}).get("charge", 0))
+        )
+    except Exception:  # noqa: BLE001 - never fail a finished calculation over a check
+        res = None
+    if res is not None:
+        job.results["stereo_check"] = res
+
+
 def run_job(job_id) -> None:
     from .models import ComputeJob
 
@@ -867,6 +890,7 @@ def run_job(job_id) -> None:
                 )
                 if ens and ens[0]["energy_eh"] is not None:
                     job.energy_eh = ens[0]["energy_eh"]
+            _stereo_check(job)
     except subprocess.TimeoutExpired:
         job.status, job.error = "failed", "time limit reached"
     except Exception as e:  # noqa: BLE001

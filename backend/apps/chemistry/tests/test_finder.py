@@ -84,6 +84,12 @@ def test_finder_runs_every_stage(api, make_user, monkeypatch):
     labels = [s["label"] for s in mech.data["species"]]
     assert labels[1:] == ["reaction complex", "TS", "product"]
     assert ts.results["irc_rc"] == str(minus.id) and ts.results["irc_pc"] == str(plus.id)
+    # every calculation of this reaction carries the same reaction id; the IRC sides are named
+    every = list(ComputeJob.objects.filter(options__reaction=fid))
+    assert len(every) == 5 and {j.options["reaction_title"] for j in every} == {"SN2"}
+    minus.refresh_from_db()
+    plus.refresh_from_db()
+    assert minus.options["species"] == "rc" and plus.options["species"] == "pc"
     st = api.get(f"/api/chem/ts-finder/{fid}/").json()
     assert (
         st["complete"]
