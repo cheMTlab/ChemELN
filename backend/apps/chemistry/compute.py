@@ -24,10 +24,18 @@ TIMEOUT = {
     "xtb_sp": 10 * 60,
     "xtb_opt": 30 * 60,
     "xtb_hess": 60 * 60,
+    "xtb_freq": 60 * 60,
     "xtb_scan": 3 * 3600,
     "crest": 12 * 3600,
 }
-XTB_KINDS = ("xtb_sp", "xtb_opt", "xtb_hess", "xtb_scan")
+XTB_KINDS = ("xtb_sp", "xtb_opt", "xtb_hess", "xtb_freq", "xtb_scan")
+METHODS = {  # option value -> (xtb flags, CREST flag)
+    "gfn2": (["--gfn", "2"], "--gfn2"),
+    "gfn1": (["--gfn", "1"], "--gfn1"),
+    "gfn0": (["--gfn", "0"], "--gfn0"),
+    "gfnff": (["--gfnff"], "--gfnff"),
+}
+METHOD_LABEL = {"gfn2": "GFN2-xTB", "gfn1": "GFN1-xTB", "gfn0": "GFN0-xTB", "gfnff": "GFN-FF"}
 EH_TO_KCAL = 627.5095
 
 
@@ -77,14 +85,14 @@ def _args(job) -> list[str]:
             "xtb_sp": ["--scc"],
             "xtb_opt": ["--opt", level],
             "xtb_hess": ["--ohess", level],
+            "xtb_freq": ["--hess"],
             "xtb_scan": ["--opt", "normal", "--input", "scan.inp"],
         }[job.kind]
         return [
             binary("xtb"),
             "input.xyz",
             *task,
-            "--gfn",
-            "2",
+            *METHODS.get(o.get("method", "gfn2"), METHODS["gfn2"])[0],
             "--chrg",
             chrg,
             "--uhf",
@@ -97,7 +105,7 @@ def _args(job) -> list[str]:
     return [
         binary("crest"),
         "input.xyz",
-        "--gfn2",
+        METHODS.get(o.get("method", "gfn2"), METHODS["gfn2"])[1],
         "--chrg",
         chrg,
         "--uhf",
@@ -167,7 +175,71 @@ def _read_scan(path: Path, o: dict) -> dict:
     ]
     points.append({"angle": angles[0] + 360, "energy": points[0]["energy"]})  # close the circle
     frames_by = {a: by_angle[a]["xyz"] for a in angles}
-    return summarise(points, method="GFN2-xTB", frames=frames_by)
+    res = summarise(
+        points, method=METHOD_LABEL.get(o.get("method", "gfn2"), "GFN2-xTB"), frames=frames_by
+    )
+    # every scan point, in angle order, for export and as a start for further steps
+    res["_frames"] = [
+        {"energy_eh": by_angle[a]["energy_eh"], "xyz": by_angle[a]["xyz"], "angle": a}
+        for a in angles
+    ]
+    return res
+
+
+def _read_vibspectrum(path: Path) -> list[dict]:
+    """xtb vibspectrum → real normal modes [{freq, ir}] (translations/rotations dropped)."""
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(r"\s*\d+\s+(\S+)\s+(-?\d+\.\d+)\s+(\d+\.\d+)\s+(YES|NO|-)", line)
+        if m and m.group(1) not in ("-",) and not re.match(r"-?\d", m.group(1)):
+            out.append({"freq": float(m.group(2)), "ir": float(m.group(3))})
+    return out
+
+
+def pick_geometry(job, rule: str) -> str:
+    """The geometry a following step starts from."""
+    rule = rule or "best"
+    frames = job.ensemble or []
+    if rule.startswith("frame:"):
+        try:
+            return frames[int(rule.split(":", 1)[1])]["xyz"]
+        except (ValueError, IndexError, KeyError):
+            return ""
+    if rule == "max":
+        if job.results.get("xyz_max"):
+            return job.results["xyz_max"]
+        withe = [f for f in frames if f.get("energy_eh") is not None]
+        return max(withe, key=lambda f: f["energy_eh"])["xyz"] if withe else ""
+    return job.result_xyz or (frames[0]["xyz"] if frames else "") or job.input_xyz
+
+
+def advance(job) -> None:
+    """Start the next workflow step(s) after a job finished, or fail them if it failed."""
+    for child in job.children.filter(status="waiting"):
+        if job.status != "done":
+            _fail_chain(child, "An earlier step failed.")
+            continue
+        xyz = pick_geometry(job, child.start_from)
+        if not xyz:
+            _fail_chain(child, f"No geometry '{child.start_from}' in the previous step.")
+            continue
+        opts = dict(child.options or {})
+        for k in ("charge", "multiplicity", "solvent", "method", "nprocs"):
+            if k in (job.options or {}) and k not in opts:
+                opts[k] = job.options[k]
+        child.input_xyz, child.options, child.status = xyz, opts, "queued"
+        child.smiles = child.smiles or job.smiles
+        child.save(update_fields=["input_xyz", "options", "status", "smiles"])
+        dispatch(child)
+
+
+def _fail_chain(job, why: str) -> None:
+    job.status, job.error, job.finished_at = "failed", why, timezone.now()
+    job.save(update_fields=["status", "error", "finished_at"])
+    for c in job.children.filter(status="waiting"):
+        _fail_chain(c, "An earlier step failed.")
 
 
 def _frame_dihedral(xyz: str, atoms) -> float | None:
@@ -202,7 +274,7 @@ def _read_ensemble(path: Path, limit: int = 50) -> list[dict]:
     """crest_conformers.xyz → [{energy_eh, xyz}]"""
     if not path.exists():
         return []
-    lines = path.read_text(errors="replace").splitlines()
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     out, i = [], 0
     while i < len(lines):
         try:
@@ -249,17 +321,44 @@ def run_job(job_id) -> None:
             job.status = "done"
             job.energy_eh = _parse_energy(log)
             job.results = _parse_extra(log)
+            job.results["method"] = METHOD_LABEL.get((job.options or {}).get("method", "gfn2"))
+            files = {}
             if job.kind in ("xtb_opt", "xtb_hess") and (work / "xtbopt.xyz").exists():
-                job.result_xyz = (work / "xtbopt.xyz").read_text()
+                job.result_xyz = (work / "xtbopt.xyz").read_text(encoding="utf-8", errors="replace")
+            if (work / "xtbopt.log").exists():  # optimisation trajectory (multi-XYZ)
+                files["opt-trajectory.xyz"] = (work / "xtbopt.log").read_text(
+                    encoding="utf-8", errors="replace"
+                )[-2_000_000:]
+            if job.kind in ("xtb_hess", "xtb_freq"):
+                modes = _read_vibspectrum(work / "vibspectrum")
+                if modes:
+                    job.results["frequencies"] = modes
+                    imag = [m["freq"] for m in modes if m["freq"] < -10]
+                    job.results["imaginary"] = len(imag)
+                    job.results["imaginary_freqs"] = imag
+                    job.results["lowest_freq"] = min(m["freq"] for m in modes)
+                if (work / "g98.out").exists():  # normal modes for GaussView/Avogadro/Chemcraft
+                    files["normal-modes.g98.out"] = (work / "g98.out").read_text(
+                        encoding="utf-8", errors="replace"
+                    )[-2_000_000:]
+                if job.kind == "xtb_freq":
+                    job.result_xyz = job.input_xyz
             if job.kind == "xtb_scan":
-                job.results.update(_read_scan(work / "xtbscan.log", job.options or {}))
+                scan = _read_scan(work / "xtbscan.log", job.options or {})
+                job.ensemble = scan.pop("_frames", [])
+                job.results.update(scan)
                 job.result_xyz = job.results.get("xyz_min", "")
+            if job.kind == "xtb_sp":
+                job.result_xyz = job.input_xyz
+            job.files = files
             if job.kind == "crest":
                 ens = _read_ensemble(work / "crest_conformers.xyz")
                 job.ensemble = ens
                 best = work / "crest_best.xyz"
                 job.result_xyz = (
-                    best.read_text() if best.exists() else (ens[0]["xyz"] if ens else "")
+                    best.read_text(encoding="utf-8", errors="replace")
+                    if best.exists()
+                    else (ens[0]["xyz"] if ens else "")
                 )
                 if ens and ens[0]["energy_eh"] is not None:
                     job.energy_eh = ens[0]["energy_eh"]
@@ -285,6 +384,10 @@ def run_job(job_id) -> None:
         except Exception:  # noqa: BLE001, S110
             pass
         shutil.rmtree(work, ignore_errors=True)
+        try:
+            advance(job)
+        except Exception:  # noqa: BLE001, S110 - a broken chain must not kill the worker
+            pass
         close_old_connections()
 
 

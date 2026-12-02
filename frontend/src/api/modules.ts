@@ -724,18 +724,26 @@ export interface ComputeJob {
   smiles: string
   input_xyz: string
   options: Record<string, unknown>
-  status: 'queued' | 'running' | 'done' | 'failed'
+  status: 'waiting' | 'queued' | 'running' | 'done' | 'failed'
   error: string
   log: string
   result_xyz: string
   energy_eh: number | null
-  ensemble: { energy_eh: number | null; xyz: string }[]
-  results: Partial<ScanResult> & { gap_ev?: number; free_energy_eh?: number; enthalpy_eh?: number; zpe_eh?: number; imaginary?: number; lowest_freq?: number }
+  ensemble: { energy_eh: number | null; xyz: string; angle?: number }[]
+  results: Partial<ScanResult> & {
+    gap_ev?: number; free_energy_eh?: number; enthalpy_eh?: number; zpe_eh?: number; imaginary?: number; lowest_freq?: number
+    imaginary_freqs?: number[]; frequencies?: { freq: number; ir: number }[]
+  }
+  files: Record<string, string>
+  workflow: string | null
+  step: number
+  parent: string | null
+  start_from: string
   created_at: string
   finished_at: string | null
 }
 
-export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_scan' | 'crest'
+export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_freq' | 'xtb_scan' | 'crest'
 
 export interface ScanResult {
   method: string

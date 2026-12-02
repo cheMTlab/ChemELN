@@ -120,10 +120,12 @@ class ComputeJob(BaseModel):
         ("xtb_sp", "xtb single point (GFN2)"),
         ("xtb_opt", "xtb geometry optimisation (GFN2)"),
         ("xtb_hess", "xtb optimisation + frequencies (GFN2)"),
+        ("xtb_freq", "xtb frequencies at this geometry (TS check)"),
         ("xtb_scan", "xtb relaxed dihedral scan (GFN2)"),
         ("crest", "CREST conformer search"),
     ]
     STATUSES = [
+        ("waiting", "Waiting for the previous step"),
         ("queued", "Queued"),
         ("running", "Running"),
         ("done", "Done"),
@@ -146,6 +148,20 @@ class ComputeJob(BaseModel):
     ensemble = models.JSONField(default=list, blank=True)
     # Extra numbers: HOMO-LUMO gap, thermochemistry, scan summary ...
     results = models.JSONField(default=dict, blank=True)
+    # Output files worth keeping: normal modes (g98.out), optimisation trajectory ...
+    files = models.JSONField(default=dict, blank=True)
+    # Multi-step workflows: each step starts from its parent's result
+    workflow = models.UUIDField(null=True, blank=True, db_index=True)
+    step = models.PositiveSmallIntegerField(default=0)
+    parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.CASCADE, related_name="children"
+    )
+    start_from = models.CharField(
+        max_length=20,
+        blank=True,
+        default="best",
+        help_text="best | max (highest-energy frame, e.g. a scan maximum) | frame:N",
+    )
     experiment = models.ForeignKey(
         "eln.Experiment",
         null=True,

@@ -28,3 +28,22 @@ If the server has the free **xtb** and **CREST** programs from the Grimme group,
 **Administrators**: put the Linux binaries of `xtb` and `crest` in `compute/bin/` next to `docker-compose.yml`. That folder is mounted into the backend and worker containers. Restart the stack. The studio detects the programs automatically.
 
 Without the programs, the studio still shows the exact command lines to run on any machine.
+
+
+## Workflows (multi-step xtb jobs)
+The **xtb workflows** tab chains calculations the way a computational chemist does: each step starts automatically from the previous step's result.
+- **Steps**: single point, optimisation, optimisation + frequencies, **frequencies at the given geometry** (no optimisation: the check for a transition state), relaxed dihedral scan, and the CREST conformer search. Up to six steps.
+- **Where the next step starts**: the previous step's result (optimised or lowest structure), or its **highest-energy frame**, e.g. the maximum of a scan as a TS guess.
+- **Settings for the whole workflow**: method (GFN2-xTB, GFN1-xTB, GFN0-xTB, GFN-FF), implicit solvent (ALPB), charge and multiplicity; per step the convergence level, the scan dihedral and points, the CREST energy window.
+- **Templates**: Opt → Freq; Conformers → Opt → Freq; Scan → TS check (frequencies at the scan maximum); Opt → single point with GFN1 as a cross-check.
+- If a step fails, the steps after it are stopped and marked.
+
+**Results** (click a step):
+- energy, HOMO–LUMO gap, free energy, enthalpy, zero-point energy, barrier;
+- **frequencies** with imaginary modes in red, and a verdict: a true minimum, one imaginary mode (a transition-state candidate), or a higher-order saddle point;
+- every **frame** of a scan (with its dihedral) or every CREST conformer, with its relative energy;
+- downloads: all frames as one **multi-XYZ trajectory**, the **optimisation trajectory**, the **normal modes** (`g98.out`, which GaussView, Avogadro and Chemcraft can animate), the input geometry and the output log.
+
+**Any geometry can go further**: from the final structure or any frame, *Use* starts a new workflow from it, downloads it as XYZ, or writes an input to refine it elsewhere: ORCA OptTS (GFN2-xTB or r2SCAN-3c, exact Hessian at the start), ORCA Opt Freq (r2SCAN-3c), Gaussian `opt=(ts,calcfc,noeigentest) freq` and a Gaussian IRC, with the charge, multiplicity and solvent carried over.
+
+A typical TS hunt: scan the bond or dihedral → frequencies at the maximum (one imaginary mode?) → check the mode in GaussView → refine with ORCA OptTS or Gaussian opt=ts → confirm with an IRC.

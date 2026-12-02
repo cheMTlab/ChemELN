@@ -14,28 +14,23 @@ import {
   Select,
   SimpleGrid,
   Stack,
-  Table,
   Tabs,
   Text,
   Textarea,
   TextInput,
   Title,
 } from '@mantine/core'
-import { IconAtom, IconClipboard, IconDownload, IconPlayerPlay } from '@tabler/icons-react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { IconAtom, IconClipboard, IconDownload } from '@tabler/icons-react'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { api, del, errorText, post } from '../api/client'
-import type { ComputeJob, JobKind, ScanResult, StudioResult } from '../api/modules'
-import type { Page } from '../api/types'
+import { api, errorText, post } from '../api/client'
+import type { ScanResult, StudioResult } from '../api/modules'
 import { createEditor, registerDefaultEditors, type StructureEditor } from '../chem/editor'
 import { useApp } from '../components/context'
-import { fmt, fmtDateTime, notifyError, notifyOk } from '../components/pickers'
+import { fmt, notifyError, notifyOk } from '../components/pickers'
 import RotationBarrier from './studio/RotationBarrier'
-
-const JOB_LABEL: Record<string, string> = {
-  xtb_sp: 'xtb single point', xtb_opt: 'xtb opt', xtb_hess: 'xtb opt + freq', xtb_scan: 'xtb dihedral scan', crest: 'CREST',
-}
+import { JobsPanel, WorkflowBuilder } from './studio/Workflows'
 
 function download(name: string, text: string) {
   const a = document.createElement('a')
@@ -71,7 +66,6 @@ function FileBlock({ name, text }: { name: string; text: string }) {
 
 export default function Studio() {
   const { config } = useApp()
-  const qc = useQueryClient()
   const [host, setHost] = useState<HTMLDivElement | null>(null)
   const editor = useRef<StructureEditor | null>(null)
   const [editorReady, setEditorReady] = useState(false)
@@ -81,13 +75,8 @@ export default function Studio() {
   const [gau, setGau] = useState({ method: 'B3LYP', basis: 'def2SVP', task: 'Opt Freq', dispersion: 'EmpiricalDispersion=GD3BJ', solvent: '', nprocs: 4, mem: '8GB' })
   const [charge, setCharge] = useState<number | ''>('')
   const [mult, setMult] = useState<number | ''>('')
-  const [xtbOpts, setXtbOpts] = useState({ solvent: '', ewin: 6, nprocs: 4, level: 'tight' })
+  const xtbOpts = { solvent: '', ewin: 6, nprocs: 4, level: 'tight' }
   const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ xtb: boolean; crest: boolean }>('/api/chem/compute/availability/') })
-  const jobs = useQuery({
-    queryKey: ['compute-jobs'],
-    queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/'),
-    refetchInterval: (q) => ((q.state.data as Page<ComputeJob> | undefined)?.results.some((j) => j.status === 'queued' || j.status === 'running') ? 4000 : false),
-  })
 
   useEffect(() => {
     if (!host) return
@@ -152,21 +141,7 @@ export default function Studio() {
 
   const [tab, setTab] = useState('rotation')
   const [scanShown, setScanShown] = useState<ScanResult | null>(null)
-  const job = useMutation({
-    mutationFn: (kind: JobKind) => {
-      const m = result?.molecules[0]
-      return post<ComputeJob>('/api/compute-jobs/', {
-        kind, title: m?.formula ?? 'structure', input_xyz: result?.xyz,
-        options: { ...xtbOpts, charge: result?.charge ?? 0, multiplicity: result?.multiplicity ?? 1 },
-      })
-    },
-    onSuccess: () => {
-      notifyOk('Job queued on the server')
-      qc.invalidateQueries({ queryKey: ['compute-jobs'] })
-    },
-    onError: notifyError,
-  })
-  const remove = useMutation({ mutationFn: (id: string) => del(`/api/compute-jobs/${id}/`), onSuccess: () => qc.invalidateQueries({ queryKey: ['compute-jobs'] }) })
+  const [startGeom, setStartGeom] = useState<{ xyz: string; label: string } | null>(null)
   const m = result?.molecules[0]
 
   return (
@@ -246,7 +221,7 @@ export default function Studio() {
           <Tabs value={tab} onChange={(t) => setTab(t ?? 'rotation')}>
             <Tabs.List>
               <Tabs.Tab value="rotation">Rotational barrier</Tabs.Tab>
-              <Tabs.Tab value="xtb">xtb & CREST</Tabs.Tab>
+              <Tabs.Tab value="xtb">xtb workflows</Tabs.Tab>
               <Tabs.Tab value="orca">ORCA</Tabs.Tab>
               <Tabs.Tab value="gaussian">Gaussian</Tabs.Tab>
               <Tabs.Tab value="xyz">XYZ / SDF</Tabs.Tab>
@@ -298,64 +273,29 @@ export default function Studio() {
               </SimpleGrid>
             </Tabs.Panel>
             <Tabs.Panel value="xtb" pt="md">
+              {!avail.data?.xtb && !avail.data?.crest && (
+                <Alert color="gray" mb="sm">xtb and CREST are not installed on this server. You can still copy the commands below and run them on your own machine. Admins: see <Code>.env.example</Code> to enable local jobs.</Alert>
+              )}
               <Grid>
                 <Grid.Col span={{ base: 12, md: 5 }}>
-                  <Stack gap="xs">
-                    {!avail.data?.xtb && !avail.data?.crest && (
-                      <Alert color="gray">xtb and CREST are not installed on this server. You can still copy the commands and run them on your own machine. Admins: see <Code>.env.example</Code> to enable local jobs.</Alert>
-                    )}
-                    <TextInput label="Implicit solvent (ALPB)" placeholder="water, toluene, thf, acetonitrile…" value={xtbOpts.solvent} onChange={(e) => setXtbOpts({ ...xtbOpts, solvent: e.target.value })} />
-                    <Group grow>
-                      <Select label="xtb opt level" data={['loose', 'normal', 'tight', 'vtight']} value={xtbOpts.level} onChange={(x) => x && setXtbOpts({ ...xtbOpts, level: x })} />
-                      <NumberInput label="CREST window (kcal/mol)" value={xtbOpts.ewin} onChange={(x) => setXtbOpts({ ...xtbOpts, ewin: Number(x) || 6 })} />
-                      <NumberInput label="Cores" min={1} value={xtbOpts.nprocs} onChange={(x) => setXtbOpts({ ...xtbOpts, nprocs: Number(x) || 1 })} />
-                    </Group>
-                    <Copyable label="xtb" value={result.xtb ?? ''} />
-                    <Copyable label="CREST" value={result.crest ?? ''} />
-                    <Group gap="xs">
-                      <Button variant="default" leftSection={<IconPlayerPlay size={14} />} disabled={!avail.data?.xtb} loading={job.isPending && job.variables === 'xtb_sp'} onClick={() => job.mutate('xtb_sp')}>Single point</Button>
-                      <Button leftSection={<IconPlayerPlay size={14} />} disabled={!avail.data?.xtb} loading={job.isPending && job.variables === 'xtb_opt'} onClick={() => job.mutate('xtb_opt')}>Optimise with xtb</Button>
-                      <Button variant="light" leftSection={<IconPlayerPlay size={14} />} disabled={!avail.data?.xtb} loading={job.isPending && job.variables === 'xtb_hess'} onClick={() => job.mutate('xtb_hess')}>Opt + frequencies</Button>
-                      <Button variant="light" leftSection={<IconPlayerPlay size={14} />} disabled={!avail.data?.crest} loading={job.isPending && job.variables === 'crest'} onClick={() => job.mutate('crest')}>Conformer search (CREST)</Button>
-                    </Group>
+                  <WorkflowBuilder
+                    molfile={m!.molfile}
+                    start={startGeom}
+                    onClearStart={() => setStartGeom(null)}
+                    charge={result!.charge}
+                    mult={result!.multiplicity}
+                    avail={{ xtb: !!avail.data?.xtb, crest: !!avail.data?.crest }}
+                  />
+                  <Stack gap={4} mt="md">
+                    <Copyable label="xtb command" value={result.xtb ?? ''} />
+                    <Copyable label="CREST command" value={result.crest ?? ''} />
                   </Stack>
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, md: 7 }}>
-                  <Text fw={600} mb="xs">Your jobs</Text>
-                  <Table>
-                    <Table.Tbody>
-                      {jobs.data?.results.map((j) => (
-                        <Table.Tr key={j.id}>
-                          <Table.Td>
-                            <Text size="sm" fw={500}>{JOB_LABEL[j.kind] ?? j.kind} · {j.title || j.smiles}</Text>
-                            <Text size="xs" c="dimmed">{fmtDateTime(j.created_at)}</Text>
-                          </Table.Td>
-                          <Table.Td>
-                            <Badge color={{ done: 'teal', failed: 'red', running: 'apple', queued: 'gray' }[j.status]}>{j.status}</Badge>
-                            {j.error && <Text size="xs" c="red">{j.error}</Text>}
-                          </Table.Td>
-                          <Table.Td>
-                            {j.energy_eh != null && j.kind !== 'xtb_scan' && <Text size="xs" ff="ui-monospace, Menlo, monospace">{j.energy_eh.toFixed(6)} Eh</Text>}
-                            {j.ensemble?.length > 0 && <Text size="xs" c="dimmed">{j.ensemble.length} conformers</Text>}
-                            {j.results?.gap_ev != null && <Text size="xs" c="dimmed">HOMO–LUMO gap {j.results.gap_ev.toFixed(2)} eV</Text>}
-                            {j.results?.free_energy_eh != null && <Text size="xs" c="dimmed" ff="ui-monospace, Menlo, monospace">G {j.results.free_energy_eh.toFixed(6)} Eh</Text>}
-                            {j.results?.imaginary != null && <Text size="xs" c={j.results.imaginary ? 'orange' : 'teal'}>{j.results.imaginary ? `${j.results.imaginary} imaginary frequency: not a minimum` : 'true minimum (no imaginary frequencies)'}</Text>}
-                            {j.results?.barrier_kcal != null && <Text size="xs" fw={600}>barrier {j.results.barrier_kcal} kcal/mol</Text>}
-                          </Table.Td>
-                          <Table.Td>
-                            <Group gap={4} wrap="nowrap">
-                              {j.results?.points && <Button size="compact-xs" variant="subtle" onClick={() => { setScanShown(j.results as ScanResult); setTab('rotation') }}>curve</Button>}
-                              {j.result_xyz && <Button size="compact-xs" variant="subtle" onClick={() => download(`${j.kind}-${j.id.slice(0, 6)}.xyz`, j.result_xyz)}>xyz</Button>}
-                              {j.ensemble?.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => download(`crest-${j.id.slice(0, 6)}-ensemble.xyz`, j.ensemble.map((c) => c.xyz).join(''))}>ensemble</Button>}
-                              {j.log && <Button size="compact-xs" variant="subtle" onClick={() => download(`${j.kind}-${j.id.slice(0, 6)}.log`, j.log)}>log</Button>}
-                              {j.status !== 'running' && <Button size="compact-xs" variant="subtle" color="gray" onClick={() => remove.mutate(j.id)}>×</Button>}
-                            </Group>
-                          </Table.Td>
-                        </Table.Tr>
-                      ))}
-                    </Table.Tbody>
-                  </Table>
-                  {!jobs.data?.results.length && <Text size="sm" c="dimmed">No jobs yet.</Text>}
+                  <JobsPanel
+                    onUseGeometry={(xyz, label) => { setStartGeom({ xyz, label }); setTab('xtb'); notifyOk('Geometry ready: build the next workflow') }}
+                    onShowCurve={(r) => { setScanShown(r); setTab('rotation') }}
+                  />
                 </Grid.Col>
               </Grid>
             </Tabs.Panel>
