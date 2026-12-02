@@ -39,7 +39,7 @@ export function energeticSpan(g: (number | null)[], kinds: string[], cycle: bool
   return { ...best, dGr }
 }
 
-function Profile({ species, values, span }: { species: Species[]; values: (number | null)[]; span: ReturnType<typeof energeticSpan> }) {
+export function Profile({ species, values, span }: { species: Species[]; values: (number | null)[]; span: ReturnType<typeof energeticSpan> }) {
   const n = species.length
   const W = Math.max(520, n * 96), H = 280, L = 48, T = 26, B = 40
   const ok = values.filter((v): v is number => v != null)

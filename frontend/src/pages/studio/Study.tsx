@@ -9,7 +9,7 @@ import { api, post } from '../../api/client'
 import type { ComputeJob } from '../../api/modules'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { halfLife } from './RotationBarrier'
-import Viewer3D from './Viewer3D'
+import Viewer3D, { ModeViewer } from './Viewer3D'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
@@ -223,11 +223,19 @@ export function StudyResults({ workflow }: { workflow: string }) {
           ))}
         </Table.Tbody>
       </Table>
-      {shown?.xyz && <Viewer3D xyz={shown.xyz} height={260} />}
+      {shown?.xyz && <StudyStructure id={shown.id} xyz={shown.xyz} />}
       <Text size="10px" c="dimmed">
         Relative to the lowest ground state; the lowest TS sets ΔE‡/ΔH‡/ΔG‡. {qh ? `Quasi-harmonic: Grimme qRRHO entropy and Head-Gordon enthalpy below ${cutoff || 100} cm⁻¹ (GoodVibes defaults). ` : 'Rigid-rotor harmonic oscillator. '}
         Standard state {conc === '1M' ? '1 mol/L' : '1 atm'}; imaginary modes left out. <IconFlag size={10} /> xtb level: rank and screen, then refine with DFT.
       </Text>
     </Stack>
   )
+}
+
+
+/** An optimised structure of a study; with its normal modes when it has frequencies. */
+function StudyStructure({ id, xyz }: { id: string; xyz: string }) {
+  const job = useQuery({ queryKey: ['compute-job', id], queryFn: () => api<ComputeJob>(`/api/compute-jobs/${id}/`) })
+  const g98 = job.data?.files?.['normal-modes.g98.out']
+  return g98 ? <ModeViewer xyz={xyz} g98={g98} height={280} /> : <Viewer3D xyz={xyz} height={260} />
 }

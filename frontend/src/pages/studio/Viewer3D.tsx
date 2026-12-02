@@ -1,10 +1,21 @@
 /** Interactive 3D view of an XYZ geometry (3Dmol.js): rotate, zoom, click atoms. */
-import { Box, Group, Loader, SegmentedControl, Switch, Text } from '@mantine/core'
+import { Box, Group, Loader, SegmentedControl, Slider, Switch, Text } from '@mantine/core'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
+import { api } from '../../api/client'
+import { type NormalMode, parseG98Modes, xyzWithMode } from './xyz'
+
+type Model = {
+  setClickable: (sel: object, on: boolean, cb: (atom: { serial: number; index: number }) => void) => void
+  vibrate: (frames: number, amplitude: number, bothWays?: boolean, arrowSpec?: object) => void
+}
 type Viewer = {
   clear: () => void
-  addModel: (data: string, format: string) => { setClickable: (sel: object, on: boolean, cb: (atom: { serial: number; index: number }) => void) => void }
+  addModel: (data: string, format: string) => Model
+  animate: (o: object) => void
+  stopAnimate: () => void
+  addVolumetricData: (data: string, format: string, spec: object) => unknown
   setStyle: (sel: object, style: object) => void
   addLabel: (text: string, opts: object) => void
   removeAllLabels: () => void
@@ -16,8 +27,12 @@ type Viewer = {
 
 export type AtomColour = { index: number; colour: string; radius?: number }
 
-export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, height = 300, labels: labelsDefault = false }: {
+export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, height = 300, labels: labelsDefault = false, mode, volume }: {
   xyz: string
+  /** animate this normal mode (displacements per atom) */
+  mode?: NormalMode | null
+  /** isosurfaces from a Gaussian cube: ± lobes for orbitals and spin density */
+  volume?: { cube: string; iso: number; signed: boolean } | null
   highlight?: number[]
   colours?: AtomColour[]
   onPick?: (index: number) => void
@@ -29,6 +44,8 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
   const [ready, setReady] = useState(false)
   const [labels, setLabels] = useState(labelsDefault)
   const [style, setStyle] = useState('ball')
+  const [amp, setAmp] = useState(1)
+  const [arrows, setArrows] = useState(true)
   const pick = useRef(onPick)
   pick.current = onPick
 
@@ -48,9 +65,10 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
   useEffect(() => {
     const v = viewer.current
     if (!v || !ready || !xyz) return
+    v.stopAnimate()
     v.clear()
     v.removeAllLabels()
-    const model = v.addModel(xyz, 'xyz')
+    const model = v.addModel(mode ? xyzWithMode(xyz, mode) : xyz, 'xyz')
     const base = style === 'stick' ? { stick: { radius: 0.14, colorscheme: 'Jmol' } } : { stick: { radius: 0.12, colorscheme: 'Jmol' }, sphere: { scale: 0.25, colorscheme: 'Jmol' } }
     v.setStyle({}, base)
     for (const i of highlight) v.setStyle({ index: i }, { stick: { radius: 0.16, color: '#ff9500' }, sphere: { scale: 0.34, color: '#ff9500' } })
@@ -65,8 +83,16 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
     }
     if (pick.current) model.setClickable({}, true, (atom) => pick.current?.(atom.index ?? atom.serial))
     v.zoomTo()
+    if (volume?.cube) {
+      v.addVolumetricData(volume.cube, 'cube', { isoval: volume.iso, color: '#0071e3', opacity: 0.8, smoothness: 2 })
+      if (volume.signed) v.addVolumetricData(volume.cube, 'cube', { isoval: -volume.iso, color: '#ff3b30', opacity: 0.8, smoothness: 2 })
+    }
+    if (mode) {
+      model.vibrate(12, amp, true, arrows ? { color: '#ff3b30', radius: 0.06 } : undefined)
+      v.animate({ loop: 'backAndForth', interval: 45 })
+    }
     v.render()
-  }, [xyz, ready, labels, style, JSON.stringify(highlight), JSON.stringify(colours)]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [xyz, ready, labels, style, amp, arrows, mode, volume?.cube, volume?.iso, JSON.stringify(highlight), JSON.stringify(colours)]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Box>
@@ -77,10 +103,105 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
       <Group justify="space-between" mt={4} gap="xs">
         <Text size="10px" c="dimmed">Drag to rotate · scroll to zoom{onPick ? ' · click an atom to pick it' : ''}</Text>
         <Group gap="xs">
+          {mode && <SegmentedControl size="xs" value={String(amp)} onChange={(x) => setAmp(Number(x))} data={[{ value: '0.5', label: 'small' }, { value: '1', label: 'normal' }, { value: '2', label: 'large' }]} />}
+          {mode && <Switch size="xs" label="Arrows" checked={arrows} onChange={(e) => setArrows(e.currentTarget.checked)} />}
           <SegmentedControl size="xs" value={style} onChange={setStyle} data={[{ value: 'ball', label: 'Ball & stick' }, { value: 'stick', label: 'Sticks' }]} />
           <Switch size="xs" label="Numbers" checked={labels} onChange={(e) => setLabels(e.currentTarget.checked)} />
         </Group>
       </Group>
+    </Box>
+  )
+}
+
+
+/** Frequencies as buttons; the chosen mode vibrates in 3D (imaginary modes in red). */
+export function ModeViewer({ xyz, g98, height = 300 }: { xyz: string; g98: string; height?: number }) {
+  const modes = parseG98Modes(g98)
+  const first = Math.max(0, modes.findIndex((m) => m.freq < 0))
+  const [k, setK] = useState(first)
+  if (!modes.length) return null
+  const m = modes[Math.min(k, modes.length - 1)]
+  return (
+    <Box>
+      <Group gap={4} mb={6}>
+        {modes.slice(0, 40).map((x, i) => (
+          <Box key={i} component="button" onClick={() => setK(i)} style={{
+            border: `1px solid ${x.freq < 0 ? '#ff3b30' : '#d2d2d7'}`, background: i === k ? (x.freq < 0 ? '#ff3b30' : '#1d1d1f') : 'white',
+            color: i === k ? 'white' : x.freq < 0 ? '#ff3b30' : '#1d1d1f', borderRadius: 999, padding: '1px 8px', fontSize: 11,
+            fontFamily: 'ui-monospace, Menlo, monospace', cursor: 'pointer',
+          }}>{x.freq < 0 ? `${Math.abs(x.freq).toFixed(0)}i` : x.freq.toFixed(0)}</Box>
+        ))}
+        {modes.length > 40 && <Text size="xs" c="dimmed">+{modes.length - 40}</Text>}
+      </Group>
+      <Text size="xs" mb={4}>
+        Mode {k + 1}: <b>{m.freq < 0 ? `${Math.abs(m.freq).toFixed(1)}i` : m.freq.toFixed(1)} cm⁻¹</b>
+        {m.ir != null && ` · IR ${m.ir.toFixed(1)} km/mol`}
+        {m.freq < 0 && ' · imaginary: the motion along the reaction coordinate'}
+      </Text>
+      <Viewer3D xyz={xyz} mode={m} height={height} />
+    </Box>
+  )
+}
+
+
+type CubeResult = { cube: string; label: string; signed: boolean; nfod?: number | null; frontier?: { homo: number; lumo: number; gap_ev?: number; levels: { index: number; ev: number; occ: number }[] } }
+
+/** HOMO/LUMO and neighbours, density, spin density and FOD of a finished job as isosurfaces. */
+export function OrbitalPanel({ jobId, xyz, multiplicity }: { jobId: string; xyz: string; multiplicity: number }) {
+  const [what, setWhat] = useState<string | null>(null)
+  const [iso, setIso] = useState(0.05)
+  const q = useQuery({
+    queryKey: ['cube', jobId, what],
+    queryFn: () => api<CubeResult>(`/api/compute-jobs/${jobId}/cube/?what=${encodeURIComponent(what!)}`),
+    enabled: !!what,
+    staleTime: Infinity,
+  })
+  const options = [
+    { value: 'homo-1', label: 'HOMO−1' }, { value: 'homo', label: 'HOMO' }, { value: 'lumo', label: 'LUMO' }, { value: 'lumo+1', label: 'LUMO+1' },
+    ...(multiplicity > 1 ? [{ value: 'spin', label: 'Spin density' }] : []),
+    { value: 'fod', label: 'FOD (diradical character)' }, { value: 'density', label: 'Density' },
+  ]
+  const defaultIso = (w: string) => (w === 'density' ? 0.05 : w === 'fod' ? 0.005 : w === 'spin' ? 0.004 : 0.05)
+  const fr = q.data?.frontier
+  return (
+    <Box>
+      <Group justify="space-between" mb={6} wrap="wrap" gap="xs">
+        <Text fw={600} size="sm">Orbitals and densities</Text>
+        <Group gap={4}>
+          {options.map((o) => (
+            <Box key={o.value} component="button" onClick={() => { setWhat(o.value); setIso(defaultIso(o.value)) }} style={{
+              border: '1px solid #d2d2d7', borderRadius: 999, padding: '2px 10px', fontSize: 12, cursor: 'pointer',
+              background: what === o.value ? '#1d1d1f' : 'white', color: what === o.value ? 'white' : '#1d1d1f',
+            }}>{o.label}</Box>
+          ))}
+        </Group>
+      </Group>
+      {!what && <Text size="xs" c="dimmed">Pick an orbital or a density: a quick xtb single point on this geometry writes the orbitals, evaluated on a grid and drawn as isosurfaces (blue +, red −).</Text>}
+      {q.isFetching && <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">Computing the grid…</Text></Group>}
+      {q.isError && <Text size="xs" c="red">{(q.error as Error).message}</Text>}
+      {q.data && (
+        <>
+          <Group justify="space-between" mb={4} wrap="wrap">
+            <Text size="xs" fw={600}>{q.data.label}{q.data.nfod != null ? ` · N_FOD = ${q.data.nfod.toFixed(3)}` : ''}</Text>
+            <Group gap={6} w={260}>
+              <Text size="xs" c="dimmed">isovalue</Text>
+              <Slider style={{ flex: 1 }} size="xs" min={0.001} max={0.15} step={0.001} value={iso} onChange={setIso} label={(v) => v.toFixed(3)} />
+            </Group>
+          </Group>
+          <Viewer3D xyz={xyz} volume={{ cube: q.data.cube, iso, signed: q.data.signed }} height={320} />
+          {fr && fr.levels.length > 0 && (
+            <Group gap={6} mt={6}>
+              {fr.levels.map((l) => (
+                <Text key={l.index} size="10px" ff="ui-monospace, Menlo, monospace" c={l.index === fr.homo ? 'blue' : l.index === fr.lumo ? 'red' : 'dimmed'}>
+                  {l.index === fr.homo ? 'HOMO ' : l.index === fr.lumo ? 'LUMO ' : ''}{l.ev.toFixed(2)} eV{l.occ > 0 && l.occ < 1.99 ? ` (occ ${l.occ.toFixed(1)})` : ''}
+                </Text>
+              ))}
+              {fr.gap_ev != null && <Text size="10px" fw={700}>gap {fr.gap_ev.toFixed(2)} eV</Text>}
+            </Group>
+          )}
+          {what === 'fod' && <Text size="10px" c="dimmed" mt={4}>FOD from a finite-temperature calculation (Grimme): density where electrons are strongly correlated. Large N_FOD (≳ 1) flags diradical or multireference character, where single-reference results need care.</Text>}
+        </>
+      )}
     </Box>
   )
 }

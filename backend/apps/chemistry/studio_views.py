@@ -88,6 +88,12 @@ def check_scan(o: dict, n_atoms: int | None = None) -> None:
             raise ValidationError({"options": "Give the start and end of the scan."}) from e
         if len(atoms) == 2 and not (0.5 <= min(a, b) and max(a, b) <= 6):
             raise ValidationError({"options": "Bond scans run between 0.5 and 6 Å."})
+    second = o.get("atoms2")
+    if second:
+        if len(atoms) != 2 or not isinstance(second, list) or len(second) != 2:
+            raise ValidationError({"options": "A concerted scan pairs two bonds (2 + 2 atoms)."})
+        if n_atoms is not None and any(not 0 <= int(x) < n_atoms for x in second):
+            raise ValidationError({"options": "Scan atoms are outside the molecule."})
 
 
 def _job_thermo(job, temperature, cutoff, concentration):
@@ -95,7 +101,8 @@ def _job_thermo(job, temperature, cutoff, concentration):
 
     freqs = [m["freq"] for m in (job.results or {}).get("frequencies", [])]
     xyz = job.result_xyz or job.input_xyz
-    if not freqs or job.energy_eh is None or not xyz:
+    single_atom = bool(xyz) and xyz.strip().splitlines()[0].strip() == "1"
+    if (not freqs and not single_atom) or job.energy_eh is None or not xyz:
         return None
     return thermo.thermo(
         xyz,
@@ -172,23 +179,8 @@ class StudySerializer(serializers.Serializer):
     ts = serializers.ListField(child=serializers.IntegerField(min_value=0), default=list)
 
 
-@api_view(["POST"])
-def start_study(request, pk):
-    """From a scan: re-optimise the frames labelled ground state (opt + freq) and transition
-    state (P-RFO + freq), one after another; results compare them as ΔE‡, ΔH‡, ΔG‡."""
-    scan = _own_job(request, pk)
-    if scan.status != "done" or not scan.ensemble:
-        raise ValidationError("Use a finished scan with its frames.")
-    s = StudySerializer(data=request.data)
-    s.is_valid(raise_exception=True)
-    gs, ts = s.validated_data["gs"], s.validated_data["ts"]
-    if not gs or not ts:
-        raise ValidationError("Label at least one ground state and one transition state.")
-    if len(gs) + len(ts) > 8:
-        raise ValidationError("At most 8 points per study.")
-    n = len(scan.ensemble)
-    if any(i >= n for i in gs + ts):
-        raise ValidationError("A labelled point is not in the scan.")
+def make_study(user, scan, gs: list[int], ts: list[int]):
+    """Opt+freq on the ground-state frames and P-RFO+freq on the TS frames of a scan."""
     _kind, atoms = compute.scan_atoms(scan.options or {})
     base = {
         k: v
@@ -211,12 +203,163 @@ def start_study(request, pk):
         }
         for i in ts
     ]
-    wf, jobs = _chain(
-        request.user, specs, f"{scan.title} · barrier study", scan.smiles, base, parent=None
-    )
+    wf, jobs = _chain(user, specs, f"{scan.title} · barrier study", scan.smiles, base)
     for j in jobs:
         j.options = {**j.options, "study_of": str(scan.id)}
         j.save(update_fields=["options"])
+    return wf, jobs
+
+
+def continue_profile(scan) -> None:
+    """After the scan of a reaction profile: optimise the reactant complex, the TS and the
+    product complex, and assemble the profile in a Mechanism."""
+    ap = (scan.options or {}).get("auto_profile")
+    if not ap or scan.status != "done" or not scan.ensemble or ap.get("started"):
+        return
+    n = len(scan.ensemble)
+    ts_i = int((scan.results or {}).get("ts_index", n // 2))
+    ts_i = min(max(ts_i, 1), n - 2) if n > 2 else ts_i
+    wf, jobs = make_study(scan.user, scan, [0, n - 1], [ts_i])
+    rc, pc, ts = jobs[0], jobs[1], jobs[2]
+    species = [
+        {
+            "id": "r",
+            "label": ap.get("reactants_label", "A + B"),
+            "kind": "int",
+            "terms": [{"job": ap["a_job"], "coef": 1}, {"job": ap["b_job"], "coef": 1}],
+        },
+        {"id": "rc", "label": "RC", "kind": "int", "terms": [{"job": str(rc.id), "coef": 1}]},
+        {"id": "ts", "label": "TS", "kind": "ts", "terms": [{"job": str(ts.id), "coef": 1}]},
+        {"id": "pc", "label": "PC", "kind": "int", "terms": [{"job": str(pc.id), "coef": 1}]},
+    ]
+    if ap.get("reverse"):  # the scan ran from the product side: RC is the last frame
+        species[1]["terms"], species[3]["terms"] = species[3]["terms"], species[1]["terms"]
+    mech = Mechanism.objects.create(
+        user=scan.user,
+        title=ap.get("title") or scan.title,
+        data={"species": species, "cycle": False},
+    )
+    scan.options = {**scan.options, "auto_profile": {**ap, "started": True}}
+    scan.results = {
+        **(scan.results or {}),
+        "profile_mechanism": str(mech.id),
+        "profile_study": str(wf),
+    }
+    scan.save(update_fields=["options", "results"])
+
+
+class ProfileSerializer(serializers.Serializer):
+    title = serializers.CharField(required=False, allow_blank=True, default="")
+    a_xyz = serializers.CharField(trim_whitespace=False)
+    b_xyz = serializers.CharField(trim_whitespace=False)
+    complex_xyz = serializers.CharField(trim_whitespace=False)
+    a_charge = serializers.IntegerField(default=0)
+    b_charge = serializers.IntegerField(default=0)
+    a_multiplicity = serializers.IntegerField(default=1, min_value=1)
+    b_multiplicity = serializers.IntegerField(default=1, min_value=1)
+    bond = serializers.ListField(
+        child=serializers.IntegerField(min_value=0), min_length=2, max_length=2
+    )
+    bond2 = serializers.ListField(
+        child=serializers.IntegerField(min_value=0), required=False, default=list
+    )
+    d_start = serializers.FloatField(min_value=0.8, max_value=6)
+    d_end = serializers.FloatField(min_value=0.8, max_value=6)
+    steps = serializers.IntegerField(min_value=8, max_value=40, default=18)
+    solvent = serializers.CharField(required=False, allow_blank=True, default="")
+    method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
+    spinpol = serializers.BooleanField(default=False)
+
+
+@api_view(["POST"])
+def start_reaction_profile(request):
+    """A + B: optimise both reactants, scan the forming bond(s) from the reactant complex, then
+    (automatically) optimise RC, TS and PC and build the energy profile."""
+    s = ProfileSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    if not compute.binary("xtb"):
+        raise ValidationError("xtb is not installed on this server.")
+    n = int(d["complex_xyz"].strip().splitlines()[0])
+    if any(not 0 <= i < n for i in d["bond"] + d["bond2"]):
+        raise ValidationError({"bond": "Atoms outside the complex."})
+    q = d["a_charge"] + d["b_charge"]
+    unpaired = (d["a_multiplicity"] - 1) + (d["b_multiplicity"] - 1)
+    base = {
+        "method": d["method"],
+        "solvent": d["solvent"] or None,
+        "nprocs": 4,
+        "spinpol": d["spinpol"] or None,
+    }
+    scan_opts = {
+        "atoms": d["bond"],
+        "scan_start": d["d_start"],
+        "scan_end": d["d_end"],
+        "scan_steps": d["steps"],
+        "charge": q,
+        "multiplicity": unpaired + 1,
+        "independent": True,
+    }
+    if len(d["bond2"]) == 2:
+        scan_opts["atoms2"] = d["bond2"]
+    check_scan(scan_opts, n)
+    specs = [
+        {
+            "kind": "xtb_hess",
+            "xyz": d["a_xyz"],
+            "options": {
+                "role": "reactant",
+                "charge": d["a_charge"],
+                "multiplicity": d["a_multiplicity"],
+                "independent": True,
+            },
+        },
+        {
+            "kind": "xtb_hess",
+            "xyz": d["b_xyz"],
+            "options": {
+                "role": "reactant",
+                "charge": d["b_charge"],
+                "multiplicity": d["b_multiplicity"],
+                "independent": True,
+            },
+        },
+        {"kind": "xtb_scan", "xyz": d["complex_xyz"], "options": scan_opts},
+    ]
+    title = d["title"] or "Reaction profile"
+    wf, jobs = _chain(request.user, specs, title, "", base)
+    scan = jobs[2]
+    scan.options = {
+        **scan.options,
+        "auto_profile": {
+            "title": title,
+            "a_job": str(jobs[0].id),
+            "b_job": str(jobs[1].id),
+            "reverse": d["d_start"] < d["d_end"],
+        },
+    }
+    scan.save(update_fields=["options"])
+    return Response({"workflow": str(wf), "jobs": [str(j.id) for j in jobs]}, status=201)
+
+
+@api_view(["POST"])
+def start_study(request, pk):
+    """From a scan: re-optimise the frames labelled ground state (opt + freq) and transition
+    state (P-RFO + freq), one after another; results compare them as ΔE‡, ΔH‡, ΔG‡."""
+    scan = _own_job(request, pk)
+    if scan.status != "done" or not scan.ensemble:
+        raise ValidationError("Use a finished scan with its frames.")
+    s = StudySerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    gs, ts = s.validated_data["gs"], s.validated_data["ts"]
+    if not gs or not ts:
+        raise ValidationError("Label at least one ground state and one transition state.")
+    if len(gs) + len(ts) > 8:
+        raise ValidationError("At most 8 points per study.")
+    n = len(scan.ensemble)
+    if any(i >= n for i in gs + ts):
+        raise ValidationError("A labelled point is not in the scan.")
+    wf, jobs = make_study(request.user, scan, gs, ts)
     return Response({"workflow": str(wf), "jobs": [str(j.id) for j in jobs]}, status=201)
 
 
@@ -350,6 +493,236 @@ def start_photoredox(request):
     ]
     wf, jobs = _chain(request.user, specs, d["title"] or smiles or "photocatalyst", smiles, base)
     return Response({"workflow": str(wf), "jobs": [str(j.id) for j in jobs]}, status=201)
+
+
+class BdeSerializer(serializers.Serializer):
+    structure = serializers.CharField(trim_whitespace=False)
+    bonds = serializers.ListField(
+        child=serializers.ListField(
+            child=serializers.IntegerField(min_value=0), min_length=2, max_length=2
+        ),
+        min_length=1,
+        max_length=6,
+    )
+    title = serializers.CharField(required=False, allow_blank=True, default="")
+    solvent = serializers.CharField(required=False, allow_blank=True, default="")
+    method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
+
+
+@api_view(["POST"])
+def start_bde(request):
+    """Homolytic bond dissociation energies: the parent and both radicals of every chosen bond,
+    each optimised with frequencies (identical fragments are computed once)."""
+    from . import properties
+
+    s = BdeSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    if not compute.binary("xtb"):
+        raise ValidationError("xtb is not installed on this server.")
+    cuts, frags = [], {}
+    try:
+        for a, b in d["bonds"]:
+            cut = properties.fragments_for_bond(d["structure"], (a, b))
+            cuts.append(cut)
+            for f in cut["fragments"]:
+                frags.setdefault(f["key"], f)
+    except (ValueError, InvalidStructure) as e:
+        raise ValidationError({"bonds": str(e)}) from e
+    base = {"method": d["method"], "solvent": d["solvent"] or None, "nprocs": 4}
+    specs = [
+        {
+            "kind": "xtb_hess",
+            "xyz": cuts[0]["parent_xyz"],
+            "options": {"role": "parent", "independent": True},
+        }
+    ]
+    for key, f in frags.items():
+        kind = "xtb_sp" if f["atoms"] == 1 else "xtb_hess"
+        specs.append(
+            {
+                "kind": kind,
+                "xyz": f["xyz"],
+                "options": {
+                    "role": "fragment",
+                    "fragment": key,
+                    "label": f["smiles"],
+                    "independent": True,
+                    "multiplicity": f["multiplicity"],
+                    "charge": 0,
+                    "spinpol": True,
+                },
+            }
+        )
+    wf, jobs = _chain(request.user, specs, d["title"] or "BDE", "", base)
+    jobs[0].options = {
+        **jobs[0].options,
+        "bonds": [
+            {
+                "label": c["label"],
+                "fragments": [f["key"] for f in c["fragments"]],
+                "names": [f["smiles"] for f in c["fragments"]],
+            }
+            for c in cuts
+        ],
+    }
+    jobs[0].save(update_fields=["options"])
+    return Response({"workflow": str(wf), "jobs": [str(j.id) for j in jobs]}, status=201)
+
+
+@api_view(["GET"])
+def bde_results(request, workflow):
+    t, cutoff, conc = _thermo_params(request)
+    jobs = list(ComputeJob.objects.filter(workflow=workflow, user=request.user).order_by("step"))
+    if not jobs:
+        raise ValidationError("No such calculation.")
+    k = 627.5094740631
+    parent = next((j for j in jobs if (j.options or {}).get("role") == "parent"), None)
+    by_key = {
+        (j.options or {}).get("fragment"): j
+        for j in jobs
+        if (j.options or {}).get("role") == "fragment"
+    }
+    # gas-phase enthalpies at 1 atm, the usual reference state for BDEs
+    th = {j.id: _job_thermo(j, t, cutoff, "1atm") for j in jobs if j.status == "done"}
+    out = []
+    for b in (parent.options or {}).get("bonds", []) if parent else []:
+        fs = [by_key.get(key) for key in b["fragments"]]
+        row = {
+            "bond": b["label"],
+            "fragments": b["names"],
+            "status": "done"
+            if parent and all(th.get(x.id) for x in [parent, *fs] if x) and all(fs)
+            else "running",
+        }
+        if row["status"] == "done":
+            tp = th[parent.id]
+            tf = [th[f.id] for f in fs]
+            for key, name in (
+                ("e_elec", "dE"),
+                ("h", "dH"),
+                ("g", "dG"),
+                ("h_qh", "dH_qh"),
+                ("g_qh", "dG_qh"),
+            ):
+                row[name] = round((sum(x[key] for x in tf) - tp[key]) * k, 1)
+        out.append(row)
+    failed = [j.error for j in jobs if j.status == "failed"]
+    return Response(
+        {
+            "temperature": t,
+            "bonds": out,
+            "failed": failed,
+            "complete": all(j.status in ("done", "failed") for j in jobs),
+        }
+    )
+
+
+class ExcitedSerializer(serializers.Serializer):
+    structure = serializers.CharField(trim_whitespace=False)
+    title = serializers.CharField(required=False, allow_blank=True, default="")
+    charge = serializers.IntegerField(default=0)
+    solvent = serializers.CharField(required=False, allow_blank=True, default="")
+    method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
+
+
+@api_view(["POST"])
+def start_excited(request):
+    """S0 and T1 optimised with frequencies, the cross single points for vertical gaps, and,
+    when sTDA-xTB is installed, the singlet spectrum at both geometries."""
+    s = ExcitedSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    try:
+        res = compchem.describe(d["structure"], outputs=("xyz",))
+    except InvalidStructure as e:
+        raise ValidationError({"structure": str(e)}) from e
+    if not compute.binary("xtb"):
+        raise ValidationError("xtb is not installed on this server.")
+    q = d["charge"]
+    base = {"method": d["method"], "solvent": d["solvent"] or None, "nprocs": 4, "charge": q}
+    t1 = {"multiplicity": 3, "spinpol": True}
+    specs = [
+        {"kind": "xtb_hess", "xyz": res["xyz"], "options": {"role": "s0", "multiplicity": 1}},
+        {"kind": "xtb_hess", "start_from": "step:0", "options": {"role": "t1", **t1}},
+        {
+            "kind": "xtb_sp",
+            "start_from": "step:1",
+            "options": {"role": "s0_at_t1", "multiplicity": 1},
+        },
+        {"kind": "xtb_sp", "start_from": "step:0", "options": {"role": "t1_at_s0", **t1}},
+    ]
+    if compute.binary("stda") and compute.binary("xtb4stda"):
+        specs += [
+            {
+                "kind": "uvvis",
+                "start_from": "step:0",
+                "options": {"role": "uv_s0", "multiplicity": 1},
+            },
+            {
+                "kind": "uvvis",
+                "start_from": "step:1",
+                "options": {"role": "uv_t1", "multiplicity": 1},
+            },
+        ]
+    smiles = res["molecules"][0]["smiles"]
+    wf, jobs = _chain(request.user, specs, d["title"] or smiles, smiles, base)
+    return Response(
+        {"workflow": str(wf), "jobs": [str(j.id) for j in jobs], "stda": len(specs) > 4}, status=201
+    )
+
+
+@api_view(["GET"])
+def excited_results(request, workflow):
+    ev = 27.211386245988
+    jobs = {
+        (j.options or {}).get("role"): j
+        for j in ComputeJob.objects.filter(workflow=workflow, user=request.user)
+    }
+    if not jobs:
+        raise ValidationError("No such calculation.")
+
+    def e(role):
+        j = jobs.get(role)
+        return j.energy_eh if j and j.status == "done" else None
+
+    out = {
+        "states": [{"role": r, "status": j.status, "error": j.error} for r, j in jobs.items()],
+        "complete": all(j.status in ("done", "failed") for j in jobs.values()),
+    }
+    t, cutoff, conc = _thermo_params(request)
+    g0 = (
+        _job_thermo(jobs["s0"], t, cutoff, conc)
+        if "s0" in jobs and jobs["s0"].status == "done"
+        else None
+    )
+    g1 = (
+        _job_thermo(jobs["t1"], t, cutoff, conc)
+        if "t1" in jobs and jobs["t1"].status == "done"
+        else None
+    )
+    if e("s0") is not None and e("t1") is not None:
+        out["e_t_adiabatic_ev"] = round((e("t1") - e("s0")) * ev, 2)
+    if g0 and g1:
+        out["e_t_free_ev"] = round((g1["g_qh"] - g0["g_qh"]) * ev, 2)
+        out["e_00_ev"] = round(((g1["e_elec"] + g1["zpe"]) - (g0["e_elec"] + g0["zpe"])) * ev, 2)
+    if e("t1_at_s0") is not None and e("s0") is not None:
+        out["vertical_s0_t1_ev"] = round((e("t1_at_s0") - e("s0")) * ev, 2)
+    if e("t1") is not None and e("s0_at_t1") is not None:
+        v = (e("t1") - e("s0_at_t1")) * ev
+        out["phosphorescence_ev"] = round(v, 2)
+        out["phosphorescence_nm"] = round(1239.84 / v) if v > 0.1 else None
+    for role, key in (("uv_s0", "absorption"), ("uv_t1", "emission")):
+        j = jobs.get(role)
+        if j and j.status == "done":
+            out[key] = (j.results or {}).get("excitations", [])
+    if out.get("emission"):
+        s1 = out["emission"][0]
+        out["fluorescence_ev"], out["fluorescence_nm"] = s1["ev"], s1["nm"]
+    if out.get("absorption"):
+        out["lambda_max_nm"] = max(out["absorption"], key=lambda x: x["f"])["nm"]
+    out["stda_available"] = bool(compute.binary("stda") and compute.binary("xtb4stda"))
+    return Response(out)
 
 
 SCE_ABS = 4.44 + 0.241  # absolute SHE potential (IUPAC) + SCE vs SHE, in V
@@ -689,3 +1062,116 @@ class MechanismViewSet(viewsets.ModelViewSet):
             for key, rel in (("g_eh", "g"), ("h_eh", "h"), ("e_eh", "e")):
                 x[rel] = round((x[key] - ref[key]) * k, 2) if ref and x["ok"] else None
         return Response({"temperature": t, "cutoff": cutoff, "concentration": conc, "species": out})
+
+
+@api_view(["GET"])
+def job_cube(request, pk):
+    """An orbital or density of a finished job's geometry as a Gaussian cube, for isosurfaces.
+
+    what = homo | lumo | homo-N | lumo+N | mo:<index> | density | spin | fod
+    A quick xtb single point (same charge, spin, method and solvent) writes the orbitals; the
+    grid is evaluated here. FOD (fractional occupation density, diradical character) comes
+    from xtb's own cube.
+    """
+    import re
+    import shutil
+    import subprocess  # noqa: S404 - fixed argument lists
+    import tempfile
+    from pathlib import Path
+
+    from django.core.cache import cache
+
+    from . import cubes
+
+    job = _own_job(request, pk)
+    what = request.query_params.get("what", "homo").lower()
+    if not re.fullmatch(r"homo(-\d+)?|lumo(\+\d+)?|mo:\d+|density|spin|fod", what):
+        raise ValidationError("Unknown cube.")
+    xyz = job.result_xyz or job.input_xyz
+    if not xyz or job.status != "done":
+        raise ValidationError("Needs a finished calculation with a geometry.")
+    if int(xyz.strip().splitlines()[0]) > 120:
+        raise ValidationError("Too large for an on-the-fly cube (max 120 atoms).")
+    key = f"cube:{job.id}:{what}"
+    if hit := cache.get(key):
+        return Response(hit)
+    if not compute.binary("xtb"):
+        raise ValidationError("xtb is not installed on this server.")
+    o = job.options or {}
+    method = o.get("method", "gfn2") if o.get("method") in ("gfn1", "gfn2") else "gfn2"
+    args = [
+        compute.binary("xtb"),
+        "m.xyz",
+        "--gfn",
+        method[-1],
+        "--chrg",
+        str(int(o.get("charge", 0))),
+        "--uhf",
+        str(max(0, int(o.get("multiplicity", 1)) - 1)),
+    ]
+    if o.get("solvent"):
+        args += ["--alpb", str(o["solvent"])]
+    args += ["--fod"] if what == "fod" else ["--molden"]
+    work = Path(tempfile.mkdtemp(prefix="chemtlab-cube-"))
+    try:
+        (work / "m.xyz").write_text(xyz, encoding="utf-8")
+        proc = subprocess.run(  # noqa: S603 - fixed argument list
+            args,
+            cwd=work,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+        )
+        if proc.returncode:
+            raise ValidationError("xtb could not compute the orbitals for this geometry.")
+        if what == "fod":
+            cube_file = work / "fod.cub"
+            if not cube_file.exists():
+                raise ValidationError("xtb did not write the FOD cube.")
+            nfod = re.findall(r"NFOD\s*:\s*(-?\d+\.\d+)", proc.stdout)
+            out = {
+                "cube": cube_file.read_text(encoding="utf-8", errors="replace"),
+                "label": "Fractional occupation density (FOD)",
+                "signed": False,
+                "nfod": float(nfod[-1]) if nfod else None,
+            }
+        else:
+            mol = cubes.parse_molden(
+                (work / "molden.input").read_text(encoding="utf-8", errors="replace")
+            )
+            fr = cubes.frontier(mol)
+            if what in ("density", "spin"):
+                field = what
+                label = "Electron density (valence)" if what == "density" else "Spin density"
+            else:
+                if what.startswith("mo:"):
+                    idx = int(what[3:])
+                else:
+                    base = fr["homo"] if what.startswith("homo") else fr["lumo"]
+                    shift = int(what[4:] or 0)
+                    alpha = sorted(
+                        (i for i, m in enumerate(mol["mos"]) if not m["spin"].startswith("beta")),
+                        key=lambda i: mol["mos"][i]["energy"],
+                    )
+                    pos = alpha.index(base) + shift
+                    if base is None or not 0 <= pos < len(alpha):
+                        raise ValidationError("No such orbital.")
+                    idx = alpha[pos]
+                field = f"mo:{idx}"
+                ev = mol["mos"][idx]["energy"] * 27.211386245988
+                label = f"{what.upper()} (orbital {idx + 1}, {ev:.2f} eV)"
+            values, grid = cubes.field(mol, field)
+            out = {
+                "cube": cubes.to_cube(mol, values, grid, label),
+                "label": label,
+                "signed": field.startswith("mo:") or field == "spin",
+                "frontier": fr,
+            }
+        cache.set(key, out, 3600)
+        return Response(out)
+    except subprocess.TimeoutExpired as e:
+        raise ValidationError("The orbital calculation took too long.") from e
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

@@ -30,6 +30,7 @@ TIMEOUT = {
     "xtb_ipea": 10 * 60,
     "xtb_scan": 3 * 3600,
     "crest": 12 * 3600,
+    "uvvis": 30 * 60,
 }
 XTB_KINDS = (
     "xtb_sp",
@@ -52,6 +53,8 @@ EH_TO_KCAL = 627.5095
 
 
 def program(kind: str) -> str:
+    if kind == "uvvis":
+        return "stda"
     return "xtb" if kind in XTB_KINDS else "crest"
 
 
@@ -74,6 +77,18 @@ def scan_input(o: dict) -> str:
         end = start + 360 if o.get("scan_end") in (None, "") else float(o["scan_end"])
     else:
         start, end = float(o["scan_start"]), float(o["scan_end"])
+    second = [int(x) for x in o.get("atoms2") or []]
+    if len(second) == 2 and kind == "distance":
+        # concerted scan of two bonds (cycloadditions): both distances change together
+        n2 = ",".join(str(x + 1) for x in second)
+        s2 = float(o.get("scan_start2", start))
+        e2 = float(o.get("scan_end2", end))
+        return (
+            "$constrain\n force constant=1.0\n"
+            f" distance: {nums},{start:.4f}\n distance: {n2},{s2:.4f}\n"
+            f"$scan\n mode=concerted\n 1: {start:.4f},{end:.4f},{steps}\n"
+            f" 2: {s2:.4f},{e2:.4f},{steps}\n$end\n"
+        )
     return (
         "$constrain\n force constant=1.0\n"
         f" {kind}: {nums},{start:.4f}\n"
@@ -92,6 +107,7 @@ def availability() -> dict:
     return {
         "xtb": bool(binary("xtb")),
         "crest": bool(binary("crest")),
+        "stda": bool(binary("stda") and binary("xtb4stda")),
         "xtb_path": binary("xtb") or "",
         "crest_path": binary("crest") or "",
     }
@@ -341,6 +357,252 @@ def pick_geometry(job, rule: str) -> str:
     return job.result_xyz or (frames[0]["xyz"] if frames else "") or job.input_xyz
 
 
+def _run_stda(job, work: Path) -> None:
+    """sTDA-xTB: xtb4stda writes the wavefunction, stda the excitations (up to `ev_max` eV)."""
+    from .properties import parse_stda
+
+    o = job.options or {}
+    chrg, uhf = str(int(o.get("charge", 0))), str(max(0, int(o.get("multiplicity", 1)) - 1))
+    env = {**os.environ, "OMP_STACKSIZE": "1G"}
+    run = dict(
+        cwd=work,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=TIMEOUT["uvvis"],
+        env=env,
+    )
+    solv = ["-gbsa", str(o["solvent"])] if o.get("solvent") else []
+    try:
+        # fixed argument lists, no shell
+        wfn_args = [binary("xtb4stda"), "input.xyz", "-chrg", chrg, "-uhf", uhf, *solv]
+        a = subprocess.run(wfn_args, **run)  # noqa: S603
+        b = None
+        if a.returncode == 0:
+            stda_args = [binary("stda"), "-xtb", "-e", str(float(o.get("ev_max", 8.0)))]
+            b = subprocess.run(stda_args, **run)  # noqa: S603
+        log = (a.stdout or "") + "\n--- stda ---\n" + ((b.stdout or "") if b else "")
+        job.log = log[-200_000:]
+        if b is None or b.returncode != 0:
+            job.status, job.error = "failed", "sTDA-xTB failed (see the log)."
+        else:
+            exc = parse_stda(b.stdout)
+            job.status = "done"
+            job.results = {"excitations": exc[:60], "method": "sTDA-xTB"}
+            job.result_xyz = job.input_xyz
+            if exc:
+                bright = max(exc, key=lambda e: e["f"])
+                job.results.update(
+                    {
+                        "s1_ev": exc[0]["ev"],
+                        "s1_nm": exc[0]["nm"],
+                        "lambda_max_nm": bright["nm"],
+                        "f_max": bright["f"],
+                    }
+                )
+    except subprocess.TimeoutExpired:
+        job.status, job.error = "failed", "time limit reached"
+    finally:
+        job.finished_at = timezone.now()
+        job.save()
+        shutil.rmtree(work, ignore_errors=True)
+        try:
+            advance(job)
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+
+VERIFY_BUDGET = 600  # seconds of extra attempts to reach a true minimum / first-order saddle
+
+
+def parse_g98_modes(text: str) -> list[dict]:
+    """Normal modes from xtb's g98.out: [{freq, vectors: [(dx, dy, dz) per atom]}]."""
+    lines = text.splitlines()
+    modes, i = [], 0
+    while i < len(lines):
+        if "Frequencies --" not in lines[i]:
+            i += 1
+            continue
+        freqs = [float(x) for x in lines[i].split("--")[1].split()]
+        block = [{"freq": f, "vectors": []} for f in freqs]
+        j = i + 1
+        while j < len(lines) and not re.match(r"\s*Atom\s+AN", lines[j]):
+            j += 1
+        j += 1
+        while j < len(lines):
+            p = lines[j].split()
+            if len(p) < 5 or not p[0].isdigit():
+                break
+            nums = [float(x) for x in p[2:]]
+            for k, m in enumerate(block):
+                m["vectors"].append(tuple(nums[3 * k : 3 * k + 3]))
+            j += 1
+        modes.extend(block)
+        i = j
+    return modes
+
+
+def displace(xyz: str, vectors: list[tuple], amplitude: float) -> str:
+    """Move the atoms along a normal mode; the largest atomic displacement is `amplitude` Å."""
+    lines = xyz.strip().splitlines()
+    n = int(lines[0])
+    biggest = max((sum(c * c for c in v) ** 0.5 for v in vectors), default=0) or 1.0
+    out = [lines[0], "displaced along a normal mode"]
+    for k, line in enumerate(lines[2 : 2 + n]):
+        el, x, y, z = line.split()[:4]
+        dx, dy, dz = (c * amplitude / biggest for c in vectors[k])
+        out.append(f"{el} {float(x) + dx:.6f} {float(y) + dy:.6f} {float(z) + dz:.6f}")
+    return "\n".join(out) + "\n"
+
+
+def _attempt(job, xyz: str, sub: Path) -> dict | None:
+    """Re-run opt+freq (minimum) or P-RFO+freq (TS) from a displaced geometry."""
+    sub.mkdir(parents=True, exist_ok=True)
+    (sub / "input.xyz").write_text(xyz, encoding="utf-8")
+    env = {**os.environ, "OMP_STACKSIZE": "1G"}
+    geom = xyz
+    if job.kind == "xtb_ts":
+        from . import tsopt
+
+        base = [a for a in _args(job)[2:] if a != "--hess"]
+
+        def run_xtb(extra):
+            r = subprocess.run(  # noqa: S603 - fixed argument list
+                [binary("xtb"), "geom.xyz", *extra, *base],
+                cwd=sub,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=VERIFY_BUDGET,
+                env=env,
+            )
+            if r.returncode:
+                raise RuntimeError("xtb failed")
+            return r.stdout
+
+        coord = [int(a) for a in (job.options or {}).get("ts_coordinate") or []] or None
+        res = tsopt.optimise_ts(xyz, run_xtb, sub, coordinate=coord, max_iter=80)
+        geom = res["xyz"]
+        (sub / "input.xyz").write_text(geom, encoding="utf-8")
+    proc = subprocess.run(  # noqa: S603 - fixed argument list
+        _args(job),
+        cwd=sub,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=VERIFY_BUDGET,
+        env=env,
+    )
+    if proc.returncode:
+        return None
+    modes = _read_vibspectrum(sub / "vibspectrum")
+    if not modes:
+        return None
+    if job.kind == "xtb_hess" and (sub / "xtbopt.xyz").exists():
+        geom = (sub / "xtbopt.xyz").read_text(encoding="utf-8", errors="replace")
+    g98 = (
+        (sub / "g98.out").read_text(encoding="utf-8", errors="replace")
+        if (sub / "g98.out").exists()
+        else ""
+    )
+    imag = [m["freq"] for m in modes if m["freq"] < -10]
+    return {
+        "log": proc.stdout,
+        "energy": _parse_energy(proc.stdout),
+        "modes": modes,
+        "imag": imag,
+        "xyz": geom,
+        "g98": g98,
+        "extra": _parse_extra(proc.stdout),
+    }
+
+
+def _verify_stationary(job, work: Path) -> None:
+    """A minimum needs no imaginary mode, a TS exactly one. Otherwise displace along the
+    offending modes (both directions) and re-optimise, for up to VERIFY_BUDGET seconds."""
+    import time
+
+    want = 0 if job.kind == "xtb_hess" else 1
+    r = job.results or {}
+    n_imag = r.get("imaginary")
+    attempts = []
+    if n_imag is None or n_imag == want:
+        job.results["verified"] = n_imag == want
+        return
+    if want == 1 and n_imag == 0:
+        job.results["verified"] = False
+        job.results["verify_note"] = (
+            "No imaginary mode: the TS search ended in a minimum. "
+            "Start from a point closer to the barrier top."
+        )
+        return
+    t0, k = time.monotonic(), 0
+    cur_xyz = job.result_xyz or job.input_xyz
+    cur_g98 = job.files.get("normal-modes.g98.out", "")
+    best = None
+    while time.monotonic() - t0 < VERIFY_BUDGET and k < 12:
+        modes = [m for m in parse_g98_modes(cur_g98) if m["freq"] < -10]
+        if want == 1 and modes:
+            main = min(modes, key=lambda m: m["freq"])  # the strongest one is the reaction mode
+            modes = [m for m in modes if m is not main]
+        if not modes:
+            break
+        improved = False
+        for sign in (1, -1):
+            k += 1
+            moved = cur_xyz
+            for m in modes:
+                moved = displace(moved, m["vectors"], 0.3 * sign)
+            res = _attempt(job, moved, work / f"verify-{k}")
+            if res is None:
+                attempts.append({"attempt": k, "result": "failed"})
+                continue
+            attempts.append(
+                {"attempt": k, "imaginary": len(res["imag"]), "energy_eh": res["energy"]}
+            )
+            if len(res["imag"]) == want and (best is None or res["energy"] < best["energy"]):
+                best = res
+            if len(res["imag"]) < len(modes) + want:
+                cur_xyz, cur_g98, improved = res["xyz"], res["g98"], True
+            if best is not None:
+                break
+            if time.monotonic() - t0 > VERIFY_BUDGET:
+                break
+        if best is not None or not improved:
+            break
+    job.results["verify_attempts"] = attempts
+    if best is None:
+        job.results["verified"] = False
+        job.results["verify_note"] = (
+            f"Still {n_imag} imaginary mode(s) after {len(attempts)} displaced re-optimisations"
+            + (": inspect the mode in 3D." if attempts else ".")
+        )
+        return
+    job.energy_eh = best["energy"]
+    job.result_xyz = best["xyz"]
+    if job.kind == "xtb_ts":
+        job.input_xyz = best["xyz"]
+    keep = {k2: v for k2, v in job.results.items() if k2.startswith("ts_")}
+    job.results = {
+        **best["extra"],
+        **keep,
+        "method": job.results.get("method"),
+        "frequencies": best["modes"],
+        "imaginary": len(best["imag"]),
+        "imaginary_freqs": best["imag"],
+        "lowest_freq": min(m["freq"] for m in best["modes"]),
+        "verified": True,
+        "verify_attempts": attempts,
+        "verify_note": f"Fixed after {len(attempts)} displaced re-optimisation(s).",
+    }
+    if best["g98"]:
+        job.files = {**job.files, "normal-modes.g98.out": best["g98"][-2_000_000:]}
+    job.log = (job.log + "\n--- verification ---\n" + best["log"])[-200_000:]
+
+
 def _run_ts_optimisation(job, work: Path) -> None:
     """P-RFO with xtb gradients/Hessians; leaves the optimised TS in input.xyz so the normal
     xtb --hess run that follows gives its frequencies and thermochemistry."""
@@ -471,6 +733,9 @@ def run_job(job_id) -> None:
         (work / "input.xyz").write_text(job.input_xyz, encoding="utf-8")
         if job.kind == "xtb_ts":
             _run_ts_optimisation(job, work)
+        if job.kind == "uvvis":
+            _run_stda(job, work)
+            return
         if job.kind == "xtb_scan":
             (work / "scan.inp").write_text(scan_input(job.options or {}))
         proc = subprocess.run(  # noqa: S603 - args are a fixed list built above
@@ -532,6 +797,8 @@ def run_job(job_id) -> None:
             if job.kind == "xtb_sp":
                 job.result_xyz = job.input_xyz
             job.files = files
+            if job.kind in ("xtb_hess", "xtb_ts") and (job.options or {}).get("verify", True):
+                _verify_stationary(job, work)
             if job.kind == "crest":
                 ens = _read_ensemble(work / "crest_conformers.xyz")
                 job.ensemble = ens
@@ -569,6 +836,13 @@ def run_job(job_id) -> None:
             advance(job)
         except Exception:  # noqa: BLE001, S110 - a broken chain must not kill the worker
             pass
+        if job.kind == "xtb_scan" and (job.options or {}).get("auto_profile"):
+            try:
+                from .studio_views import continue_profile
+
+                continue_profile(job)
+            except Exception:  # noqa: BLE001, S110
+                pass
         close_old_connections()
 
 

@@ -9,8 +9,9 @@ import type { ComputeJob, JobKind, ScanResult } from '../../api/modules'
 import type { Page } from '../../api/types'
 import { fmtDateTime, notifyError, notifyOk } from '../../components/pickers'
 import { PhotoredoxResults } from './Photoredox'
+import { BdeResults, ExcitedResults } from './Properties'
 import { scanAtoms, ScanStudy, StudyResults } from './Study'
-import Viewer3D from './Viewer3D'
+import Viewer3D, { ModeViewer, OrbitalPanel } from './Viewer3D'
 import { download, INPUTS, makeInput, trajectory } from './xyz'
 
 const MONO = 'ui-monospace, Menlo, monospace'
@@ -164,7 +165,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
 }
 
 /** All jobs, grouped by workflow, with a detail drawer per step. */
-export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz: string, label: string) => void; onShowCurve: (r: ScanResult) => void }) {
+export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz: string, label: string, charge?: number, mult?: number) => void; onShowCurve: (r: ScanResult) => void }) {
   const qc = useQueryClient()
   const [openId, setOpenId] = useState<string | null>(null)
   const jobs = useQuery({
@@ -180,8 +181,8 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
     groups.set(k, [...(groups.get(k) ?? []), j])
   }
   const open = all.find((j) => j.id === openId) ?? null
-  const [studyId, setStudyId] = useState<string | null>(null)
-  const [redoxId, setRedoxId] = useState<string | null>(null)
+  const [panel, setPanel] = useState<{ kind: 'study' | 'redox' | 'bde' | 'excited'; wf: string } | null>(null)
+  const setStudyId = (wf: string | null) => setPanel(wf ? { kind: 'study', wf } : null)
   return (
     <Stack gap="xs">
       <Text fw={600}>Your calculations</Text>
@@ -192,6 +193,8 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
         const role = String(first.options?.role ?? '')
         const isStudy = role === 'gs' || role === 'ts'
         const isRedox = ['ground', 'cation', 'anion', 'triplet'].includes(role)
+        const isBde = role === 'parent' || role === 'fragment'
+        const isExcited = role === 's0'
         return (
           <Card key={first.workflow ?? first.id} withBorder padding="xs">
             <Group justify="space-between" wrap="nowrap" mb={4}>
@@ -211,20 +214,23 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
                 </Group>
               ))}
             </Group>
-            {isStudy || isRedox
-              ? <Button mt={4} size="compact-xs" variant="filled" color={isStudy ? 'orange' : 'grape'} onClick={() => (isStudy ? setStudyId(first.workflow) : setRedoxId(first.workflow))}>{isStudy ? 'Barrier study: ΔE‡ ΔH‡ ΔG‡' : 'Photocatalyst profile: potentials'}</Button>
+            {isStudy || isRedox || isBde || isExcited
+              ? <Button mt={4} size="compact-xs" variant="filled" color={isStudy ? 'orange' : isBde ? 'teal' : isExcited ? 'yellow' : 'grape'} onClick={() => setPanel({ kind: isStudy ? 'study' : isBde ? 'bde' : isExcited ? 'excited' : 'redox', wf: first.workflow! })}>
+                  {isStudy ? 'Barrier study: ΔE‡ ΔH‡ ΔG‡' : isBde ? 'Bond dissociation energies' : isExcited ? 'Excited states and emission' : 'Photocatalyst profile: potentials'}
+                </Button>
               : <Text size="xs" c="dimmed" mt={4}>{summary(sorted)}</Text>}
           </Card>
         )
       })}
       <Drawer opened={!!open} onClose={() => setOpenId(null)} position="right" size="xl" title={open ? `${KIND_LABEL[open.kind] ?? open.kind} · ${open.title || open.smiles}` : ''}>
-        {open && <JobDetail job={open} onUseGeometry={(x, l) => { setOpenId(null); onUseGeometry(x, l) }} onShowCurve={(r) => { setOpenId(null); onShowCurve(r) }} onStudy={(wf) => { setOpenId(null); setStudyId(wf) }} />}
+        {open && <JobDetail job={open} onUseGeometry={(x, l) => { setOpenId(null); onUseGeometry(x, l, Number(open.options?.charge ?? 0), Number(open.options?.multiplicity ?? 1)) }} onShowCurve={(r) => { setOpenId(null); onShowCurve(r) }} onStudy={(wf) => { setOpenId(null); setStudyId(wf) }} />}
       </Drawer>
-      <Drawer opened={!!studyId} onClose={() => setStudyId(null)} position="right" size="xl" title="Barrier study">
-        {studyId && <StudyResults workflow={studyId} />}
-      </Drawer>
-      <Drawer opened={!!redoxId} onClose={() => setRedoxId(null)} position="right" size="xl" title="Photocatalyst profile">
-        {redoxId && <PhotoredoxResults workflow={redoxId} />}
+      <Drawer opened={!!panel} onClose={() => setPanel(null)} position="right" size="xl"
+        title={panel?.kind === 'study' ? 'Barrier study' : panel?.kind === 'bde' ? 'Bond dissociation energies' : panel?.kind === 'excited' ? 'Excited states' : 'Photocatalyst profile'}>
+        {panel?.kind === 'study' && <StudyResults workflow={panel.wf} />}
+        {panel?.kind === 'redox' && <PhotoredoxResults workflow={panel.wf} />}
+        {panel?.kind === 'bde' && <BdeResults workflow={panel.wf} />}
+        {panel?.kind === 'excited' && <ExcitedResults workflow={panel.wf} />}
       </Drawer>
     </Stack>
   )
@@ -299,6 +305,14 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
         ))}
       </SimpleGrid>
 
+      {r.verified != null && (job.kind === 'xtb_hess' || job.kind === 'xtb_ts') && (
+        <Alert color={r.verified ? 'teal' : 'orange'} p="xs">
+          {r.verified
+            ? (job.kind === 'xtb_ts' ? 'Verified: exactly one imaginary mode.' : 'Verified: a true minimum (no imaginary modes).')
+            : 'Not verified.'}{' '}{r.verify_note}
+          {r.verify_attempts && r.verify_attempts.length > 0 && ` Attempts: ${r.verify_attempts.map((x) => x.imaginary ?? '×').join(' → ')} imaginary.`}
+        </Alert>
+      )}
       {r.frequencies && (
         <Box>
           <Group justify="space-between" mb={4}>
@@ -307,15 +321,18 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
               {r.imaginary === 0 ? 'true minimum' : r.imaginary === 1 ? 'one imaginary mode: transition-state candidate' : `${r.imaginary} imaginary modes: higher-order saddle`}
             </Badge>
           </Group>
-          <Group gap={4}>
+          {!job.files?.['normal-modes.g98.out'] && <Group gap={4}>
             {r.frequencies.slice(0, 24).map((m, i) => (
               <Badge key={i} variant={m.freq < 0 ? 'filled' : 'outline'} color={m.freq < 0 ? 'red' : 'gray'} style={{ textTransform: 'none', fontFamily: MONO }}>
                 {m.freq < 0 ? `${Math.abs(m.freq).toFixed(0)}i` : m.freq.toFixed(0)}
               </Badge>
             ))}
             {r.frequencies.length > 24 && <Text size="xs" c="dimmed">+{r.frequencies.length - 24} more (cm⁻¹)</Text>}
-          </Group>
-          {r.imaginary === 1 && <Text size="xs" c="dimmed" mt={4}>Open the normal modes in GaussView, Avogadro or Chemcraft to check the imaginary mode moves along the reaction coordinate, then refine the TS (ORCA OptTS or Gaussian opt=ts below) and confirm with an IRC.</Text>}
+          </Group>}
+          {job.files?.['normal-modes.g98.out'] && geom && (
+            <Box mt="xs"><ModeViewer xyz={geom} g98={job.files['normal-modes.g98.out']} height={280} /></Box>
+          )}
+          {r.imaginary === 1 && <Text size="xs" c="dimmed" mt={4}>Check that the imaginary mode moves the atoms along the reaction coordinate (it plays first), then refine the TS with DFT (ORCA OptTS or Gaussian opt=ts below) and confirm it with an IRC.</Text>}
         </Box>
       )}
 
@@ -333,6 +350,9 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
         </Alert>
       )}
       {r.fukui && r.fukui.length > 0 && <FukuiView xyz={geom} rows={r.fukui} />}
+      {job.status === 'done' && geom && !['crest', 'xtb_scan', 'uvvis'].includes(job.kind) && (job.options?.method ?? 'gfn2') !== 'gfnff' && (
+        <OrbitalPanel jobId={job.id} xyz={geom} multiplicity={Number(job.options?.multiplicity ?? 1)} />
+      )}
       {r.ip_ev != null && (
         <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
           {([['Vertical IP', `${r.ip_ev.toFixed(2)} eV`], ['Vertical EA', `${(r.ea_ev ?? 0).toFixed(2)} eV`], ['Electronegativity χ', `${(((r.ip_ev ?? 0) + (r.ea_ev ?? 0)) / 2).toFixed(2)} eV`], ['Hardness η', `${(((r.ip_ev ?? 0) - (r.ea_ev ?? 0)) / 2).toFixed(2)} eV`], ['Electrophilicity ω', r.electrophilicity_ev != null ? `${r.electrophilicity_ev.toFixed(2)} eV` : `${((((r.ip_ev ?? 0) + (r.ea_ev ?? 0)) / 2) ** 2 / (2 * (((r.ip_ev ?? 0) - (r.ea_ev ?? 0)) / 2 || 1))).toFixed(2)} eV`]] as const).map(([k, v]) => (

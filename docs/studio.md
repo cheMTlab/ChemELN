@@ -87,3 +87,55 @@ At the bottom of the studio, build a **free-energy profile**:
 - **Species:** each one is an intermediate or a TS, made of finished calculations with coefficients (e.g. catalyst + substrate, or intermediate + released product), so every point has the same atoms.
 - **Profile:** CheMTlab draws it with quasi-harmonic ΔG (or ΔH).
 - **Energetic span** (Kozuch–Shaik): it marks the TOF-determining intermediate and TS, and estimates the TOF. For a catalytic cycle, the last species is the first one after one turnover, and ΔG_r enters the span.
+
+## Normal modes in the browser
+Every frequency job shows its modes as buttons; click one and the structure vibrates in 3D, with displacement arrows and an adjustable amplitude. Imaginary modes are red, and a transition state opens on its imaginary mode, so you can check at once that it moves the atoms along the reaction coordinate. Optimised structures in a barrier study open the same way.
+
+## Properties: BDE, redox potentials, excited states
+The **Properties** tab of the Comp-chem studio:
+- **Bond dissociation energies:** click two bonded atoms to add a bond (up to six). Each bond is cut homolytically. The parent and both radicals (spin-polarised doublets) are optimised with frequencies; identical fragments are computed once, and single atoms such as H• and Cl• get a single point plus 5/2 RT. You get BDE as ΔH₂₉₈, ΔG₂₉₈ and ΔE, with the weakest bond highlighted. For HAT selectivity, pick every C–H bond of a substrate.
+- **Redox potentials:** the photocatalyst profile. It gives E(ox), E(red), the triplet energy and the excited-state potentials vs SCE, on a redox ladder.
+- **Excited states:**
+  - S₀ and T₁ are optimised with frequencies, giving the adiabatic triplet energy and E₀₋₀.
+  - Cross single points give the vertical S₀→T₁ gap and the **phosphorescence** estimate (vertical T₁→S₀ at the T₁ geometry).
+  - With **sTDA-xTB** installed (`stda` and `xtb4stda` on the server, Linux), you also get the **UV-Vis spectrum** (excitations broadened into a spectrum, λmax) and a **fluorescence** estimate. The fluorescence uses the S₁ energy at the T₁ geometry as a stand-in for the relaxed S₁.
+
+## Concerted scans (cycloadditions)
+A bond scan can drive a **second bond at the same time** (`atoms2`): both distances change together, as in a Diels–Alder or other concerted cycloaddition. The robust way is the retro scan: start from the optimised product and stretch both new σ-bonds from about 1.55 to 3.3 Å.
+
+## Know the method: where GFN2-xTB is good and where it is not
+- **Good:** geometries, conformers, frequencies for thermochemistry, trends within a series, quick TS searches whose structures you then refine.
+- **Biased:** reaction energies that trade π-bonds for σ-bonds.
+  - **Cycloadditions:** CheMTlab's own test gives GFN2 a cyclohexene → butadiene + ethylene energy of +67 kcal/mol (GFN1 +65), against about +45 kcal/mol at high level. So Diels–Alder reactions come out about 20 kcal/mol too exothermic, and the retro barrier too high.
+  - **SN2:** gas-phase barriers come out low.
+- **Rule:** use xTB to find and characterise the stationary points (minima, one-imaginary-mode TSs, the reaction path). Then take the geometries to DFT for the energies, with the ORCA or Gaussian inputs from any geometry.
+
+## Automatic verification of minima and transition states
+Every **opt + freq** must end with no imaginary frequency and every **TS optimisation** with exactly one.
+- If not, CheMTlab displaces the structure along the offending normal mode(s), in both directions, and re-optimises: opt + freq for a minimum, P-RFO + freq for a TS. It keeps the lowest structure that passes.
+- This continues for up to 10 minutes per job.
+- Every attempt is listed on the job, and the job says **Verified** or explains what is left. A TS search that ends with no imaginary mode is reported as having fallen into a minimum.
+
+## Orbitals and densities
+Any finished calculation can show, as isosurfaces in 3D:
+- HOMO−1, HOMO, LUMO and LUMO+1, with the frontier-orbital energies and the gap;
+- the valence density and, for open-shell species, the **spin density**;
+- the **FOD** (fractional occupation density, with N_FOD), which flags diradical or multireference character.
+
+A quick xtb single point on the geometry writes the orbitals, and CheMTlab evaluates them on a grid; the orbitals and densities integrate exactly (e.g. 8.00 valence electrons for water, spin 1.00 for the methyl radical). Use the isovalue slider to adjust the surfaces.
+
+## Reaction profiles for A + B
+**Calculations → Reaction profile (A + B)**:
+1. Enter two reactants (or pick a preset: SN2, Diels–Alder, radical addition, HAT). Click the atom of A and the atom of B that bond.
+2. B is placed to face A along A's outward direction (a backside attack for SN2 comes out at 180°), at the chosen distance. Rotate it about the approach axis with the slider.
+3. For a concerted cycloaddition, switch on the second bond and pick a second pair. B is then stacked face to face over A's π-face, with both forming bonds parallel and equally long.
+4. **Run reaction profile**:
+   - A and B are optimised with frequencies;
+   - the forming bond(s) are scanned from the reactant complex;
+   - when the scan is done, the reactant complex, the TS (P-RFO) and the product complex are optimised and verified automatically;
+   - the profile **A + B → RC → TS → PC** is drawn and saved in the mechanism builder.
+
+**Only optimise this complex** builds just the reactant complex.
+
+## Calculations without a structure
+The **Calculations** section at the bottom of the studio is always there. It lists every calculation you have run, with its results, frames, modes and orbitals. Any geometry from it can start a new workflow without entering a molecule first.

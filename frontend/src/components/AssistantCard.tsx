@@ -91,16 +91,33 @@ export function AssistantFab({ isStaff }: { isStaff: boolean }) {
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [msgs])
+  // the question runs on the server in the background; we poll for its steps and answer
+  const [live, setLive] = useState<{ trace: { tool: string; ok: boolean }[]; started: number } | null>(null)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { if (!live) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [live])
   const send = useMutation({
-    mutationFn: (history: Msg[]) =>
-      post<{ answer: string; trace: { tool: string; ok: boolean }[] }>('/api/assistant/chat/', {
+    mutationFn: async (history: Msg[]) => {
+      const { id } = await post<{ id: string }>('/api/assistant/ask/', {
         messages: history.map(({ role, content }) => ({ role, content })),
         context: { page: pathname },
-      }),
-    onSuccess: (r) => setMsgs((m) => [...m, { role: 'assistant', content: r.answer, trace: r.trace }]),
-    onError: (e) => setMsgs((m) => [...m, { role: 'assistant', content: `⚠ ${errorText(e)}` }]),
+      })
+      const started = Date.now()
+      setLive({ trace: [], started })
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1500))
+        const r = await api<{ status: string; answer?: string; trace: { tool: string; ok: boolean }[]; error?: string }>(`/api/assistant/ask/${id}/`)
+        setLive({ trace: r.trace ?? [], started })
+        if (r.status === 'done') return { answer: r.answer ?? '', trace: r.trace }
+        if (r.status === 'failed') throw new Error(r.error || 'The assistant failed.')
+        if (Date.now() - started > 6 * 60_000) throw new Error('No answer after 6 minutes: is the server busy with calculations?')
+      }
+    },
+    onSuccess: (r) => { setLive(null); setMsgs((m) => [...m, { role: 'assistant', content: r.answer, trace: r.trace }]) },
+    onError: (e) => { setLive(null); setMsgs((m) => [...m, { role: 'assistant', content: `⚠ ${errorText(e)}` }]) },
   })
   const ready = !!st.data && st.data.enabled && st.data.reachable && st.data.model_installed !== false
+  // load the model and its prompt cache while the user types
+  useEffect(() => { if (open && ready) post('/api/assistant/warmup/').catch(() => undefined) }, [open, ready])
   useEffect(() => {
     const onAsk = (e: Event) => {
       const q = (e as CustomEvent<{ question: string }>).detail?.question?.trim()
@@ -156,7 +173,13 @@ export function AssistantFab({ isStaff }: { isStaff: boolean }) {
                   )}
                 </Box>
               ))}
-              {send.isPending && <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">Thinking (local model)…</Text></Group>}
+              {send.isPending && (
+                <Stack gap={2}>
+                  <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">Thinking on the local model… {live ? `${Math.round((now - live.started) / 1000)} s` : ''}</Text></Group>
+                  {live?.trace.map((t, j) => <Text key={j} size="xs" c={t.ok ? 'teal' : 'red'}>✓ {TOOL_LABEL[t.tool] ?? t.tool}</Text>)}
+                  {live && now - live.started > 45_000 && <Text size="10px" c="dimmed">Running on the CPU: answers take longer while calculations are running.</Text>}
+                </Stack>
+              )}
               <div ref={end} />
             </Stack>
           </ScrollArea>

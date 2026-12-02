@@ -25,11 +25,17 @@ def _clean(messages):
     return out
 
 
-def run_conversation(user, messages: list[dict], context: dict | None = None) -> dict:
-    sys = tools.SYSTEM_PROMPT
-    if context:
-        sys += "\nCurrent page context: " + json.dumps(context)[:1500]
-    convo = [{"role": "system", "content": sys}, *_clean(messages)]
+def run_conversation(
+    user, messages: list[dict], context: dict | None = None, progress=None
+) -> dict:
+    # The system prompt and tool list never change, so the model server can reuse its cache
+    # of them (a ~5x speed-up on a CPU); the page context goes with the latest question.
+    convo = [{"role": "system", "content": tools.SYSTEM_PROMPT}, *_clean(messages)]
+    if context and convo[-1]["role"] == "user":
+        convo[-1] = {
+            "role": "user",
+            "content": convo[-1]["content"] + "\n\n(Page: " + json.dumps(context)[:500] + ")",
+        }
     trace = []
     for _ in range(MAX_STEPS):
         reply = llm.chat(convo, tools=tools.TOOL_DEFS)
@@ -54,6 +60,8 @@ def run_conversation(user, messages: list[dict], context: dict | None = None) ->
             trace.append(
                 {"tool": call["name"], "arguments": call["arguments"], "ok": "error" not in result}
             )
+            if progress:
+                progress(trace)
             convo.append(
                 {
                     "role": "tool",
@@ -69,6 +77,82 @@ def run_conversation(user, messages: list[dict], context: dict | None = None) ->
 @api_view(["GET"])
 def status(request):
     return Response(llm.status())
+
+
+def _warm():
+    try:
+        llm.chat(
+            [
+                {"role": "system", "content": tools.SYSTEM_PROMPT},
+                {"role": "user", "content": "Reply with OK."},
+            ],
+            tools=tools.TOOL_DEFS,
+        )
+    except Exception:  # noqa: BLE001, S110 - warming is best effort
+        pass
+
+
+@api_view(["POST"])
+def warmup(request):
+    """Load the model and its prompt cache in the background (called when the panel opens)."""
+    import threading
+
+    if llm.enabled():
+        threading.Thread(target=_warm, daemon=True).start()
+    return Response({"ok": True})
+
+
+ASK_TTL = 30 * 60
+
+
+@api_view(["POST"])
+def ask(request):
+    """Start a question in the background; poll ask/<id>/ for the steps and the answer."""
+    import threading
+    import uuid
+
+    from django.core.cache import cache
+
+    s = ChatSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    if not llm.enabled():
+        raise ValidationError({"detail": "The AI assistant is not enabled on this instance."})
+    key = f"assistant-ask:{uuid.uuid4()}"
+    user = request.user
+    cache.set(key, {"user": user.id, "status": "running", "trace": []}, ASK_TTL)
+
+    def work():
+        from django.db import close_old_connections
+
+        def progress(trace):
+            cache.set(key, {"user": user.id, "status": "running", "trace": trace}, ASK_TTL)
+
+        try:
+            res = run_conversation(
+                user, s.validated_data["messages"], s.validated_data["context"], progress=progress
+            )
+            cache.set(key, {"user": user.id, "status": "done", **res}, ASK_TTL)
+        except Exception as e:  # noqa: BLE001
+            cache.set(
+                key,
+                {"user": user.id, "status": "failed", "error": str(e)[:500], "trace": []},
+                ASK_TTL,
+            )
+        finally:
+            close_old_connections()
+
+    threading.Thread(target=work, daemon=True).start()
+    return Response({"id": key.split(":", 1)[1]}, status=202)
+
+
+@api_view(["GET"])
+def ask_result(request, key):
+    from django.core.cache import cache
+
+    data = cache.get(f"assistant-ask:{key}")
+    if not data or data.get("user") != request.user.id:
+        raise ValidationError({"detail": "Unknown or expired question."})
+    return Response({k: v for k, v in data.items() if k != "user"})
 
 
 @api_view(["POST"])

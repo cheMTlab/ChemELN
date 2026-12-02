@@ -736,6 +736,8 @@ export interface ComputeJob {
     ts_converged?: boolean; ts_iterations?: number; ts_note?: string
     fukui?: { atom: number; symbol: string; f_plus: number; f_minus: number; f_zero: number }[]
     ip_ev?: number; ea_ev?: number; electrophilicity_ev?: number
+    verified?: boolean; verify_note?: string; verify_attempts?: { attempt: number; imaginary?: number; energy_eh?: number; result?: string }[]
+    profile_mechanism?: string; profile_study?: string
   }
   files: Record<string, string>
   workflow: string | null

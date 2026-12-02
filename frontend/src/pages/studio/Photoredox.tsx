@@ -55,7 +55,7 @@ export function PhotoredoxResults({ workflow }: { workflow: string }) {
     { k: 'E(PC*/PC•−)', v: d.e_red_excited, help: 'the excited catalyst as an oxidant (reductive quenching)', c: '#ff3b30' },
   ].filter((p) => p.v != null) as { k: string; v: number; help: string; c: string }[]
   const lo = Math.min(-3, ...pots.map((p) => p.v)), hi = Math.max(3, ...pots.map((p) => p.v))
-  const Y = (v: number) => 12 + ((hi - v) / (hi - lo)) * 260
+  const Y = (v: number) => 20 + ((hi - v) / (hi - lo)) * 400
   return (
     <Stack gap="sm">
       <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
@@ -72,21 +72,21 @@ export function PhotoredoxResults({ workflow }: { workflow: string }) {
       {!d.complete && <Alert color="gray" p="xs">Running… potentials appear as the states finish.</Alert>}
       {d.e_t != null && <Text size="sm">Triplet energy E_T = <b>{d.e_t.toFixed(2)} eV</b> ({(d.e_t * 23.06).toFixed(1)} kcal/mol, adiabatic): enough for energy transfer to substrates with a lower E_T.</Text>}
       {pots.length > 0 && (
-        <Group align="flex-start" wrap="nowrap" gap="lg">
-          <svg viewBox="0 0 230 290" width={230} role="img" aria-label="Redox potentials vs SCE">
-            <line x1={60} x2={60} y1={10} y2={276} stroke="#86868b" />
+        <Group align="flex-start" wrap="wrap" gap="lg">
+          <svg viewBox="0 0 420 440" width="100%" style={{ maxWidth: 520, flex: '1 1 360px' }} role="img" aria-label="Redox potentials vs SCE">
+            <line x1={70} x2={70} y1={14} y2={426} stroke="#86868b" strokeWidth={1.5} />
             {[-3, -2, -1, 0, 1, 2, 3].filter((v) => v >= lo && v <= hi).map((v) => (
-              <g key={v}><line x1={56} x2={64} y1={Y(v)} y2={Y(v)} stroke="#86868b" /><text x={50} y={Y(v) + 4} fontSize="10" textAnchor="end" fill="#86868b">{v > 0 ? `+${v}` : v}</text></g>
+              <g key={v}><line x1={64} x2={76} y1={Y(v)} y2={Y(v)} stroke="#86868b" /><line x1={76} x2={410} y1={Y(v)} y2={Y(v)} stroke="#f0f0f3" /><text x={58} y={Y(v) + 5} fontSize="14" textAnchor="end" fill="#6e6e73">{v > 0 ? `+${v}` : v}</text></g>
             ))}
-            <text x={10} y={150} fontSize="10" fill="#86868b" transform="rotate(-90 10 150)" textAnchor="middle">V vs SCE</text>
+            <text x={16} y={220} fontSize="14" fill="#6e6e73" transform="rotate(-90 16 220)" textAnchor="middle">V vs SCE</text>
             {pots.map((p) => (
               <g key={p.k}>
-                <line x1={66} x2={110} y1={Y(p.v)} y2={Y(p.v)} stroke={p.c} strokeWidth={3} />
-                <text x={114} y={Y(p.v) + 4} fontSize="10" fill={p.c} fontWeight={700}>{p.k} {p.v > 0 ? '+' : ''}{p.v.toFixed(2)}</text>
+                <line x1={78} x2={170} y1={Y(p.v)} y2={Y(p.v)} stroke={p.c} strokeWidth={5} strokeLinecap="round" />
+                <text x={180} y={Y(p.v) + 5} fontSize="15" fill={p.c} fontWeight={700}>{p.k} {p.v > 0 ? '+' : ''}{p.v.toFixed(2)} V</text>
               </g>
             ))}
           </svg>
-          <Box>
+          <Box style={{ flex: '1 1 260px' }}>
             <Text size="sm" fw={600} mb={4}>Reading the ladder</Text>
             <Text size="xs" c="dimmed">
               The excited catalyst can oxidise a substrate whose E(S•+/S) is below E(PC*/PC•−), and reduce one whose E(S/S•−) is above E(PC•+/PC*).

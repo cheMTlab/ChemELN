@@ -31,7 +31,8 @@ import { useApp } from '../components/context'
 import { fmt, notifyError, notifyOk } from '../components/pickers'
 import RotationBarrier from './studio/RotationBarrier'
 import MechanismBuilder from './studio/Mechanism'
-import { PhotoredoxResults, PhotoredoxStart } from './studio/Photoredox'
+import ReactionBuilder from './studio/ReactionBuilder'
+import PropertiesPanel from './studio/Properties'
 import { JobsPanel, WorkflowBuilder } from './studio/Workflows'
 
 function download(name: string, text: string) {
@@ -143,8 +144,8 @@ export default function Studio() {
 
   const [tab, setTab] = useState('rotation')
   const [scanShown, setScanShown] = useState<ScanResult | null>(null)
-  const [startGeom, setStartGeom] = useState<{ xyz: string; label: string } | null>(null)
-  const [redoxWf, setRedoxWf] = useState<string | null>(null)
+  const [startGeom, setStartGeom] = useState<{ xyz: string; label: string; charge?: number; mult?: number } | null>(null)
+  const [calcTab, setCalcTab] = useState('jobs')
   const m = result?.molecules[0]
 
   return (
@@ -225,20 +226,13 @@ export default function Studio() {
             <Tabs.List>
               <Tabs.Tab value="rotation">Rotational barrier</Tabs.Tab>
               <Tabs.Tab value="xtb">xtb workflows</Tabs.Tab>
-              <Tabs.Tab value="photo">Photocatalysis</Tabs.Tab>
+              <Tabs.Tab value="props">Properties: BDE, redox, excited states</Tabs.Tab>
               <Tabs.Tab value="orca">ORCA</Tabs.Tab>
               <Tabs.Tab value="gaussian">Gaussian</Tabs.Tab>
               <Tabs.Tab value="xyz">XYZ / SDF</Tabs.Tab>
             </Tabs.List>
-            <Tabs.Panel value="photo" pt="md">
-              <Grid>
-                <Grid.Col span={{ base: 12, md: 5 }}>
-                  <PhotoredoxStart molfile={m!.molfile} charge={result!.charge} mult={result!.multiplicity} onStarted={setRedoxWf} />
-                </Grid.Col>
-                <Grid.Col span={{ base: 12, md: 7 }}>
-                  {redoxWf ? <PhotoredoxResults workflow={redoxWf} /> : <Text size="sm" c="dimmed">Results appear here, and under xtb workflows → Your calculations.</Text>}
-                </Grid.Col>
-              </Grid>
+            <Tabs.Panel value="props" pt="md">
+              <PropertiesPanel molfile={m!.molfile} xyz={result.xyz} charge={result!.charge} mult={result!.multiplicity} />
             </Tabs.Panel>
             <Tabs.Panel value="rotation" pt="md">
               <RotationBarrier molfile={m!.molfile} xtbAvailable={!!avail.data?.xtb} external={scanShown} />
@@ -307,10 +301,7 @@ export default function Studio() {
                   </Stack>
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, md: 7 }}>
-                  <JobsPanel
-                    onUseGeometry={(xyz, label) => { setStartGeom({ xyz, label }); setTab('xtb'); notifyOk('Geometry ready: build the next workflow') }}
-                    onShowCurve={(r) => { setScanShown(r); setTab('rotation') }}
-                  />
+                  <Text size="sm" c="dimmed">Results of every calculation are below, under <b>Calculations</b>, also without a structure here.</Text>
                 </Grid.Col>
               </Grid>
             </Tabs.Panel>
@@ -319,7 +310,48 @@ export default function Studio() {
       )}
       {analyse.isError && <Alert color="red">{errorText(analyse.error)}</Alert>}
       <Card>
-        <MechanismBuilder />
+        <Group justify="space-between" mb="sm">
+          <Text fw={600} fz="lg">Calculations</Text>
+          <Text size="xs" c="dimmed">Everything you have run, with or without a structure above.</Text>
+        </Group>
+        <Tabs value={calcTab} onChange={(t) => setCalcTab(t ?? 'jobs')} keepMounted={false}>
+          <Tabs.List>
+            <Tabs.Tab value="jobs">Your calculations</Tabs.Tab>
+            <Tabs.Tab value="reaction">Reaction profile (A + B)</Tabs.Tab>
+            <Tabs.Tab value="mechanism">Mechanisms</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="jobs" pt="md">
+            <Grid>
+              {startGeom && !result?.xyz && (
+                <Grid.Col span={{ base: 12, md: 5 }}>
+                  <WorkflowBuilder
+                    start={startGeom}
+                    onClearStart={() => setStartGeom(null)}
+                    charge={startGeom.charge ?? 0}
+                    mult={startGeom.mult ?? 1}
+                    avail={{ xtb: !!avail.data?.xtb, crest: !!avail.data?.crest }}
+                  />
+                </Grid.Col>
+              )}
+              <Grid.Col span={{ base: 12, md: startGeom && !result?.xyz ? 7 : 12 }}>
+                <JobsPanel
+                  onUseGeometry={(xyz, label, charge, mult) => {
+                    setStartGeom({ xyz, label, charge, mult })
+                    if (result?.xyz) setTab('xtb')
+                    notifyOk('Geometry ready: build the next workflow')
+                  }}
+                  onShowCurve={(r) => { setScanShown(r); if (result?.xyz) setTab('rotation') }}
+                />
+              </Grid.Col>
+            </Grid>
+          </Tabs.Panel>
+          <Tabs.Panel value="reaction" pt="md">
+            <ReactionBuilder />
+          </Tabs.Panel>
+          <Tabs.Panel value="mechanism" pt="md">
+            <MechanismBuilder />
+          </Tabs.Panel>
+        </Tabs>
       </Card>
     </Stack>
   )

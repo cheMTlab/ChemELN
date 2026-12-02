@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from apps.chemistry import compute, thermo, tsopt
-from apps.chemistry.models import ComputeJob
+from apps.chemistry.models import ComputeJob, Mechanism
 
 pytestmark = pytest.mark.django_db
 KCAL = 627.5094740631
@@ -83,7 +83,7 @@ def fake_xtb(work: Path):
 
 
 def test_prfo_finds_the_saddle_point(tmp_path):
-    start = "3\nguess\nH 0.0 0.0 0.0\nH 1.0 0.0 0.0\nH 0.5 1.2 0.0\n"  # Å, off the saddle
+    start = "3\nguess\nH 0.0 0.0 0.0\nH 1.0 0.0 0.0\nH 0.5 1.2 0.0\n"  # Ã…, off the saddle
     res = tsopt.optimise_ts(start, fake_xtb(tmp_path), tmp_path)
     assert res["converged"], res["log"]
     _, ang = tsopt.read_xyz(res["xyz"])
@@ -101,7 +101,7 @@ def test_quasi_harmonic_corrections_only_touch_soft_modes():
     stiff = thermo.thermo(WATER, [1600.0, 3650.0, 3750.0], -5.07, concentration="1atm")
     assert stiff["g_qh"] == pytest.approx(stiff["g"], abs=2e-6)
     soft = thermo.thermo(WATER, [15.0, 3650.0, 3750.0], -5.07, concentration="1atm")
-    # a 15 cm⁻¹ mode has a huge harmonic entropy; qRRHO caps it, so G rises
+    # a 15 cmâ»Â¹ mode has a huge harmonic entropy; qRRHO caps it, so G rises
     assert 0.2 < (soft["g_qh"] - soft["g"]) * KCAL < 1.5
     # 1 M standard state vs 1 atm: RT ln(24.46) = 1.89 kcal/mol at 298.15 K
     one_m = thermo.thermo(WATER, [1600.0, 3650.0, 3750.0], -5.07, concentration="1M")
@@ -157,7 +157,7 @@ def test_barrier_study_results(api, make_user):
     r = api.get(f"/api/chem/studies/{wf}/").json()
     assert r["complete"] is True
     assert r["delta"]["dE"] == pytest.approx(0.032 * KCAL, abs=0.01)
-    # same frequencies apart from the imaginary mode: ΔG‡ ≈ ΔE‡
+    # same frequencies apart from the imaginary mode: Î”Gâ€¡ â‰ˆ Î”Eâ€¡
     assert r["delta"]["dG_qh"] == pytest.approx(r["delta"]["dE"], abs=0.3)
     assert r["half_life_s"] > 0
     hot = api.get(f"/api/chem/studies/{wf}/", {"T": 373.15}).json()
@@ -225,7 +225,12 @@ def test_mechanism_profile(api, make_user):
             "kind": "int",
             "terms": [{"job": str(cat.id), "coef": 1}, {"job": str(sub.id), "coef": 1}],
         },
-        {"id": "b", "label": "cat·S", "kind": "int", "terms": [{"job": str(adduct.id), "coef": 1}]},
+        {
+            "id": "b",
+            "label": "catÂ·S",
+            "kind": "int",
+            "terms": [{"job": str(adduct.id), "coef": 1}],
+        },
         {"id": "c", "label": "TS1", "kind": "ts", "terms": [{"job": str(ts.id), "coef": 1}]},
         {"id": "d", "label": "?", "kind": "int", "terms": [{"job": str(uuid.uuid4()), "coef": 1}]},
     ]
@@ -241,3 +246,62 @@ def test_mechanism_profile(api, make_user):
     other = make_user("other@example.org")
     api.force_authenticate(other)
     assert api.get(f"/api/mechanisms/{m.json()['id']}/").status_code == 404
+
+
+def test_concerted_scan_input():
+    inp = compute.scan_input(
+        {"atoms": [2, 3], "atoms2": [4, 5], "scan_start": 1.55, "scan_end": 3.2, "scan_steps": 15}
+    )
+    assert "mode=concerted" in inp
+    assert "distance: 3,4,1.5500" in inp and "distance: 5,6,1.5500" in inp
+    assert " 2: 1.5500,3.2000,15" in inp
+
+
+def test_reaction_profile_builds_the_chain(api, make_user, monkeypatch):
+    from apps.chemistry.studio_views import continue_profile
+
+    monkeypatch.setattr(compute, "binary", lambda name: f"/opt/{name}")
+    monkeypatch.setattr(compute, "dispatch", lambda job: None)
+    u = make_user()
+    api.force_authenticate(u)
+    a = "1\nCl-\nCl 0 0 0\n"
+    body = "C 0 0 0\nBr 0 0 1.95\nH 1.03 0 -0.36\nH -0.515 0.892 -0.36\nH -0.515 -0.892 -0.36\n"
+    b = "5\nCH3Br\n" + body
+    cplx = "6\nRC\n" + body + "Cl 0 0 -3.3\n"
+    r = api.post(
+        "/api/chem/reaction-profile/",
+        {
+            "title": "SN2",
+            "a_xyz": a,
+            "b_xyz": b,
+            "complex_xyz": cplx,
+            "a_charge": -1,
+            "bond": [5, 0],
+            "d_start": 3.3,
+            "d_end": 1.8,
+            "steps": 12,
+        },
+        format="json",
+    )
+    assert r.status_code == 201, r.json()
+    jobs = list(ComputeJob.objects.filter(workflow=r.json()["workflow"]).order_by("step"))
+    assert [j.kind for j in jobs] == ["xtb_hess", "xtb_hess", "xtb_scan"]
+    scan = jobs[2]
+    assert scan.options["charge"] == -1 and scan.options["auto_profile"]["a_job"] == str(jobs[0].id)
+    # the scan finishes: RC, TS and PC are queued and the profile is assembled
+    scan.status = "done"
+    scan.ensemble = [{"energy_eh": -10 + 0.01 * (i == 6), "xyz": cplx} for i in range(12)]
+    scan.results = {"ts_index": 6}
+    scan.save()
+    continue_profile(scan)
+    scan.refresh_from_db()
+    mech = Mechanism.objects.get(id=scan.results["profile_mechanism"])
+    assert [sp["label"] for sp in mech.data["species"]] == ["A + B", "RC", "TS", "PC"]
+    study = list(ComputeJob.objects.filter(workflow=scan.results["profile_study"]).order_by("step"))
+    assert [(j.kind, j.options["frame"]) for j in study] == [
+        ("xtb_hess", 0),
+        ("xtb_hess", 11),
+        ("xtb_ts", 6),
+    ]
+    continue_profile(scan)  # only once
+    assert Mechanism.objects.count() == 1

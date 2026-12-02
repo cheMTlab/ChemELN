@@ -58,3 +58,40 @@ export function makeInput(kind: InputKind, xyz: string, charge: number, mult: nu
       return `%nprocshared=8\n%mem=16GB\n%chk=ts.chk\n# irc=(calcfc,maxpoints=30,stepsize=10) B3LYP/def2SVP EmpiricalDispersion=GD3BJ${smd}\n\n${title} IRC\n\n${charge} ${mult}\n${c}\n\n`
   }
 }
+
+export type NormalMode = { freq: number; ir: number | null; vectors: [number, number, number][] }
+
+/** Normal modes from a Gaussian-style frequency output (xtb writes g98.out). */
+export function parseG98Modes(text: string): NormalMode[] {
+  const lines = text.replace(/\r/g, '').split('\n')
+  const modes: NormalMode[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].includes('Frequencies --')) continue
+    const freqs = lines[i].split('--')[1].trim().split(/\s+/).map(Number)
+    const block = freqs.map((f) => ({ freq: f, ir: null as number | null, vectors: [] as [number, number, number][] }))
+    let j = i + 1
+    for (; j < lines.length && !/^\s*Atom\s+AN/.test(lines[j]); j++) {
+      if (lines[j].includes('IR Inten')) lines[j].split('--')[1].trim().split(/\s+/).map(Number).forEach((v, k) => { if (block[k]) block[k].ir = v })
+    }
+    for (j = j + 1; j < lines.length; j++) {
+      const p = lines[j].trim().split(/\s+/)
+      if (p.length < 5 || !/^\d+$/.test(p[0])) break
+      const nums = p.slice(2).map(Number)
+      block.forEach((m, k) => m.vectors.push([nums[3 * k], nums[3 * k + 1], nums[3 * k + 2]]))
+    }
+    modes.push(...block)
+    i = j - 1
+  }
+  return modes
+}
+
+/** XYZ with displacement columns (dx dy dz): 3Dmol animates it as a vibration. */
+export function xyzWithMode(xyz: string, mode: NormalMode): string {
+  const lines = xyz.trim().replace(/\r/g, '').split('\n')
+  const n = parseInt(lines[0], 10)
+  const atoms = lines.slice(2, 2 + n).map((l, i) => {
+    const v = mode.vectors[i] ?? [0, 0, 0]
+    return `${l.trim()} ${v[0]} ${v[1]} ${v[2]}`
+  })
+  return `${n}\n${mode.freq} cm-1\n${atoms.join('\n')}\n`
+}

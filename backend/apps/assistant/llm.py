@@ -107,7 +107,9 @@ def chat(messages: list[dict], tools: list[dict] | None = None, temperature: flo
             "model": c["model"],
             "messages": _ollama_messages(messages),
             "stream": False,
-            "options": {"temperature": temperature},
+            # keep the model in memory between questions (loading it takes 10-20 s on a CPU)
+            "keep_alive": "30m",
+            "options": {"temperature": temperature, "num_ctx": 8192},
         }
         if tools:
             payload["tools"] = tools
