@@ -1,5 +1,5 @@
 /** xtb/CREST workflows: build a chain of steps, follow it, and take any geometry further. */
-import { ActionIcon, Alert, Badge, Box, Button, Card, Code, Drawer, Group, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Box, Button, Card, Code, Drawer, Group, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowDown, IconArrowRight, IconArrowUp, IconDownload, IconFileExport, IconPlayerPlay, IconPlus, IconRoute, IconTrash, IconX } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -8,26 +8,33 @@ import { api, del, post } from '../../api/client'
 import type { ComputeJob, JobKind, ScanResult } from '../../api/modules'
 import type { Page } from '../../api/types'
 import { fmtDateTime, notifyError, notifyOk } from '../../components/pickers'
-import { EnergyCurve } from './RotationBarrier'
+import { PhotoredoxResults } from './Photoredox'
+import { scanAtoms, ScanStudy, StudyResults } from './Study'
+import Viewer3D from './Viewer3D'
 import { download, INPUTS, makeInput, trajectory } from './xyz'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
 
 export const KIND_LABEL: Record<string, string> = {
-  xtb_sp: 'Single point', xtb_opt: 'Optimisation', xtb_hess: 'Opt + frequencies', xtb_freq: 'Frequencies (TS check)', xtb_scan: 'Dihedral scan', crest: 'CREST conformers',
+  xtb_sp: 'Single point', xtb_opt: 'Optimisation', xtb_hess: 'Opt + frequencies', xtb_freq: 'Frequencies (TS check)', xtb_scan: 'Scan', crest: 'CREST conformers',
+  xtb_ts: 'TS optimisation', xtb_fukui: 'Fukui indices', xtb_ipea: 'IP / EA',
 }
 const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' }[] = [
   { value: 'xtb_opt', label: 'Optimisation', prog: 'xtb' },
   { value: 'xtb_hess', label: 'Opt + frequencies', prog: 'xtb' },
   { value: 'xtb_freq', label: 'Frequencies at this geometry (TS check)', prog: 'xtb' },
   { value: 'xtb_sp', label: 'Single point', prog: 'xtb' },
-  { value: 'xtb_scan', label: 'Relaxed dihedral scan', prog: 'xtb' },
+  { value: 'xtb_scan', label: 'Relaxed scan (bond, angle or dihedral)', prog: 'xtb' },
+  { value: 'xtb_ts', label: 'Transition state: P-RFO optimisation + frequencies', prog: 'xtb' },
+  { value: 'xtb_fukui', label: 'Fukui indices (radical / nucleophilic / electrophilic sites)', prog: 'xtb' },
+  { value: 'xtb_ipea', label: 'Vertical IP / EA (redox, electrophilicity)', prog: 'xtb' },
   { value: 'crest', label: 'CREST conformer search', prog: 'crest' },
 ]
 const START = [
   { value: 'best', label: 'its result (lowest / optimised)' },
   { value: 'max', label: 'its highest-energy frame (TS guess)' },
+  { value: 'step:0', label: 'the result of step 1 (branch)' },
 ]
 const SOLVENTS = ['water', 'methanol', 'ethanol', 'acetonitrile', 'dmso', 'dmf', 'thf', 'ch2cl2', 'chcl3', 'toluene', 'benzene', 'acetone', 'ether', 'ethylacetate', 'hexane', 'octanol']
 const STATUS_COLOR: Record<string, string> = { done: 'teal', failed: 'red', running: 'apple', queued: 'gray', waiting: 'gray' }
@@ -37,16 +44,29 @@ const TEMPLATES: { label: string; help: string; steps: Step[]; needs?: 'crest' }
   { label: 'Opt → Freq', help: 'minimum with thermochemistry', steps: [{ kind: 'xtb_hess', start_from: 'best', options: {} }] },
   { label: 'Conformers → Opt → Freq', help: 'global minimum', needs: 'crest', steps: [{ kind: 'crest', start_from: 'best', options: { ewin: 6 } }, { kind: 'xtb_opt', start_from: 'best', options: { level: 'vtight' } }, { kind: 'xtb_freq', start_from: 'best', options: {} }] },
   { label: 'Scan → TS check', help: 'rotation barrier, then frequencies at the maximum', steps: [{ kind: 'xtb_scan', start_from: 'best', options: { dihedral: '', scan_steps: 37 } }, { kind: 'xtb_freq', start_from: 'max', options: {} }] },
+  { label: 'Bond scan → TS → Freq', help: 'forming/breaking bond: scan, then a P-RFO TS from the maximum', steps: [{ kind: 'xtb_scan', start_from: 'best', options: { atoms: '', scan_type: 'distance', scan_start: 3.0, scan_end: 1.6, scan_steps: 15 } }, { kind: 'xtb_ts', start_from: 'max', options: {} }] },
+  { label: 'Opt → Fukui + IP/EA', help: 'reactive sites and redox descriptors', steps: [{ kind: 'xtb_opt', start_from: 'best', options: {} }, { kind: 'xtb_fukui', start_from: 'best', options: {} }, { kind: 'xtb_ipea', start_from: 'step:0', options: {} }] },
   { label: 'Opt → Single point (GFN1)', help: 'cross-check with another method', steps: [{ kind: 'xtb_opt', start_from: 'best', options: {} }, { kind: 'xtb_sp', start_from: 'best', options: { method: 'gfn1' } }] },
 ]
 
-export function WorkflowBuilder({ molfile, start, onClearStart, charge, mult, avail }: {
-  molfile?: string; start: { xyz: string; label: string } | null; onClearStart: () => void
+export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mult, avail }: {
+  molfile?: string; xyz?: string; start: { xyz: string; label: string } | null; onClearStart: () => void
   charge: number; mult: number; avail: { xtb: boolean; crest: boolean }
 }) {
   const qc = useQueryClient()
   const [steps, setSteps] = useState<Step[]>(TEMPLATES[0].steps)
-  const [g, setG] = useState({ method: 'gfn2', solvent: '', charge, multiplicity: mult, nprocs: 4, title: '' })
+  const [g, setG] = useState({ method: 'gfn2', solvent: '', charge, multiplicity: mult, nprocs: 4, title: '', spinpol: false })
+  const [picking, setPicking] = useState(false)
+  const geom = start?.xyz ?? xyz ?? ''
+  const scanIdx = steps.findIndex((x) => x.kind === 'xtb_scan')
+  const toAtoms = (v: unknown) => String(v ?? '').split(/[-,\s]+/).filter(Boolean).map((x) => Number(x) - 1)
+  const pickAtom = (i: number) => {
+    if (scanIdx < 0) return
+    const cur = toAtoms(steps[scanIdx].options.atoms ?? steps[scanIdx].options.dihedral)
+    const next = cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i].slice(-4)
+    const kind = next.length === 2 ? 'distance' : next.length === 3 ? 'angle' : 'dihedral'
+    setStep(scanIdx, { options: { ...steps[scanIdx].options, atoms: next.map((x) => x + 1).join('-'), dihedral: undefined, scan_type: kind } })
+  }
   const setStep = (i: number, s: Partial<Step>) => setSteps(steps.map((x, k) => (k === i ? { ...x, ...s } : x)))
   const setOpt = (i: number, k: string, v: unknown) => setStep(i, { options: { ...steps[i].options, [k]: v } })
   const move = (i: number, d: number) => { const n = [...steps]; const [x] = n.splice(i, 1); n.splice(i + d, 0, x); setSteps(n) }
@@ -54,13 +74,17 @@ export function WorkflowBuilder({ molfile, start, onClearStart, charge, mult, av
     mutationFn: () => post<ComputeJob[]>('/api/chem/workflows/', {
       title: g.title || start?.label || '',
       ...(start ? { input_xyz: start.xyz } : { structure: molfile }),
-      options: { method: g.method, solvent: g.solvent || undefined, charge: g.charge, multiplicity: g.multiplicity, nprocs: g.nprocs },
-      steps: steps.map((s) => ({
-        kind: s.kind, start_from: s.start_from,
-        options: s.kind === 'xtb_scan'
-          ? { ...s.options, dihedral: String(s.options.dihedral ?? '').split(/[-,\s]+/).filter(Boolean).map((x) => Number(x) - 1) }
-          : s.options,
-      })),
+      options: { method: g.method, solvent: g.solvent || undefined, charge: g.charge, multiplicity: g.multiplicity, nprocs: g.nprocs, spinpol: g.spinpol || undefined },
+      steps: steps.map((s) => {
+        if (s.kind === 'xtb_scan') {
+          const atoms = toAtoms(s.options.atoms ?? s.options.dihedral)
+          const o: Record<string, unknown> = { atoms, scan_steps: s.options.scan_steps ?? 37 }
+          if (atoms.length < 4) { o.scan_start = s.options.scan_start; o.scan_end = s.options.scan_end }
+          return { kind: s.kind, start_from: s.start_from, options: o }
+        }
+        if (s.kind === 'xtb_ts' && s.options.ts_coordinate) return { kind: s.kind, start_from: s.start_from, options: { ts_coordinate: toAtoms(s.options.ts_coordinate) } }
+        return { kind: s.kind, start_from: s.start_from, options: s.options }
+      }),
     }),
     onSuccess: (jobs) => { notifyOk(`Workflow started: ${jobs.length} step${jobs.length > 1 ? 's' : ''}`); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
@@ -93,6 +117,9 @@ export function WorkflowBuilder({ molfile, start, onClearStart, charge, mult, av
         <NumberInput size="xs" label="Charge" value={g.charge} onChange={(x) => setG({ ...g, charge: Number(x) || 0 })} />
         <NumberInput size="xs" label="Multiplicity" min={1} value={g.multiplicity} onChange={(x) => setG({ ...g, multiplicity: Number(x) || 1 })} />
       </SimpleGrid>
+      <Tooltip label="Spin-polarised xTB (tblite): use for radicals, triplets and other open-shell species" multiline maw={300}>
+        <Switch size="xs" label={`Open shell: spin-polarised${g.multiplicity > 1 ? ' (recommended for this multiplicity)' : ''}`} checked={g.spinpol} onChange={(e) => setG({ ...g, spinpol: e.currentTarget.checked })} />
+      </Tooltip>
       <Stack gap={6}>
         {steps.map((s, i) => (
           <Card key={i} withBorder padding="xs">
@@ -106,19 +133,32 @@ export function WorkflowBuilder({ molfile, start, onClearStart, charge, mult, av
             <Group gap="xs" mt={6} grow>
               {i > 0 && <Select size="xs" label="Starts from the previous step's" data={START} value={s.start_from} onChange={(x) => setStep(i, { start_from: x ?? 'best' })} allowDeselect={false} />}
               {['xtb_opt', 'xtb_hess'].includes(s.kind) && <Select size="xs" label="Convergence" data={['loose', 'normal', 'tight', 'vtight', 'extreme']} value={String(s.options.level ?? 'tight')} onChange={(x) => setOpt(i, 'level', x)} />}
-              {s.kind === 'xtb_scan' && <TextInput size="xs" label="Dihedral atoms (1-based)" placeholder="2-7-8-13" value={String(s.options.dihedral ?? '')} onChange={(e) => setOpt(i, 'dihedral', e.target.value)} />}
-              {s.kind === 'xtb_scan' && <NumberInput size="xs" label="Points over 360°" min={7} max={73} value={Number(s.options.scan_steps ?? 37)} onChange={(x) => setOpt(i, 'scan_steps', Number(x) || 37)} />}
+              {s.kind === 'xtb_scan' && <TextInput size="xs" label="Atoms: 2 = bond, 3 = angle, 4 = dihedral" placeholder="e.g. 3-9 or 2-7-8-13" value={String(s.options.atoms ?? s.options.dihedral ?? '')} onChange={(e) => setOpt(i, 'atoms', e.target.value)} />}
+              {s.kind === 'xtb_scan' && toAtoms(s.options.atoms ?? s.options.dihedral).length > 0 && toAtoms(s.options.atoms ?? s.options.dihedral).length < 4 && (
+                <>
+                  <NumberInput size="xs" label={toAtoms(s.options.atoms).length === 2 ? 'From (Å)' : 'From (°)'} decimalScale={3} value={Number(s.options.scan_start ?? (toAtoms(s.options.atoms).length === 2 ? 3.0 : 100))} onChange={(x) => setOpt(i, 'scan_start', Number(x))} />
+                  <NumberInput size="xs" label={toAtoms(s.options.atoms).length === 2 ? 'To (Å)' : 'To (°)'} decimalScale={3} value={Number(s.options.scan_end ?? (toAtoms(s.options.atoms).length === 2 ? 1.6 : 180))} onChange={(x) => setOpt(i, 'scan_end', Number(x))} />
+                </>
+              )}
+              {s.kind === 'xtb_scan' && <NumberInput size="xs" label="Points" min={5} max={101} value={Number(s.options.scan_steps ?? 37)} onChange={(x) => setOpt(i, 'scan_steps', Number(x) || 37)} />}
+              {s.kind === 'xtb_ts' && <TextInput size="xs" label="Reaction coordinate (optional)" placeholder="atoms, e.g. 3-9" value={String(s.options.ts_coordinate ?? '')} onChange={(e) => setOpt(i, 'ts_coordinate', e.target.value)} />}
               {s.kind === 'crest' && <NumberInput size="xs" label="Energy window (kcal/mol)" value={Number(s.options.ewin ?? 6)} onChange={(x) => setOpt(i, 'ewin', Number(x) || 6)} />}
             </Group>
           </Card>
         ))}
       </Stack>
+      {scanIdx >= 0 && geom && (
+        <Box>
+          <Button size="compact-xs" variant="light" onClick={() => setPicking((x) => !x)}>{picking ? 'Hide 3D picker' : 'Pick the scan atoms in 3D'}</Button>
+          {picking && <Box mt={6}><Viewer3D xyz={geom} labels highlight={toAtoms(steps[scanIdx].options.atoms ?? steps[scanIdx].options.dihedral)} onPick={pickAtom} height={260} /></Box>}
+        </Box>
+      )}
       <Group justify="space-between">
         <Button size="xs" variant="subtle" leftSection={<IconPlus size={14} />} disabled={steps.length >= 6} onClick={() => setSteps([...steps, { kind: 'xtb_freq', start_from: 'best', options: {} }])}>Add step</Button>
         <Button size="sm" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} disabled={missing || (!start && !molfile)} onClick={() => run.mutate()}>Run workflow</Button>
       </Group>
       {missing && <Text size="xs" c="orange">{avail.xtb ? 'CREST' : 'xtb'} is not installed on this server.</Text>}
-      {steps.some((s) => s.kind === 'xtb_scan') && <Text size="xs" c="dimmed">Atom numbers are those of the drawing in the Rotational barrier tab (hydrogens follow the heavy atoms).</Text>}
+      {steps.some((s) => s.kind === 'xtb_scan') && <Text size="xs" c="dimmed">Atom numbers as in the 3D picker (hydrogens follow the heavy atoms). A bond scan from the separated to the bonded distance is the quickest TS guess for an addition, a radical attack or a migration.</Text>}
     </Stack>
   )
 }
@@ -140,6 +180,8 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
     groups.set(k, [...(groups.get(k) ?? []), j])
   }
   const open = all.find((j) => j.id === openId) ?? null
+  const [studyId, setStudyId] = useState<string | null>(null)
+  const [redoxId, setRedoxId] = useState<string | null>(null)
   return (
     <Stack gap="xs">
       <Text fw={600}>Your calculations</Text>
@@ -147,6 +189,9 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
       {[...groups.values()].map((list) => {
         const sorted = [...list].sort((a, b) => a.step - b.step)
         const first = sorted[0]
+        const role = String(first.options?.role ?? '')
+        const isStudy = role === 'gs' || role === 'ts'
+        const isRedox = ['ground', 'cation', 'anion', 'triplet'].includes(role)
         return (
           <Card key={first.workflow ?? first.id} withBorder padding="xs">
             <Group justify="space-between" wrap="nowrap" mb={4}>
@@ -166,12 +211,20 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
                 </Group>
               ))}
             </Group>
-            <Text size="xs" c="dimmed" mt={4}>{summary(sorted)}</Text>
+            {isStudy || isRedox
+              ? <Button mt={4} size="compact-xs" variant="filled" color={isStudy ? 'orange' : 'grape'} onClick={() => (isStudy ? setStudyId(first.workflow) : setRedoxId(first.workflow))}>{isStudy ? 'Barrier study: ΔE‡ ΔH‡ ΔG‡' : 'Photocatalyst profile: potentials'}</Button>
+              : <Text size="xs" c="dimmed" mt={4}>{summary(sorted)}</Text>}
           </Card>
         )
       })}
       <Drawer opened={!!open} onClose={() => setOpenId(null)} position="right" size="xl" title={open ? `${KIND_LABEL[open.kind] ?? open.kind} · ${open.title || open.smiles}` : ''}>
-        {open && <JobDetail job={open} onUseGeometry={(x, l) => { setOpenId(null); onUseGeometry(x, l) }} onShowCurve={(r) => { setOpenId(null); onShowCurve(r) }} />}
+        {open && <JobDetail job={open} onUseGeometry={(x, l) => { setOpenId(null); onUseGeometry(x, l) }} onShowCurve={(r) => { setOpenId(null); onShowCurve(r) }} onStudy={(wf) => { setOpenId(null); setStudyId(wf) }} />}
+      </Drawer>
+      <Drawer opened={!!studyId} onClose={() => setStudyId(null)} position="right" size="xl" title="Barrier study">
+        {studyId && <StudyResults workflow={studyId} />}
+      </Drawer>
+      <Drawer opened={!!redoxId} onClose={() => setRedoxId(null)} position="right" size="xl" title="Photocatalyst profile">
+        {redoxId && <PhotoredoxResults workflow={redoxId} />}
       </Drawer>
     </Stack>
   )
@@ -190,8 +243,18 @@ function summary(steps: ComputeJob[]): string {
   return bits.join(' · ')
 }
 
-function JobDetail({ job, onUseGeometry, onShowCurve }: { job: ComputeJob; onUseGeometry: (xyz: string, label: string) => void; onShowCurve: (r: ScanResult) => void }) {
+function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJob; onUseGeometry: (xyz: string, label: string) => void; onShowCurve: (r: ScanResult) => void; onStudy: (workflow: string) => void }) {
   const r = job.results ?? {}
+  const qc = useQueryClient()
+  const quick = useMutation({
+    mutationFn: ({ xyz, kind, label }: { xyz: string; kind: JobKind; label: string }) => post<ComputeJob[]>('/api/chem/workflows/', {
+      title: label, input_xyz: xyz,
+      options: Object.fromEntries(Object.entries(job.options ?? {}).filter(([k]) => ['charge', 'multiplicity', 'solvent', 'method', 'nprocs', 'spinpol'].includes(k))),
+      steps: [{ kind, options: kind === 'xtb_ts' && job.kind === 'xtb_scan' ? { ts_coordinate: scanAtoms(job) } : {} }],
+    }),
+    onSuccess: (_, v) => { notifyOk(v.kind === 'xtb_ts' ? 'TS optimisation started' : 'Re-optimisation started'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
+    onError: notifyError,
+  })
   const [input, setInput] = useState(INPUTS[0].value)
   const charge = Number(job.options?.charge ?? 0)
   const mult = Number(job.options?.multiplicity ?? 1)
@@ -204,6 +267,8 @@ function JobDetail({ job, onUseGeometry, onShowCurve }: { job: ComputeJob; onUse
     <Menu shadow="md" position="bottom-end">
       <Menu.Target><Button size="compact-xs" variant="subtle" leftSection={<IconFileExport size={12} />}>Use</Button></Menu.Target>
       <Menu.Dropdown>
+        <Menu.Item onClick={() => quick.mutate({ xyz, kind: 'xtb_hess', label: `${label} → minimum` })}>Optimise as a minimum (opt + freq)</Menu.Item>
+        <Menu.Item onClick={() => quick.mutate({ xyz, kind: 'xtb_ts', label: `${label} → TS` })}>Optimise as a transition state (P-RFO + freq)</Menu.Item>
         <Menu.Item onClick={() => onUseGeometry(xyz, label)}>Start a new workflow from here</Menu.Item>
         <Menu.Item onClick={() => download(`${label.replace(/\W+/g, '_')}.xyz`, xyz)}>Download XYZ</Menu.Item>
         <Menu.Divider />
@@ -254,11 +319,26 @@ function JobDetail({ job, onUseGeometry, onShowCurve }: { job: ComputeJob; onUse
         </Box>
       )}
 
-      {r.points && (
+      {job.kind === 'xtb_scan' && job.status === 'done' && (job.ensemble?.length ?? 0) > 2 && (
         <Box>
-          <Group justify="space-between"><Text fw={600} size="sm">Scan</Text><Button size="compact-xs" variant="subtle" onClick={() => onShowCurve(r as ScanResult)}>Open in Rotational barrier</Button></Group>
-          <EnergyCurve points={r.points} ts={r.ts_angle} />
+          {r.points && <Group justify="flex-end"><Button size="compact-xs" variant="subtle" onClick={() => onShowCurve(r as ScanResult)}>Open in Rotational barrier</Button></Group>}
+          {(r as { reaction_kcal?: number }).reaction_kcal != null && <Text size="sm" mb={4}>Barrier from the start <b>{r.barrier_kcal} kcal/mol</b> at {(r as { ts_value?: number }).ts_value}{(r as { unit?: string }).unit}; energy at the end {(r as { reaction_kcal?: number }).reaction_kcal} kcal/mol.</Text>}
+          <ScanStudy job={job} onStarted={onStudy} />
         </Box>
+      )}
+      {r.ts_converged != null && (
+        <Alert color={r.ts_converged ? (r.imaginary === 1 ? 'teal' : 'orange') : 'red'} p="xs">
+          P-RFO {r.ts_converged ? `converged in ${r.ts_iterations} steps` : `did not converge in ${r.ts_iterations} steps`}.{' '}
+          {r.imaginary === 1 ? 'One imaginary mode: a first-order saddle point.' : r.imaginary != null ? `${r.imaginary} imaginary modes.` : ''} {r.ts_note}
+        </Alert>
+      )}
+      {r.fukui && r.fukui.length > 0 && <FukuiView xyz={geom} rows={r.fukui} />}
+      {r.ip_ev != null && (
+        <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
+          {([['Vertical IP', `${r.ip_ev.toFixed(2)} eV`], ['Vertical EA', `${(r.ea_ev ?? 0).toFixed(2)} eV`], ['Electronegativity χ', `${(((r.ip_ev ?? 0) + (r.ea_ev ?? 0)) / 2).toFixed(2)} eV`], ['Hardness η', `${(((r.ip_ev ?? 0) - (r.ea_ev ?? 0)) / 2).toFixed(2)} eV`], ['Electrophilicity ω', r.electrophilicity_ev != null ? `${r.electrophilicity_ev.toFixed(2)} eV` : `${((((r.ip_ev ?? 0) + (r.ea_ev ?? 0)) / 2) ** 2 / (2 * (((r.ip_ev ?? 0) - (r.ea_ev ?? 0)) / 2 || 1))).toFixed(2)} eV`]] as const).map(([k, v]) => (
+            <Paper key={k} p={8} radius="md" bg="#f5f5f7"><Text size="10px" c="dimmed">{k}</Text><Text size="sm" fw={700} ff={MONO}>{v}</Text></Paper>
+          ))}
+        </SimpleGrid>
       )}
 
       {geom && job.status === 'done' && (
@@ -319,5 +399,26 @@ function JobDetail({ job, onUseGeometry, onShowCurve }: { job: ComputeJob; onUse
         </details>
       )}
     </Stack>
+  )
+}
+
+
+/** Condensed Fukui functions: where a radical (f0), nucleophile (f+) or electrophile (f−) attacks. */
+function FukuiView({ xyz, rows }: { xyz: string; rows: { atom: number; symbol: string; f_plus: number; f_minus: number; f_zero: number }[] }) {
+  const [which, setWhich] = useState<'f_zero' | 'f_plus' | 'f_minus'>('f_zero')
+  const max = Math.max(...rows.map((r) => r[which]), 1e-6)
+  const heavy = rows.filter((r) => r.symbol !== 'H')
+  const top = [...heavy].sort((a, b) => b[which] - a[which]).slice(0, 3)
+  const colour = which === 'f_zero' ? '255, 149, 0' : which === 'f_plus' ? '0, 113, 227' : '255, 59, 48'
+  return (
+    <Box>
+      <Group justify="space-between" mb={4}>
+        <Text fw={600} size="sm">Fukui indices</Text>
+        <Select size="xs" w={260} allowDeselect={false} value={which} onChange={(x) => x && setWhich(x as typeof which)} data={[
+          { value: 'f_zero', label: 'f⁰: radical attack' }, { value: 'f_plus', label: 'f⁺: nucleophilic attack (LUMO-like)' }, { value: 'f_minus', label: 'f⁻: electrophilic attack (HOMO-like)' }]} />
+      </Group>
+      <Text size="sm" mb={4}>Most reactive: {top.map((r) => `${r.symbol}${r.atom + 1} (${r[which].toFixed(3)})`).join(', ')}</Text>
+      {xyz && <Viewer3D xyz={xyz} labels colours={rows.filter((r) => r[which] > 0.02).map((r) => ({ index: r.atom, colour: `rgba(${colour}, ${Math.min(1, 0.25 + r[which] / max)})`, radius: 0.25 + 0.55 * (r[which] / max) }))} height={260} />}
+    </Box>
   )
 }

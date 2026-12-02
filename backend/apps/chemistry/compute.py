@@ -25,10 +25,22 @@ TIMEOUT = {
     "xtb_opt": 30 * 60,
     "xtb_hess": 60 * 60,
     "xtb_freq": 60 * 60,
+    "xtb_ts": 3 * 3600,
+    "xtb_fukui": 10 * 60,
+    "xtb_ipea": 10 * 60,
     "xtb_scan": 3 * 3600,
     "crest": 12 * 3600,
 }
-XTB_KINDS = ("xtb_sp", "xtb_opt", "xtb_hess", "xtb_freq", "xtb_scan")
+XTB_KINDS = (
+    "xtb_sp",
+    "xtb_opt",
+    "xtb_hess",
+    "xtb_freq",
+    "xtb_scan",
+    "xtb_ts",
+    "xtb_fukui",
+    "xtb_ipea",
+)
 METHODS = {  # option value -> (xtb flags, CREST flag)
     "gfn2": (["--gfn", "2"], "--gfn2"),
     "gfn1": (["--gfn", "1"], "--gfn1"),
@@ -43,16 +55,29 @@ def program(kind: str) -> str:
     return "xtb" if kind in XTB_KINDS else "crest"
 
 
+def scan_atoms(o: dict) -> tuple[str, list[int]]:
+    """(scan type, 0-based atoms) from the options; older jobs only have "dihedral"."""
+    if o.get("atoms"):
+        atoms = [int(x) for x in o["atoms"]]
+        kind = {2: "distance", 3: "angle", 4: "dihedral"}[len(atoms)]
+        return o.get("scan_type", kind), atoms
+    return "dihedral", [int(x) for x in o.get("dihedral") or []]
+
+
 def scan_input(o: dict) -> str:
-    """xtb detailed input for a relaxed dihedral scan (atom numbers 1-based)."""
-    a, b, c, d = (int(x) + 1 for x in o["dihedral"])
-    start = float(o.get("scan_start", -180))
-    steps = max(4, min(int(o.get("scan_steps", 37)), 73))
-    end = start + 360
+    """xtb detailed input for a relaxed scan of a bond, angle or dihedral (1-based atoms)."""
+    kind, atoms = scan_atoms(o)
+    nums = ",".join(str(a + 1) for a in atoms)
+    steps = max(4, min(int(o.get("scan_steps", 37)), 101))
+    if kind == "dihedral":
+        start = float(o.get("scan_start", -180))
+        end = start + 360 if o.get("scan_end") in (None, "") else float(o["scan_end"])
+    else:
+        start, end = float(o["scan_start"]), float(o["scan_end"])
     return (
         "$constrain\n force constant=1.0\n"
-        f" dihedral: {a},{b},{c},{d},{start:.1f}\n"
-        f"$scan\n 1: {start:.1f},{end:.1f},{steps}\n$end\n"
+        f" {kind}: {nums},{start:.4f}\n"
+        f"$scan\n 1: {start:.4f},{end:.4f},{steps}\n$end\n"
     )
 
 
@@ -77,6 +102,7 @@ def _args(job) -> list[str]:
     chrg, uhf = str(int(o.get("charge", 0))), str(max(0, int(o.get("multiplicity", 1)) - 1))
     solv = ["--alpb", str(o["solvent"])] if o.get("solvent") else []
     nprocs = str(max(1, min(int(o.get("nprocs", 4)), os.cpu_count() or 4)))
+    spin = ["--tblite", "--spinpol"] if o.get("spinpol") else []
     if job.kind in XTB_KINDS:
         level = o.get("level", "tight")
         if level not in ("crude", "sloppy", "loose", "normal", "tight", "vtight", "extreme"):
@@ -87,6 +113,9 @@ def _args(job) -> list[str]:
             "xtb_hess": ["--ohess", level],
             "xtb_freq": ["--hess"],
             "xtb_scan": ["--opt", "normal", "--input", "scan.inp"],
+            "xtb_ts": ["--hess"],  # the final frequencies; the optimisation runs before
+            "xtb_fukui": ["--vfukui"],
+            "xtb_ipea": ["--vipea"],
         }[job.kind]
         return [
             binary("xtb"),
@@ -100,6 +129,7 @@ def _args(job) -> list[str]:
             "-P",
             nprocs,
             *solv,
+            *spin,
         ]
     ewin = str(float(o.get("ewin", 6.0)))
     return [
@@ -119,8 +149,41 @@ def _args(job) -> list[str]:
 
 
 def _parse_energy(text: str) -> float | None:
-    m = re.findall(r"TOTAL ENERGY\s+(-?\d+\.\d+)\s+Eh", text)
+    # "| TOTAL ENERGY ... Eh |" (xtb) or ":: total energy ... Eh ::" (tblite)
+    m = re.findall(r"TOTAL ENERGY\s+(-?\d+\.\d+)\s+Eh", text, re.IGNORECASE)
     return float(m[-1]) if m else None
+
+
+def _parse_fukui(text: str, xyz: str) -> list[dict]:
+    rows = []
+    if "Fukui functions" not in text:
+        return rows
+    block = text.split("Fukui functions", 1)[1].splitlines()[2:]
+    for line in block:
+        m = re.match(r"\s*(\d+)([A-Za-z]{1,2})\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)", line)
+        if not m:
+            break
+        rows.append(
+            {
+                "atom": int(m.group(1)) - 1,
+                "symbol": m.group(2).capitalize(),
+                "f_plus": float(m.group(3)),
+                "f_minus": float(m.group(4)),
+                "f_zero": float(m.group(5)),
+            }
+        )
+    return rows
+
+
+def _parse_ipea(text: str) -> dict:
+    out = {}
+    if m := re.findall(r"delta SCC IP \(eV\):\s+(-?\d+\.\d+)", text):
+        out["ip_ev"] = float(m[-1])
+    if m := re.findall(r"delta SCC EA \(eV\):\s+(-?\d+\.\d+)", text):
+        out["ea_ev"] = float(m[-1])
+    if m := re.findall(r"Global electrophilicity index \(eV\):\s+(-?\d+\.\d+)", text):
+        out["electrophilicity_ev"] = float(m[-1])
+    return out
 
 
 def _parse_extra(text: str) -> dict:
@@ -154,9 +217,12 @@ def _read_scan(path: Path, o: dict) -> dict:
     frames = [f for f in frames if f["energy_eh"] is not None]
     if not frames:
         return {}
+    kind, atoms = scan_atoms(o)
+    if kind != "dihedral":
+        return _read_linear_scan(frames, kind, atoms, o)
     start = float(o.get("scan_start", -180))
     step = 360 / max(1, len(frames) - 1)
-    dih = o.get("dihedral")
+    dih = atoms
     # The angle of each frame is measured from its own coordinates, so it does not matter
     # how xtb spaces or orders the scan points.
     by_angle: dict[float, dict] = {}
@@ -186,6 +252,58 @@ def _read_scan(path: Path, o: dict) -> dict:
     return res
 
 
+def _coordinate(xyz: str, atoms: list[int]) -> float | None:
+    """Distance (Å) or angle (degrees) of an XYZ frame."""
+    import math
+
+    try:
+        lines = xyz.strip().splitlines()[2:]
+        p = [tuple(map(float, lines[int(i)].split()[1:4])) for i in atoms]
+    except (IndexError, ValueError):
+        return None
+    if len(p) == 2:
+        return math.dist(p[0], p[1])
+    a = [p[0][k] - p[1][k] for k in range(3)]
+    b = [p[2][k] - p[1][k] for k in range(3)]
+    cos = sum(x * y for x, y in zip(a, b, strict=True)) / (math.hypot(*a) * math.hypot(*b))
+    return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
+
+
+def _read_linear_scan(frames: list[dict], kind: str, atoms: list[int], o: dict) -> dict:
+    """A bond or angle scan from reactant towards product: barrier from the start, reaction
+    energy to the end, and the highest point as the TS guess."""
+    e0 = frames[0]["energy_eh"]
+    pts = []
+    for i, f in enumerate(frames):
+        value = _coordinate(f["xyz"], atoms)
+        pts.append(
+            {
+                "x": round(value, 4) if value is not None else i,
+                "energy": round((f["energy_eh"] - e0) * EH_TO_KCAL, 3),
+            }
+        )
+    i_max = max(range(len(pts)), key=lambda i: pts[i]["energy"])
+    i_min = min(range(len(pts)), key=lambda i: pts[i]["energy"])
+    method = METHOD_LABEL.get(o.get("method", "gfn2"), "GFN2-xTB")
+    return {
+        "scan_type": kind,
+        "unit": "Å" if kind == "distance" else "°",
+        "method": method,
+        "linear_points": pts,
+        "barrier_kcal": round(pts[i_max]["energy"], 2),
+        "reaction_kcal": round(pts[-1]["energy"], 2),
+        "ts_index": i_max,
+        "ts_value": pts[i_max]["x"],
+        "min_index": i_min,
+        "xyz_max": frames[i_max]["xyz"],
+        "xyz_min": frames[i_min]["xyz"],
+        "_frames": [
+            {"energy_eh": f["energy_eh"], "xyz": f["xyz"], "x": p["x"]}
+            for f, p in zip(frames, pts, strict=True)
+        ],
+    }
+
+
 def _read_vibspectrum(path: Path) -> list[dict]:
     """xtb vibspectrum → real normal modes [{freq, ir}] (translations/rotations dropped)."""
     if not path.exists():
@@ -207,6 +325,14 @@ def pick_geometry(job, rule: str) -> str:
             return frames[int(rule.split(":", 1)[1])]["xyz"]
         except (ValueError, IndexError, KeyError):
             return ""
+    if rule.startswith("step:"):  # branch from an earlier step of the same workflow
+        from .models import ComputeJob
+
+        try:
+            src = ComputeJob.objects.get(workflow=job.workflow, step=int(rule.split(":", 1)[1]))
+        except (ComputeJob.DoesNotExist, ValueError):
+            return ""
+        return pick_geometry(src, "best") if src.status == "done" else ""
     if rule == "max":
         if job.results.get("xyz_max"):
             return job.results["xyz_max"]
@@ -215,13 +341,55 @@ def pick_geometry(job, rule: str) -> str:
     return job.result_xyz or (frames[0]["xyz"] if frames else "") or job.input_xyz
 
 
+def _run_ts_optimisation(job, work: Path) -> None:
+    """P-RFO with xtb gradients/Hessians; leaves the optimised TS in input.xyz so the normal
+    xtb --hess run that follows gives its frequencies and thermochemistry."""
+    from . import tsopt
+
+    base = [a for a in _args(job)[2:] if a != "--hess"]  # method, charge, spin, solvent...
+
+    def run_xtb(extra: list[str]) -> str:
+        proc = subprocess.run(  # noqa: S603 - fixed argument list
+            [binary("xtb"), "geom.xyz", *extra, *base],
+            cwd=work,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=TIMEOUT["xtb_ts"],
+            env={**os.environ, "OMP_STACKSIZE": "1G"},
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"xtb failed during the TS search: {proc.stdout[-300:]}")
+        return proc.stdout
+
+    o = job.options or {}
+    coordinate = [int(a) for a in o.get("ts_coordinate") or []] or None
+    res = tsopt.optimise_ts(job.input_xyz, run_xtb, work, coordinate=coordinate)
+    job.input_xyz = res["xyz"]
+    (work / "input.xyz").write_text(res["xyz"], encoding="utf-8")
+    job.options = {
+        **o,
+        "_ts": {
+            "ts_converged": res["converged"],
+            "ts_iterations": res["iterations"],
+            "ts_note": res["note"],
+            "ts_trace": res["trace"][-200:],
+            "ts_log": res["log"][-20000:],
+        },
+        "_ts_traj": res["trajectory"][-2_000_000:],
+    }
+
+
 def advance(job) -> None:
     """Start the next workflow step(s) after a job finished, or fail them if it failed."""
     for child in job.children.filter(status="waiting"):
-        if job.status != "done":
+        independent = bool((child.options or {}).get("independent")) and child.input_xyz
+        if job.status != "done" and not independent:
             _fail_chain(child, "An earlier step failed.")
             continue
-        xyz = pick_geometry(job, child.start_from)
+        # steps of a study already have their geometry; they only wait their turn
+        xyz = child.input_xyz if independent else pick_geometry(job, child.start_from)
         if not xyz:
             _fail_chain(child, f"No geometry '{child.start_from}' in the previous step.")
             continue
@@ -300,7 +468,9 @@ def run_job(job_id) -> None:
     job.save(update_fields=["status", "started_at"])
     work = Path(tempfile.mkdtemp(prefix=f"chemtlab-{job.kind}-"))
     try:
-        (work / "input.xyz").write_text(job.input_xyz)
+        (work / "input.xyz").write_text(job.input_xyz, encoding="utf-8")
+        if job.kind == "xtb_ts":
+            _run_ts_optimisation(job, work)
         if job.kind == "xtb_scan":
             (work / "scan.inp").write_text(scan_input(job.options or {}))
         proc = subprocess.run(  # noqa: S603 - args are a fixed list built above
@@ -329,7 +499,18 @@ def run_job(job_id) -> None:
                 files["opt-trajectory.xyz"] = (work / "xtbopt.log").read_text(
                     encoding="utf-8", errors="replace"
                 )[-2_000_000:]
-            if job.kind in ("xtb_hess", "xtb_freq"):
+            if job.kind == "xtb_fukui":
+                job.results["fukui"] = _parse_fukui(log, job.input_xyz)
+                job.result_xyz = job.input_xyz
+            if job.kind == "xtb_ipea":
+                job.results.update(_parse_ipea(log))
+                job.result_xyz = job.input_xyz
+            if job.kind == "xtb_ts":
+                job.results.update(job.options.get("_ts", {}))
+                job.result_xyz = job.input_xyz
+                files["ts-optimisation.xyz"] = job.options.pop("_ts_traj", "")
+                job.options.pop("_ts", None)
+            if job.kind in ("xtb_hess", "xtb_freq", "xtb_ts"):
                 modes = _read_vibspectrum(work / "vibspectrum")
                 if modes:
                     job.results["frequencies"] = modes
@@ -341,11 +522,11 @@ def run_job(job_id) -> None:
                     files["normal-modes.g98.out"] = (work / "g98.out").read_text(
                         encoding="utf-8", errors="replace"
                     )[-2_000_000:]
-                if job.kind == "xtb_freq":
+                if job.kind in ("xtb_freq", "xtb_ts"):
                     job.result_xyz = job.input_xyz
             if job.kind == "xtb_scan":
                 scan = _read_scan(work / "xtbscan.log", job.options or {})
-                job.ensemble = scan.pop("_frames", [])
+                job.ensemble = scan.pop("_frames", [])  # every point, for export and studies
                 job.results.update(scan)
                 job.result_xyz = job.results.get("xyz_min", "")
             if job.kind == "xtb_sp":

@@ -121,6 +121,9 @@ class ComputeJob(BaseModel):
         ("xtb_opt", "xtb geometry optimisation (GFN2)"),
         ("xtb_hess", "xtb optimisation + frequencies (GFN2)"),
         ("xtb_freq", "xtb frequencies at this geometry (TS check)"),
+        ("xtb_ts", "xtb transition-state optimisation (P-RFO) + frequencies"),
+        ("xtb_fukui", "xtb Fukui indices (reactive sites)"),
+        ("xtb_ipea", "xtb vertical ionisation potential / electron affinity"),
         ("xtb_scan", "xtb relaxed dihedral scan (GFN2)"),
         ("crest", "CREST conformer search"),
     ]
@@ -174,3 +177,35 @@ class ComputeJob(BaseModel):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class Mechanism(BaseModel):
+    """A free-energy profile (catalytic cycle or reaction path) built from computed species.
+
+    data = {"species": [{"id", "label", "kind": "int" | "ts",
+                         "terms": [{"job": <ComputeJob id>, "coef": 1}]}],
+            "reaction_g": optional ΔG_r of one turnover (kcal/mol) for the energetic span}
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mechanisms"
+    )
+    title = models.CharField(max_length=200)
+    notes = models.TextField(blank=True)
+    data = models.JSONField(default=dict, blank=True)
+    temperature = models.FloatField(default=298.15)
+    cutoff = models.FloatField(default=100.0)
+    concentration = models.CharField(max_length=5, default="1M")
+    experiment = models.ForeignKey(
+        "eln.Experiment",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="mechanisms",
+    )
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self) -> str:
+        return self.title

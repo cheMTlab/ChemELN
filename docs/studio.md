@@ -47,3 +47,43 @@ The **xtb workflows** tab chains calculations the way a computational chemist do
 **Any geometry can go further**: from the final structure or any frame, *Use* starts a new workflow from it, downloads it as XYZ, or writes an input to refine it elsewhere: ORCA OptTS (GFN2-xTB or r2SCAN-3c, exact Hessian at the start), ORCA Opt Freq (r2SCAN-3c), Gaussian `opt=(ts,calcfc,noeigentest) freq` and a Gaussian IRC, with the charge, multiplicity and solvent carried over.
 
 A typical TS hunt: scan the bond or dihedral → frequencies at the maximum (one imaginary mode?) → check the mode in GaussView → refine with ORCA OptTS or Gaussian opt=ts → confirm with an IRC.
+
+## Transition states, barriers and mechanisms
+
+### TS optimisation (P-RFO)
+xtb has no saddle-point optimiser of its own, so CheMTlab drives it: **partitioned rational-function optimisation** (Baker's eigenvector following) in Cartesian coordinates, with translations and rotations projected out. xtb supplies energies, gradients and an exact Hessian, recalculated every few steps and updated with Bofill's formula in between.
+- It maximises along one mode and minimises along all others. It starts on the soft mode that moves the reaction coordinate most (the scanned bond, angle or dihedral, when there is one) and stays on that mode by continuity.
+- Convergence uses Gaussian's force thresholds. A final frequency job checks that the structure is a first-order saddle point (exactly one imaginary mode).
+- A leftover small imaginary mode (typically a methyl rotor) is nudged away and the optimisation continues. If that does not converge, the TS is kept and the mode is reported.
+- From any frame: **Use → Optimise as a transition state**, or as a minimum (opt + freq).
+
+### Barrier study
+On a finished scan, click any point of the curve to see it in 3D (the scanned atoms are highlighted) and label it **ground state** or **transition state**. The lowest point and the scan's lower-path TS are labelled for you. **Optimise** then runs opt + freq on each ground state and P-RFO + freq on each TS, one after another. The result shows:
+- **ΔE‡, ΔH‡, ΔG‡** between the lowest ground state and the lowest TS, with a check for each structure (true minimum, one imaginary mode);
+- a 3D view of every optimised structure;
+- the Eyring half-life at the chosen temperature;
+- the **GoodVibes correction** (on by default): quasi-harmonic thermochemistry with the same formulas and defaults as GoodVibes (Luchini et al., F1000Research 2020). That means Grimme's quasi-RRHO entropy and Head-Gordon's enthalpy for modes below the cutoff (100 cm⁻¹), at any temperature, with a 1 M or 1 atm standard state. Turn it off to see the plain rigid-rotor harmonic-oscillator values. For water and ethane the harmonic values match xtb's own thermochemistry to 0.01 kcal/mol.
+
+### Scans of bonds and angles
+A scan can follow a **bond** (2 atoms, from/to in Å), an **angle** (3 atoms) or a **dihedral** (4 atoms). Pick the atoms by clicking them in the 3D picker. A bond scan from the separated to the bonded distance is the quickest TS guess for an addition, a radical attack, a cyclisation or a migration. It reports the barrier from the start, the energy at the end, and the highest point as the TS guess. The template **Bond scan → TS → Freq** does it in one go.
+
+### Radicals and open-shell species
+Set the multiplicity (2 for a radical, 3 for a triplet) and switch on **Open shell: spin-polarised**, which uses spin-polarised xTB (tblite).
+
+### Reactivity
+- **Fukui indices** (condensed): f⁰ for radical attack, f⁺ for nucleophilic attack, f⁻ for electrophilic attack. The most reactive atoms are listed and coloured in 3D.
+- **Vertical IP / EA** with the derived electronegativity, hardness and electrophilicity index.
+
+### Photocatalysis
+The **Photocatalysis** tab optimises the ground state, the radical cation, the radical anion and the lowest triplet (spin-polarised, with frequencies, in implicit solvent). From the quasi-harmonic free energies it gives:
+- E(PC•+/PC) and E(PC/PC•−), in V vs SCE;
+- the adiabatic triplet energy E_T;
+- the excited-state potentials E(PC•+/PC*) = E_ox − E_T and E(PC*/PC•−) = E_red + E_T, on a redox ladder.
+
+xtb with ALPB is good for comparing catalysts and substrates at the same level; expect errors of a few tenths of a volt in absolute values.
+
+### Mechanism builder
+At the bottom of the studio, build a **free-energy profile**:
+- **Species:** each one is an intermediate or a TS, made of finished calculations with coefficients (e.g. catalyst + substrate, or intermediate + released product), so every point has the same atoms.
+- **Profile:** CheMTlab draws it with quasi-harmonic ΔG (or ΔH).
+- **Energetic span** (Kozuch–Shaik): it marks the TOF-determining intermediate and TS, and estimates the TOF. For a catalytic cycle, the last species is the first one after one turnover, and ΔG_r enters the span.

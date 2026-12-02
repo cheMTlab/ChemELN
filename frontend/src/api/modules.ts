@@ -729,10 +729,13 @@ export interface ComputeJob {
   log: string
   result_xyz: string
   energy_eh: number | null
-  ensemble: { energy_eh: number | null; xyz: string; angle?: number }[]
+  ensemble: { energy_eh: number | null; xyz: string; angle?: number; x?: number }[]
   results: Partial<ScanResult> & {
     gap_ev?: number; free_energy_eh?: number; enthalpy_eh?: number; zpe_eh?: number; imaginary?: number; lowest_freq?: number
     imaginary_freqs?: number[]; frequencies?: { freq: number; ir: number }[]
+    ts_converged?: boolean; ts_iterations?: number; ts_note?: string
+    fukui?: { atom: number; symbol: string; f_plus: number; f_minus: number; f_zero: number }[]
+    ip_ev?: number; ea_ev?: number; electrophilicity_ev?: number
   }
   files: Record<string, string>
   workflow: string | null
@@ -743,7 +746,7 @@ export interface ComputeJob {
   finished_at: string | null
 }
 
-export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_freq' | 'xtb_scan' | 'crest'
+export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_freq' | 'xtb_scan' | 'xtb_ts' | 'xtb_fukui' | 'xtb_ipea' | 'crest'
 
 export interface ScanResult {
   method: string

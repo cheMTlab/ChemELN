@@ -30,6 +30,8 @@ import { createEditor, registerDefaultEditors, type StructureEditor } from '../c
 import { useApp } from '../components/context'
 import { fmt, notifyError, notifyOk } from '../components/pickers'
 import RotationBarrier from './studio/RotationBarrier'
+import MechanismBuilder from './studio/Mechanism'
+import { PhotoredoxResults, PhotoredoxStart } from './studio/Photoredox'
 import { JobsPanel, WorkflowBuilder } from './studio/Workflows'
 
 function download(name: string, text: string) {
@@ -142,6 +144,7 @@ export default function Studio() {
   const [tab, setTab] = useState('rotation')
   const [scanShown, setScanShown] = useState<ScanResult | null>(null)
   const [startGeom, setStartGeom] = useState<{ xyz: string; label: string } | null>(null)
+  const [redoxWf, setRedoxWf] = useState<string | null>(null)
   const m = result?.molecules[0]
 
   return (
@@ -222,10 +225,21 @@ export default function Studio() {
             <Tabs.List>
               <Tabs.Tab value="rotation">Rotational barrier</Tabs.Tab>
               <Tabs.Tab value="xtb">xtb workflows</Tabs.Tab>
+              <Tabs.Tab value="photo">Photocatalysis</Tabs.Tab>
               <Tabs.Tab value="orca">ORCA</Tabs.Tab>
               <Tabs.Tab value="gaussian">Gaussian</Tabs.Tab>
               <Tabs.Tab value="xyz">XYZ / SDF</Tabs.Tab>
             </Tabs.List>
+            <Tabs.Panel value="photo" pt="md">
+              <Grid>
+                <Grid.Col span={{ base: 12, md: 5 }}>
+                  <PhotoredoxStart molfile={m!.molfile} charge={result!.charge} mult={result!.multiplicity} onStarted={setRedoxWf} />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, md: 7 }}>
+                  {redoxWf ? <PhotoredoxResults workflow={redoxWf} /> : <Text size="sm" c="dimmed">Results appear here, and under xtb workflows → Your calculations.</Text>}
+                </Grid.Col>
+              </Grid>
+            </Tabs.Panel>
             <Tabs.Panel value="rotation" pt="md">
               <RotationBarrier molfile={m!.molfile} xtbAvailable={!!avail.data?.xtb} external={scanShown} />
             </Tabs.Panel>
@@ -280,6 +294,7 @@ export default function Studio() {
                 <Grid.Col span={{ base: 12, md: 5 }}>
                   <WorkflowBuilder
                     molfile={m!.molfile}
+                    xyz={result.xyz}
                     start={startGeom}
                     onClearStart={() => setStartGeom(null)}
                     charge={result!.charge}
@@ -303,6 +318,9 @@ export default function Studio() {
         </Card>
       )}
       {analyse.isError && <Alert color="red">{errorText(analyse.error)}</Alert>}
+      <Card>
+        <MechanismBuilder />
+      </Card>
     </Stack>
   )
 }

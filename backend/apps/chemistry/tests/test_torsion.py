@@ -49,7 +49,7 @@ def test_scan_endpoint(api, make_user):
 
 def test_xtb_scan_input_and_parsers(tmp_path):
     inp = compute.scan_input({"dihedral": [0, 1, 2, 3], "scan_steps": 37})
-    assert "dihedral: 1,2,3,4,-180.0" in inp and "1: -180.0,180.0,37" in inp
+    assert "dihedral: 1,2,3,4,-180.0000" in inp and "1: -180.0000,180.0000,37" in inp
     log = """
           | TOTAL ENERGY              -14.123456789 Eh   |
           | HOMO-LUMO GAP               5.432100000 eV   |
