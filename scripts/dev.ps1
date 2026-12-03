@@ -1,10 +1,28 @@
 # Start CheMTlab for development: backend and frontend each in its own window, then open the app.
-# Close a window (or press Ctrl+C in it) to stop that server.
+# Close a window (or press Ctrl+C in it) to stop that server. Servers already running are reused.
 $here = $PSScriptRoot
-Start-Process powershell -ArgumentList '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "$here\dev-backend.ps1"
-Start-Process powershell -ArgumentList '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "$here\dev-frontend.ps1"
-# wait until the frontend answers, then open the browser
-for ($i = 0; $i -lt 60; $i++) {
-  try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:5173 | Out-Null; break } catch { Start-Sleep -Seconds 2 }
+
+function Test-Port([int]$port) {
+  [bool](Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
 }
+
+if (Test-Port 8765) {
+  Write-Host 'Backend already running on port 8765: reusing it.'
+} else {
+  Start-Process powershell -ArgumentList '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "$here\dev-backend.ps1"
+}
+if (Test-Port 5173) {
+  Write-Host 'Frontend already running on port 5173: reusing it.'
+} else {
+  Start-Process powershell -ArgumentList '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "$here\dev-frontend.ps1"
+}
+
+Write-Host 'Waiting for the backend and the frontend (the first start can take a minute)...'
+for ($i = 0; $i -lt 90; $i++) {
+  if ((Test-Port 8765) -and (Test-Port 5173)) { break }
+  Start-Sleep -Seconds 2
+}
+if (-not (Test-Port 8765)) { Write-Warning 'The backend did not start: look at its window for the error.' }
+if (-not (Test-Port 5173)) { Write-Warning 'The frontend did not start: look at its window for the error.' }
 Start-Process 'http://localhost:5173'
+Write-Host 'CheMTlab: http://localhost:5173'
