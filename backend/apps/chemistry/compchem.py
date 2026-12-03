@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from rdkit import Chem
-from rdkit.Chem import AllChem, Descriptors, rdMolDescriptors
+from rdkit.Chem import AllChem, Descriptors, rdDepictor, rdMolDescriptors
 from rdkit.Chem.rdDistGeom import ETKDGv3
 
 from .rdkit_utils import InvalidStructure, unwrap
@@ -65,9 +65,12 @@ class Geometry:
     conformers: int
 
 
-def embed_3d(mol: Chem.Mol, n_conf: int = 10, seed: int = 42) -> Geometry:
-    """Lowest-energy conformer from ETKDGv3 + MMFF94 (UFF fallback)."""
-    mh = Chem.AddHs(mol)
+def embed_3d(mol: Chem.Mol, n_conf: int = 10, seed: int = 42, torsions=None) -> Geometry:
+    """Lowest-energy conformer from ETKDGv3 + MMFF94 (UFF fallback).
+
+    torsions: [(a, b, c, d, min°, max°)] kept during the force-field optimisation (s-cis /
+    s-trans of a diene or enone, Z/E of an amide, as drawn)."""
+    mh = Chem.AddHs(mol, addCoords=False)
     params = ETKDGv3()
     params.randomSeed = seed
     params.pruneRmsThresh = 0.3
@@ -78,7 +81,12 @@ def embed_3d(mol: Chem.Mol, n_conf: int = 10, seed: int = 42) -> Geometry:
     if not ids:
         raise InvalidStructure("Could not generate 3D coordinates for this structure.")
     method = "MMFF94"
-    if AllChem.MMFFHasAllMoleculeParams(mh):
+    if torsions:
+        energies = _constrained(mh, ids, torsions)
+        method = "MMFF94" if AllChem.MMFFHasAllMoleculeParams(mh) else "UFF"
+        method += ", drawn conformations kept"
+        res = [(0, e) for e in energies]
+    elif AllChem.MMFFHasAllMoleculeParams(mh):
         res = AllChem.MMFFOptimizeMoleculeConfs(mh, maxIters=2000)
     else:
         method = "UFF"
@@ -90,6 +98,37 @@ def embed_3d(mol: Chem.Mol, n_conf: int = 10, seed: int = 42) -> Geometry:
     out.RemoveAllConformers()
     out.AddConformer(Chem.Conformer(conf), assignId=True)
     return Geometry(out, energies[best] if energies else None, method, len(ids))
+
+
+def _constrained(mh: Chem.Mol, ids: list[int], torsions) -> list[float]:
+    """Set each torsion into its window, then optimise with the torsion held there."""
+    from rdkit.Chem import rdMolTransforms as T
+
+    mmff = AllChem.MMFFHasAllMoleculeParams(mh)
+    props = AllChem.MMFFGetMoleculeProperties(mh) if mmff else None
+    energies = []
+    for cid in ids:
+        conf = mh.GetConformer(cid)
+        for a, b, c, d, lo, hi in torsions:
+            phi = T.GetDihedralDeg(conf, a, b, c, d) % 360
+            if not (lo % 360 <= phi <= hi % 360 if lo >= 0 else (phi >= lo % 360 or phi <= hi)):
+                try:
+                    T.SetDihedralDeg(conf, a, b, c, d, (lo + hi) / 2)
+                except ValueError:  # in a ring: leave it
+                    pass
+        ff = (
+            AllChem.MMFFGetMoleculeForceField(mh, props, confId=cid)
+            if mmff
+            else AllChem.UFFGetMoleculeForceField(mh, confId=cid)
+        )
+        for a, b, c, d, lo, hi in torsions:
+            if mmff:
+                ff.MMFFAddTorsionConstraint(a, b, c, d, False, lo, hi, 200.0)
+            else:
+                ff.UFFAddTorsionConstraint(a, b, c, d, False, lo, hi, 200.0)
+        ff.Minimize(maxIts=2000)
+        energies.append(ff.CalcEnergy())
+    return energies
 
 
 def xyz_block(mol3d: Chem.Mol, comment: str = "") -> str:
@@ -177,6 +216,11 @@ def describe(
         frags = Chem.GetMolFrags(mols[0], asMols=True)
         if len(frags) > 1 and opts.get("split"):
             mols = list(frags)
+    from . import stereo  # local import: stereo imports nothing from here, keeps startup light
+
+    for m_ in mols:
+        if not m_.GetNumConformers():  # SMILES: one drawing for the editor, labels and 3D
+            rdDepictor.Compute2DCoords(m_)
     mol = mols[0]
     charge = int(
         opts.get("charge", formal_charge(mol))
@@ -204,22 +248,25 @@ def describe(
                 "hba": rdMolDescriptors.CalcNumHBA(m),
                 "tpsa": round(rdMolDescriptors.CalcTPSA(m), 2),
                 "logp": round(Descriptors.MolLogP(m), 2),
-                "molfile": Chem.MolToMolBlock(m),
+                "molfile": stereo.editor_molblock(m),
             }
             for m in mols
         ],
         "charge": charge,
         "multiplicity": mult,
     }
-    from . import stereo  # local import: stereo imports nothing from here, keeps startup light
-
     try:
         res["stereo"] = stereo.report(mol)
         res["stereo_svg"] = stereo.picture(mol)
     except Exception:  # noqa: BLE001 - a drawing problem never blocks the conversion
         res["stereo"] = None
     if {"xyz", "orca", "gaussian", "xtb", "crest"} & set(outputs):
-        geo = embed_3d(mol, n_conf=int(opts.get("conformers", 10)))
+        torsions = stereo.torsion_targets(mol)
+        geo = embed_3d(mol, n_conf=int(opts.get("conformers", 10)), torsions=torsions)
+        # heavy-atom indices are the same in the 3D geometry (hydrogens are appended)
+        res["keep_conformations"] = [
+            [*c["atoms"], c["label"]] for c in (res.get("stereo") or {}).get("conformations", [])
+        ]
         res["geometry"] = {
             "method": geo.method,
             "energy_kcal": geo.energy,

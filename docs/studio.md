@@ -8,8 +8,50 @@
 - **Gaussian input**: method, basis set, task, D3(BJ) dispersion, SMD solvent, `%nprocshared`, `%mem`, `%chk`.
 - **Charge and multiplicity** come from the structure (formal charges, radicals), and you can override them.
 
-## Stereochemistry, radicals and charges
+## Layout
+- **Top:** the editor, the paste box and the identifiers. The stereo / radical panel sits under the editor.
+- **Calculations card** (always visible), with these tabs:
+  - **Find conformations**: conformer search, opt, freq, single points, scans, rotational barriers.
+  - **Find a TS**.
+  - **Find an excited-state property**: redox potentials and triplet energy for photocatalysis, UV-Vis/emission, BDEs.
+  - **DFT inputs**.
+  - **Your calculations**.
+
+The tabs that need a structure say so. They also work from a geometry taken from any finished calculation (**Use → Start a new workflow from here**).
+
+## Conformer search without CREST
+**Conformer search (xtb)** is the default template in *Find conformations*. It works where CREST is not available, for example on Windows:
+1. Sampling uses two rounds of RDKit ETKDGv3. The second round runs without ETKDG's torsion preferences, so amide, ester and enone rotamers are sampled too. The configuration is kept throughout.
+2. An MMFF94 pre-screen picks the lowest candidates (20 by default, up to 60).
+3. Each candidate is optimised with xtb (GFN2 by default).
+4. Duplicates are removed by energy and a symmetry-aware RMSD.
+5. Conformers within the energy window (6 kcal/mol) get Boltzmann populations at 298 K. Any conformer whose configuration changed is dropped.
+6. The next step (opt + freq) starts from the global minimum.
+
+Expect about 30 s for a small flexible molecule. The search is less exhaustive than CREST's metadynamics, so use CREST, where installed, for large or macrocyclic systems.
+
+## DFT inputs from any geometry
+The **DFT inputs** tab (for the drawn structure or a chosen geometry) and every calculation's detail view have the same generator:
+- ORCA or Gaussian.
+- Functional, with dispersion matched to it (D3BJ, D3ZERO/GD3 for M06-2X, none for ωB97X-D/composites). Composite methods (r2SCAN-3c, ωB97X-3c…) carry their own basis.
+- Basis set, CPCM or SMD solvent, cores and memory.
+- Task: Opt + Freq, OptTS + Freq (exact Hessian at the start), IRC, single point, TD-DFT, NMR.
+- Open shells become UKS / U-functional automatically.
+
+A TS calculation pre-selects OptTS, and the xtb solvent is carried over.
+
+## Lab book
+**Add to lab book** links a calculation, together with its whole workflow or reaction, to one of your experiments. The experiment page then lists it under **Calculations**, with energies, imaginary frequencies, the method and XYZ downloads, and everyone who can read the experiment sees it. Signed experiments cannot get new links.
+
+## Stereochemistry, conformations, radicals and charges
 After **Convert** or **Use drawing**, a panel shows the structure with atom numbers and CIP labels. It lists every stereocentre (R/S) and every stereogenic double bond (E/Z), using RDKit's new CIP labeller.
+- **Conformations a SMILES cannot hold** are read from your drawing and can be flipped with one tap:
+  - **s-cis / s-trans** of dienes, enones, enals and other conjugated single bonds;
+  - **Z / E** of amides and esters (Z = C=O and the N/O substituent on the same side: the usual "trans" peptide and the s-cis ester).
+
+  They are kept in the 3D geometry (torsion-restrained MMFF) and checked after the first optimisation. A conformer search explores them freely.
+- **Radical ion or triplet:** one tap sets charge ±1 with multiplicity 2, or a triplet, without touching any hydrogen. This is the state after a SET oxidation or reduction, or an excitation.
+- **Atom radicals** (one H fewer) and carbenes/nitrenes (tap twice) are written to the editor without an explicit valence, so Ketcher shows a plain •CH₂, not a valence label.
 - **Undefined stereo is flagged in orange.** Otherwise the 3D embedding would pick one isomer at random, and the energies would belong to it. One tap on R/S or E/Z fixes it, and the other centres are kept.
 - **Radical •**: pick an atom and tap it. One hydrogen is removed, one unpaired electron is added, and the multiplicity follows (an open-shell calculation is suggested). Tap again to remove it.
 - **+ / −** set a formal charge on that atom; hydrogens follow its valence (for example an alkoxide, or an ammonium ion).

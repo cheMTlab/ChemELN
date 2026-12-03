@@ -726,6 +726,7 @@ export interface StereoReport {
   charges: { atom: number; symbol: string; charge: number }[]
   undefined: number
   atoms: { atom: number; symbol: string; h: number }[]
+  conformations?: { bond: number; atoms: [number, number, number, number]; kind: string; label: string; options: string[] }[]
 }
 export interface ComputeJob {
   id: string
@@ -739,7 +740,7 @@ export interface ComputeJob {
   log: string
   result_xyz: string
   energy_eh: number | null
-  ensemble: { energy_eh: number | null; xyz: string; angle?: number; x?: number }[]
+  ensemble: { energy_eh: number | null; xyz: string; angle?: number; x?: number; rel_kcal?: number; population?: number }[]
   results: Partial<ScanResult> & {
     gap_ev?: number; free_energy_eh?: number; enthalpy_eh?: number; zpe_eh?: number; imaginary?: number; lowest_freq?: number
     imaginary_freqs?: number[]; frequencies?: { freq: number; ir: number }[]
@@ -755,11 +756,15 @@ export interface ComputeJob {
   step: number
   parent: string | null
   start_from: string
+  experiment: string | null
+  n_frames?: number
+  experiment_code?: string | null
+  experiment_title?: string | null
   created_at: string
   finished_at: string | null
 }
 
-export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_freq' | 'xtb_scan' | 'xtb_ts' | 'xtb_fukui' | 'xtb_ipea' | 'uvvis' | 'crest'
+export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_freq' | 'xtb_scan' | 'xtb_ts' | 'xtb_fukui' | 'xtb_ipea' | 'uvvis' | 'crest' | 'xtb_confs'
 
 export interface ScanResult {
   method: string

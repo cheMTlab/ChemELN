@@ -127,6 +127,7 @@ class ComputeJob(BaseModel):
         ("uvvis", "UV-Vis spectrum (sTDA-xTB)"),
         ("xtb_scan", "xtb relaxed dihedral scan (GFN2)"),
         ("crest", "CREST conformer search"),
+        ("xtb_confs", "Conformer search (RDKit sampling + xtb)"),
     ]
     STATUSES = [
         ("waiting", "Waiting for the previous step"),

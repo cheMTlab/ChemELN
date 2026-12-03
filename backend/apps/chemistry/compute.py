@@ -42,8 +42,10 @@ TIMEOUT = {
     "xtb_scan": 3 * 3600,
     "crest": 12 * 3600,
     "uvvis": 30 * 60,
+    "xtb_confs": 4 * 3600,
 }
 XTB_KINDS = (
+    "xtb_confs",
     "xtb_sp",
     "xtb_opt",
     "xtb_hess",
@@ -396,6 +398,90 @@ def pick_geometry(job, rule: str) -> str:
         withe = [f for f in frames if f.get("energy_eh") is not None]
         return max(withe, key=lambda f: f["energy_eh"])["xyz"] if withe else ""
     return job.result_xyz or (frames[0]["xyz"] if frames else "") or job.input_xyz
+
+
+def _run_confsearch(job, work: Path) -> None:
+    """RDKit sampling + MMFF pre-screen + xtb optimisation of each candidate (see confsearch)."""
+    import time
+    from types import SimpleNamespace
+
+    from . import confsearch as cs
+
+    o = job.options or {}
+    keep = max(3, min(int(o.get("n_confs", 20)), 60))
+    ewin = float(o.get("ewin", 6.0))
+    mol = cs.molecule_for(job.input_xyz, job.smiles, int(o.get("charge", 0)))
+    candidates, n_sampled = cs.sample(mol, n=max(30, 3 * keep), keep=keep)
+    opt = SimpleNamespace(kind="xtb_opt", options={**o, "level": o.get("level", "normal")})
+    t0, found, log = time.monotonic(), [], []
+    for k, xyz in enumerate(candidates):
+        if time.monotonic() - t0 > TIMEOUT["xtb_confs"] - 120:
+            log.append("time limit: stopped early")
+            break
+        d = work / f"c{k:02d}"
+        d.mkdir()
+        (d / "input.xyz").write_text(xyz, encoding="utf-8")
+        proc = _run_low(  # noqa: S603 - fixed argument list
+            _args(opt),
+            cwd=d,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=TIMEOUT["xtb_opt"],
+            env={**os.environ, "OMP_STACKSIZE": "1G"},
+        )
+        e = _parse_energy(proc.stdout or "")
+        if proc.returncode == 0 and e is not None and (d / "xtbopt.xyz").exists():
+            found.append(
+                {
+                    "energy_eh": e,
+                    "xyz": (d / "xtbopt.xyz").read_text(encoding="utf-8", errors="replace"),
+                    "start": "input" if k == 0 else f"ETKDG {k}",
+                }
+            )
+        log.append(f"candidate {k}: " + (f"E = {e:.6f} Eh" if e is not None else "failed"))
+    # drop any conformer whose configuration changed (an inverted centre is another molecule)
+    if job.smiles:
+        from . import stereo
+
+        ok = []
+        for f in found:
+            chk = stereo.check_geometry(f["xyz"], job.smiles, int(o.get("charge", 0)))
+            if chk is None or chk["ok"]:
+                ok.append(f)
+        found = ok
+    ens = cs.boltzmann(cs.unique(mol, found), ewin)
+    job.log = "\n".join(log)[-200_000:]
+    if not ens:
+        job.status, job.error = "failed", "no conformer optimised"
+        return
+    job.ensemble = [
+        {
+            "energy_eh": c["energy_eh"],
+            "xyz": c["xyz"],
+            "rel_kcal": c["rel_kcal"],
+            "population": c["population"],
+        }
+        for c in ens
+    ]
+    job.result_xyz, job.energy_eh = ens[0]["xyz"], ens[0]["energy_eh"]
+    job.results = {
+        "method": METHOD_LABEL.get(o.get("method", "gfn2")),
+        "n_sampled": n_sampled,
+        "n_optimised": len(found),
+        "n_unique": len(ens),
+        "ewin": ewin,
+        "note": (
+            f"{n_sampled} ETKDG conformers (configuration kept) → "
+            f"{len(candidates)} candidates (MMFF94 "
+            f"lowest + the starting geometry) "
+            f"→ {len(found)} optimised with {METHOD_LABEL.get(o.get('method', 'gfn2'))} → "
+            f"{len(ens)} unique within {ewin:g} kcal/mol. Faster and less exhaustive than CREST."
+        ),
+    }
+    job.status = "done"
+    _stereo_check(job)
 
 
 def _run_stda(job, work: Path) -> None:
@@ -782,17 +868,21 @@ STEREO_ROLES_SKIPPED = {"ts", "ts_rejected", "scan", "irc_plus", "irc_minus", "c
 def _stereo_check(job) -> None:
     """Minima only: did the optimisation keep the intended R/S and E/Z?  (A TS, a complex or a
     product legitimately differs from the drawn reactant.)"""
-    if job.kind not in ("xtb_opt", "xtb_hess", "crest") or not job.smiles or not job.result_xyz:
+    if job.kind not in ("xtb_opt", "xtb_hess", "crest", "xtb_confs") or not job.smiles:
+        return
+    if not job.result_xyz:
         return
     o = job.options or {}
     if o.get("role") in STEREO_ROLES_SKIPPED or o.get("species") in STEREO_ROLES_SKIPPED:
         return
     from . import stereo
 
+    # drawn conformations (s-cis/s-trans, amide Z/E) are checked on the first optimisation of
+    # the drawing only: a conformer search, and anything after it, is meant to change them
+    first = getattr(job, "step", 0) == 0
+    keep = o.get("keep_conformations") if job.kind in ("xtb_opt", "xtb_hess") and first else None
     try:
-        res = stereo.check_geometry(
-            job.result_xyz, job.smiles, int((job.options or {}).get("charge", 0))
-        )
+        res = stereo.check_geometry(job.result_xyz, job.smiles, int(o.get("charge", 0)), keep)
     except Exception:  # noqa: BLE001 - never fail a finished calculation over a check
         res = None
     if res is not None:
@@ -815,6 +905,9 @@ def run_job(job_id) -> None:
             _run_ts_optimisation(job, work)
         if job.kind == "uvvis":
             _run_stda(job, work)
+            return
+        if job.kind == "xtb_confs":
+            _run_confsearch(job, work)
             return
         if job.kind == "xtb_scan":
             (work / "scan.inp").write_text(scan_input(job.options or {}))

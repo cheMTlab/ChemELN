@@ -1,5 +1,6 @@
 """Structure studio API: conversions, 3D, QM inputs, local xtb/CREST jobs."""
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import ValidationError
@@ -54,6 +55,11 @@ class EditSerializer(serializers.Serializer):
     set_bonds = serializers.DictField(
         child=serializers.ChoiceField(choices=["E", "Z"]), required=False, default=dict
     )
+    set_conformations = serializers.DictField(
+        child=serializers.ChoiceField(choices=["s-cis", "s-trans", "Z", "E"]),
+        required=False,
+        default=dict,
+    )
 
 
 @api_view(["POST"])
@@ -67,6 +73,10 @@ def edit_structure(request):
     d = s.validated_data
     try:
         mol = compchem.read_any(d["structure"])[0]
+        if not mol.GetNumConformers():
+            from rdkit.Chem import rdDepictor
+
+            rdDepictor.Compute2DCoords(mol)
         n_at, n_b = mol.GetNumAtoms(), mol.GetNumBonds()
 
         def idx(m: dict, n: int) -> dict:
@@ -81,6 +91,7 @@ def edit_structure(request):
             charges=idx(d["charges"], n_at),
             set_atoms=idx(d["set_atoms"], n_at),
             set_bonds=idx(d["set_bonds"], n_b),
+            set_conformations=idx(d["set_conformations"], n_b),
         )
     except InvalidStructure as e:
         raise ValidationError({"structure": str(e)}) from e
@@ -90,7 +101,7 @@ def edit_structure(request):
 
     return Response(
         {
-            "molfile": Chem.MolToMolBlock(new),
+            "molfile": stereo.editor_molblock(new),
             "smiles": Chem.MolToSmiles(new),
             "charge": compchem.formal_charge(new),
             "multiplicity": compchem.multiplicity(new),
@@ -903,6 +914,8 @@ def create_workflow(request):
         xyz, smiles = res["xyz"], res["molecules"][0]["smiles"]
         opts.setdefault("charge", res["charge"])
         opts.setdefault("multiplicity", res["multiplicity"])
+        if res.get("keep_conformations"):
+            opts.setdefault("keep_conformations", res["keep_conformations"])
     try:
         n_atoms = int(xyz.strip().splitlines()[0])
     except (ValueError, IndexError) as e:
@@ -953,6 +966,10 @@ def compute_availability(request):
 
 class ComputeJobSerializer(serializers.ModelSerializer):
     structure = serializers.CharField(write_only=True, required=False, trim_whitespace=False)
+    experiment_code = serializers.CharField(source="experiment.code", read_only=True, default=None)
+    experiment_title = serializers.CharField(
+        source="experiment.title", read_only=True, default=None
+    )
 
     class Meta:
         model = ComputeJob
@@ -977,11 +994,14 @@ class ComputeJobSerializer(serializers.ModelSerializer):
             "parent",
             "start_from",
             "experiment",
+            "experiment_code",
+            "experiment_title",
             "created_at",
             "started_at",
             "finished_at",
         ]
         read_only_fields = [
+            "experiment",
             "smiles",
             "status",
             "error",
@@ -1021,11 +1041,58 @@ class ComputeJobSerializer(serializers.ModelSerializer):
             attrs["smiles"] = res["molecules"][0]["smiles"]
             opts.setdefault("charge", res["charge"])
             opts.setdefault("multiplicity", res["multiplicity"])
+            if res.get("keep_conformations"):
+                opts.setdefault("keep_conformations", res["keep_conformations"])
             attrs["options"] = opts
         n_atoms = int(attrs["input_xyz"].strip().splitlines()[0])
         if n_atoms > compute.MAX_ATOMS:
             raise ValidationError(f"Too large for a local job (max {compute.MAX_ATOMS} atoms).")
         return attrs
+
+
+HEAVY = ("log", "files", "ensemble")
+
+
+class ComputeJobListSerializer(ComputeJobSerializer):
+    """The list polled by the studio: everything except logs, files and scan/conformer frames
+    (megabytes per job); the detail view has them."""
+
+    n_frames = serializers.SerializerMethodField()
+
+    class Meta(ComputeJobSerializer.Meta):
+        fields = [f for f in ComputeJobSerializer.Meta.fields if f not in HEAVY] + ["n_frames"]
+
+    def get_n_frames(self, obj) -> int:
+        return len(obj.ensemble or [])
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        data["results"] = {
+            k: v for k, v in (data.get("results") or {}).items() if k not in HEAVY_RESULTS
+        }
+        return data
+
+
+HEAVY_RESULTS = {"ts_trace", "ts_log", "frequencies", "xyz_max", "xyz_min", "profile", "frames"}
+
+
+def _can_read_experiment(user, exp_id) -> bool:
+    from django.db.models import Q
+
+    from apps.eln.models import Experiment, Notebook
+    from apps.eln.permissions import readable_notebook_filter
+    from apps.orgs.permissions import visible_group_ids
+
+    qs = Experiment.objects.filter(pk=exp_id)
+    if not user.is_staff:
+        qs = qs.filter(group__in=visible_group_ids(user)).filter(
+            Q(notebook__isnull=True)
+            | Q(notebook__in=readable_notebook_filter(Notebook.objects.all(), user))
+        )
+    try:
+        return qs.exists()
+    except (ValueError, DjangoValidationError):  # not a UUID
+        return False
 
 
 class ComputeJobViewSet(
@@ -1039,9 +1106,59 @@ class ComputeJobViewSet(
 
     serializer_class = ComputeJobSerializer
 
+    def get_serializer_class(self):
+        if self.action == "list" and self.request.query_params.get("full") not in ("1", "true"):
+            return ComputeJobListSerializer
+        return ComputeJobSerializer
+
     def get_queryset(self):
-        qs = ComputeJob.objects.all()
+        qs = ComputeJob.objects.select_related("experiment")
+        if self.action == "list" and self.request.query_params.get("full") not in ("1", "true"):
+            qs = qs.defer("log", "files")  # ensemble is still read for n_frames
+        exp = self.request.query_params.get("experiment")
+        if exp and self.action == "list":
+            # everyone who can read the experiment sees the calculations linked to it
+            if not _can_read_experiment(self.request.user, exp):
+                return qs.none()
+            return qs.filter(experiment=exp).order_by("created_at")
         return qs if self.request.user.is_staff else qs.filter(user=self.request.user)
+
+    @action(detail=True, methods=["post"])
+    def link(self, request, pk=None):
+        """Link this calculation to a lab-book experiment (or unlink with experiment=null).
+        With whole=true (default) the rest of its workflow and of its reaction come along."""
+        from apps.eln.models import Experiment
+        from apps.eln.permissions import can_write_experiment
+
+        job = self.get_object()
+        if job.user_id != request.user.id and not request.user.is_staff:
+            raise ValidationError("Only the owner of a calculation can link it.")
+        exp_id = request.data.get("experiment")
+        exp = None
+        if exp_id:
+            exp = Experiment.objects.filter(pk=exp_id).first()
+            if exp is None or not can_write_experiment(request.user, exp):
+                raise ValidationError({"experiment": "You cannot add to this experiment."})
+            if exp.is_locked:
+                raise ValidationError({"experiment": "Signed experiments cannot be changed."})
+        jobs = ComputeJob.objects.filter(pk=job.pk)
+        if request.data.get("whole", True):
+            from django.db.models import Q
+
+            q = Q(pk=job.pk)
+            if job.workflow:
+                q |= Q(workflow=job.workflow)
+            if rxn := (job.options or {}).get("reaction") or (job.options or {}).get("finder"):
+                q |= Q(options__reaction=rxn) | Q(options__finder=rxn)
+            jobs = ComputeJob.objects.filter(q, user=job.user)
+        n = jobs.update(experiment=exp)
+        return Response(
+            {
+                "linked": n,
+                "experiment": str(exp.id) if exp else None,
+                "experiment_code": exp.code if exp else None,
+            }
+        )
 
     def perform_create(self, serializer):
         active = ComputeJob.objects.filter(

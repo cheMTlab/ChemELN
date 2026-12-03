@@ -49,6 +49,7 @@ import AssistantCard from '../../components/AssistantCard'
 import ReactionCost from './Cost'
 import { CloneDialog, ScreenDialog } from './CloneScreen'
 import { useFederationStatus, ZenodoDialog } from '../Federation'
+import LinkedCalculations from './LinkedCalculations'
 import { DataFiles, Discussion, Products, RegisterProduct, Section, TextBlock } from './parts'
 import ReactionSteps, { compoundNumbers, stepLabels } from './Steps'
 import { Literature, TypeAndRating } from './Meta'
@@ -250,6 +251,10 @@ export default function ExperimentPage() {
 
           <Section id="data" title="Data" subtitle="Spectra, chromatograms and photos. JCAMP-DX and CSV files open in the viewer.">
             <DataFiles e={e} editable={editable} onChange={refresh} />
+          </Section>
+
+          <Section id="calculations" title="Calculations" subtitle="xtb and comp-chem studio results linked to this experiment.">
+            <LinkedCalculations experiment={e.id} />
           </Section>
 
           <Section id="discussion" title="Discussion & signatures">

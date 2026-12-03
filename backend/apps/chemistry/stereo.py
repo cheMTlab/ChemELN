@@ -15,6 +15,150 @@ from rdkit.Chem.Draw import rdMolDraw2D
 from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnumerationOptions
 
 
+def editor_molblock(mol: Chem.Mol) -> str:
+    """Molfile for the structure editor.
+
+    * Wedges are recomputed from the atoms' configuration (not copied from the molfile the
+      structure came from, which would show the old configuration after R↔S).
+    * Radical atoms get no explicit valence: with "valence 3" Ketcher draws a Roman-numeral
+      label next to the atom; M  RAD alone shows the dot and the right number of H.
+    """
+    m = Chem.Mol(mol)
+    for b in m.GetBonds():
+        for p in ("_MolFileBondStereo", "_MolFileBondCfg"):
+            if b.HasProp(p):
+                b.ClearProp(p)
+    block = Chem.MolToMolBlock(m)
+    rad = {a.GetIdx() for a in m.GetAtoms() if a.GetNumRadicalElectrons()}
+    if not rad or "V2000" not in block:
+        return block
+    lines = block.split("\n")
+    first = 4  # header (3 lines) + counts line
+    for i in rad:
+        ln = lines[first + i]
+        if len(ln) >= 51:  # atom line: valence is columns 49-51
+            lines[first + i] = ln[:48] + "  0" + ln[51:]
+    return "\n".join(lines)
+
+
+# --- conformations that matter and are lost in a SMILES: s-cis/s-trans, amide/ester Z/E ------
+
+_CONJ = Chem.MolFromSmarts("[*]=[*]-!@[*]=[*]")
+_AMIDE = Chem.MolFromSmarts("[OX1]=[CX3]-!@[NX3,OX2]-[#6,#1]")
+
+
+def _side(p, q, r) -> float:
+    return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+
+def conformations(mol: Chem.Mol) -> list[dict]:
+    """Single bonds whose conformation a chemist draws on purpose, read from the 2D drawing:
+    conjugated (diene, enone, acrolein…) as s-cis / s-trans, amides and esters as Z / E
+    (Z: carbonyl O and the N/O substituent on the same side, the usual 'trans' peptide)."""
+    if not mol.GetNumConformers():
+        return []
+    conf = mol.GetConformer()
+    pos = [(conf.GetAtomPosition(i).x, conf.GetAtomPosition(i).y) for i in range(mol.GetNumAtoms())]
+    out, seen = [], set()
+    for a, b, c, d in mol.GetSubstructMatches(_AMIDE):
+        bond = mol.GetBondBetweenAtoms(b, c)
+        if bond.GetIdx() in seen:
+            continue
+        # the highest-priority substituent on N/O (heavier atom first)
+        subs = [x for x in mol.GetAtomWithIdx(c).GetNeighbors() if x.GetIdx() != b]
+        if not subs:
+            continue
+        d = max(subs, key=lambda x: (x.GetAtomicNum(), x.GetDegree())).GetIdx()
+        if (
+            mol.GetAtomWithIdx(c).GetAtomicNum() == 7
+            and mol.GetAtomWithIdx(c).GetTotalNumHs()
+            and len(subs) == 1
+            and subs[0].GetAtomicNum() == 1
+        ):
+            continue
+        seen.add(bond.GetIdx())
+        same = _side(pos[b], pos[c], pos[a]) * _side(pos[b], pos[c], pos[d]) > 0
+        kind = "amide" if mol.GetAtomWithIdx(c).GetAtomicNum() == 7 else "ester"
+        out.append(
+            {
+                "bond": bond.GetIdx(),
+                "atoms": [a, b, c, d],
+                "kind": kind,
+                "label": "Z" if same else "E",
+                "options": ["Z", "E"],
+            }
+        )
+    for a, b, c, d in mol.GetSubstructMatches(_CONJ):
+        bond = mol.GetBondBetweenAtoms(b, c)
+        if bond.GetIdx() in seen or bond.GetBondType() != Chem.BondType.SINGLE:
+            continue
+        seen.add(bond.GetIdx())
+        same = _side(pos[b], pos[c], pos[a]) * _side(pos[b], pos[c], pos[d]) > 0
+        syms = {mol.GetAtomWithIdx(a).GetSymbol(), mol.GetAtomWithIdx(d).GetSymbol()}
+        kind = "diene" if syms == {"C"} else "enone" if "O" in syms else "conjugated"
+        out.append(
+            {
+                "bond": bond.GetIdx(),
+                "atoms": [a, b, c, d],
+                "kind": kind,
+                "label": "s-cis" if same else "s-trans",
+                "options": ["s-cis", "s-trans"],
+            }
+        )
+    return out
+
+
+def _is_syn(label: str) -> bool:
+    return label in ("s-cis", "Z")
+
+
+def set_conformations_2d(mol: Chem.Mol, want: dict[int, str]) -> Chem.Mol:
+    """Flip the 2D drawing about single bonds until each one shows the wanted conformation
+    (the part on one side is mirrored across the bond; configurations are kept)."""
+    m = Chem.Mol(mol)
+    if not m.GetNumConformers():
+        rdDepictor.Compute2DCoords(m)
+    Chem.AssignStereochemistry(m, cleanIt=True, force=True)
+    for bi, label in want.items():
+        cur = {c["bond"]: c for c in conformations(m)}
+        if bi not in cur or cur[bi]["label"] == label:
+            continue
+        a, b, c, d = cur[bi]["atoms"]
+        # atoms on c's side of the b–c bond
+        side, stack = {c}, [c]
+        while stack:
+            x = stack.pop()
+            for n in m.GetAtomWithIdx(x).GetNeighbors():
+                j = n.GetIdx()
+                if j not in side and not (x == c and j == b):
+                    side.add(j)
+                    stack.append(j)
+        if b in side:  # ring: cannot flip
+            continue
+        conf = m.GetConformer()
+        p, q = conf.GetAtomPosition(b), conf.GetAtomPosition(c)
+        dx, dy = q.x - p.x, q.y - p.y
+        n2 = dx * dx + dy * dy or 1.0
+        for j in side:
+            r = conf.GetAtomPosition(j)
+            t = ((r.x - p.x) * dx + (r.y - p.y) * dy) / n2
+            fx, fy = p.x + t * dx, p.y + t * dy
+            conf.SetAtomPosition(j, (2 * fx - r.x, 2 * fy - r.y, 0.0))
+    # a mirrored half inverts its wedges' meaning: re-derive wedges from the chiral tags on write
+    return m
+
+
+def torsion_targets(mol: Chem.Mol) -> list[tuple[int, int, int, int, float, float]]:
+    """(a, b, c, d, min°, max°) for the 3D embedding, from the drawn conformations."""
+    out = []
+    for c in conformations(mol):
+        a, b, cc, d = c["atoms"]
+        out.append(
+            (a, b, cc, d, -45.0, 45.0) if _is_syn(c["label"]) else (a, b, cc, d, 135.0, 225.0)
+        )
+    return out
+
+
 def _labels(mol: Chem.Mol) -> tuple[dict[int, str], dict[int, str]]:
     m = Chem.Mol(mol)
     try:
@@ -72,6 +216,7 @@ def report(mol: Chem.Mol) -> dict:
         "radicals": radicals,
         "charges": charges,
         "undefined": sum(1 for x in centres + dbl if not x["defined"]),
+        "conformations": conformations(mol),
         "atoms": [
             {"atom": a.GetIdx(), "symbol": a.GetSymbol(), "h": a.GetTotalNumHs()}
             for a in mol.GetAtoms()
@@ -92,9 +237,7 @@ def picture(mol: Chem.Mol, highlight: list[int] | None = None) -> str:
         note = str(a.GetIdx() + 1)
         if a.HasProp("_CIPCode"):
             note += f" ({a.GetProp('_CIPCode')})"
-        if a.GetNumRadicalElectrons():
-            note += " •"
-        a.SetProp("atomNote", note)
+        a.SetProp("atomNote", note)  # radicals: RDKit draws the dot(s) itself
     for b in m.GetBonds():
         if b.HasProp("_CIPCode"):
             b.SetProp("bondNote", b.GetProp("_CIPCode"))
@@ -114,6 +257,7 @@ def edit(
     charges: dict[int, int] | None = None,
     set_atoms: dict[int, str] | None = None,
     set_bonds: dict[int, str] | None = None,
+    set_conformations: dict[int, str] | None = None,
 ) -> Chem.Mol:
     """A new molecule with the requested changes (indices as in `mol`)."""
     rw = Chem.RWMol(mol)
@@ -138,13 +282,17 @@ def edit(
             a.SetNumExplicitHs(0)
     new = rw.GetMol()
     Chem.SanitizeMol(new)
+    drawn = {c["bond"]: c["label"] for c in conformations(mol)}  # keep what was drawn
     if set_atoms or set_bonds:
         new = _choose_isomer(new, set_atoms or {}, set_bonds or {})
     out = Chem.Mol(new)
-    out.RemoveAllConformers()
-    rdDepictor.Compute2DCoords(out)  # a fresh drawing that matches the new configuration
+    if set_bonds or not out.GetNumConformers():
+        # an alkene's E/Z is its 2D geometry: redraw, then restore the drawn conformations
+        out.RemoveAllConformers()
+        rdDepictor.Compute2DCoords(out)
     Chem.AssignStereochemistry(out, cleanIt=True, force=True)
-    return out
+    want = {**drawn, **{int(k): v for k, v in (set_conformations or {}).items()}}
+    return set_conformations_2d(out, want) if want else out
 
 
 def _choose_isomer(
@@ -171,16 +319,17 @@ def _choose_isomer(
     return best
 
 
-def check_geometry(xyz: str, smiles: str, charge: int = 0) -> dict | None:
+def check_geometry(xyz: str, smiles: str, charge: int = 0, keep: list | None = None) -> dict | None:
     """Stereochemistry of a computed geometry compared with the intended structure."""
     from rdkit.Chem import rdDetermineBonds
 
     ref = Chem.MolFromSmiles(smiles) if smiles else None
+    conf_changes = _conformation_changes(xyz, keep or [])
     if ref is None:
-        return None
+        return _verdict(conf_changes) if keep else None
     ref_a, ref_b = _labels(ref)
     if not ref_a and not ref_b:
-        return None
+        return _verdict(conf_changes) if keep else None
     try:
         m = Chem.MolFromXYZBlock(xyz)
         rdDetermineBonds.DetermineBonds(m, charge=charge)
@@ -209,10 +358,49 @@ def check_geometry(xyz: str, smiles: str, charge: int = 0) -> dict | None:
             changes.append(
                 f"C{b.GetBeginAtomIdx() + 1}=C{b.GetEndAtomIdx() + 1}: {lab} → {got or '?'}"
             )
+    return _verdict(changes + conf_changes)
+
+
+def _verdict(changes: list[str]) -> dict:
     return {
         "ok": not changes,
         "changes": changes,
-        "note": "Configuration kept."
+        "note": "Configuration and drawn conformations kept."
         if not changes
-        else "Configuration changed: " + "; ".join(changes),
+        else "Changed: " + "; ".join(changes),
     }
+
+
+def _conformation_changes(xyz: str, keep: list) -> list[str]:
+    """s-cis/s-trans, amide Z/E: |dihedral| below 90° is syn (s-cis, Z), above is anti."""
+    lines = xyz.strip().splitlines()[2:]
+    try:
+        pos = [tuple(map(float, ln.split()[1:4])) for ln in lines]
+    except (ValueError, IndexError):
+        return []
+    out = []
+    for a, b, c, d, label in keep:
+        if max(a, b, c, d) >= len(pos):
+            continue
+        phi = abs(_dihedral(pos[a], pos[b], pos[c], pos[d]))
+        syn = phi < 90
+        got = ("s-cis" if syn else "s-trans") if label.startswith("s-") else ("Z" if syn else "E")
+        if got != label:
+            out.append(f"{b + 1}–{c + 1}: {label} → {got} ({phi:.0f}°)")
+    return out
+
+
+def _dihedral(p0, p1, p2, p3) -> float:
+    import math
+
+    b0 = [p0[i] - p1[i] for i in range(3)]
+    b1 = [p2[i] - p1[i] for i in range(3)]
+    b2 = [p3[i] - p2[i] for i in range(3)]
+    n1 = math.sqrt(sum(x * x for x in b1)) or 1.0
+    b1 = [x / n1 for x in b1]
+    v = [b0[i] - sum(b0[j] * b1[j] for j in range(3)) * b1[i] for i in range(3)]
+    w = [b2[i] - sum(b2[j] * b1[j] for j in range(3)) * b1[i] for i in range(3)]
+    x = sum(v[i] * w[i] for i in range(3))
+    cr = [b1[1] * v[2] - b1[2] * v[1], b1[2] * v[0] - b1[0] * v[2], b1[0] * v[1] - b1[1] * v[0]]
+    y = sum(cr[i] * w[i] for i in range(3))
+    return math.degrees(math.atan2(y, x))

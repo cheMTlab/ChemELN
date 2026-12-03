@@ -1,8 +1,8 @@
 /** xtb/CREST workflows: build a chain of steps, follow it, and take any geometry further. */
-import { ActionIcon, Alert, Badge, Box, Button, Card, Code, Drawer, Group, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Box, Button, Card, Code, Drawer, Group, Loader, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowDown, IconArrowRight, IconArrowUp, IconDownload, IconFileExport, IconPlayerPlay, IconPlus, IconRoute, IconTrash, IconX } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { api, del, post } from '../../api/client'
 import type { ComputeJob, JobKind, ScanResult } from '../../api/modules'
@@ -15,12 +15,15 @@ import { byProfile, reactionColor, reactionOf, SPECIES, speciesLabel, speciesOf,
 import { scanAtoms, ScanStudy, StudyResults } from './Study'
 import Viewer3D, { ModeViewer, OrbitalPanel } from './Viewer3D'
 import { download, INPUTS, makeInput, trajectory } from './xyz'
+import { defaultTask } from './dft'
+import DftInput from './DftInput'
+import LabBookLink from './LabBookLink'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
 
 export const KIND_LABEL: Record<string, string> = {
-  xtb_sp: 'Single point', xtb_opt: 'Optimisation', xtb_hess: 'Opt + frequencies', xtb_freq: 'Frequencies (TS check)', xtb_scan: 'Scan', crest: 'CREST conformers',
+  xtb_sp: 'Single point', xtb_opt: 'Optimisation', xtb_hess: 'Opt + frequencies', xtb_freq: 'Frequencies (TS check)', xtb_scan: 'Scan', crest: 'CREST conformers', xtb_confs: 'Conformer search',
   xtb_ts: 'TS optimisation', xtb_fukui: 'Fukui indices', xtb_ipea: 'IP / EA', uvvis: 'UV-Vis (sTDA)',
 }
 const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' | 'stda' }[] = [
@@ -33,6 +36,7 @@ const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' | 'stda' }[]
   { value: 'xtb_fukui', label: 'Fukui indices (radical / nucleophilic / electrophilic sites)', prog: 'xtb' },
   { value: 'xtb_ipea', label: 'Vertical IP / EA (redox, electrophilicity)', prog: 'xtb' },
   { value: 'uvvis', label: 'UV-Vis spectrum (sTDA-xTB)', prog: 'stda' },
+  { value: 'xtb_confs', label: 'Conformer search: RDKit sampling + xtb optimisation', prog: 'xtb' },
   { value: 'crest', label: 'CREST conformer search', prog: 'crest' },
 ]
 const START = [
@@ -46,7 +50,8 @@ const STATUS_COLOR: Record<string, string> = { done: 'teal', failed: 'red', runn
 type Step = { kind: JobKind; start_from: string; options: Record<string, unknown> }
 const TEMPLATES: { label: string; help: string; steps: Step[]; needs?: 'crest' }[] = [
   { label: 'Opt → Freq', help: 'minimum with thermochemistry', steps: [{ kind: 'xtb_hess', start_from: 'best', options: {} }] },
-  { label: 'Conformers → Opt → Freq', help: 'global minimum', needs: 'crest', steps: [{ kind: 'crest', start_from: 'best', options: { ewin: 6 } }, { kind: 'xtb_opt', start_from: 'best', options: { level: 'vtight' } }, { kind: 'xtb_freq', start_from: 'best', options: {} }] },
+  { label: 'Conformer search (xtb) → Opt → Freq', help: 'global minimum, no CREST needed', steps: [{ kind: 'xtb_confs', start_from: 'best', options: { n_confs: 20, ewin: 6 } }, { kind: 'xtb_hess', start_from: 'best', options: { level: 'vtight' } }] },
+  { label: 'CREST conformers → Opt → Freq', help: 'global minimum, metadynamics', needs: 'crest', steps: [{ kind: 'crest', start_from: 'best', options: { ewin: 6 } }, { kind: 'xtb_opt', start_from: 'best', options: { level: 'vtight' } }, { kind: 'xtb_freq', start_from: 'best', options: {} }] },
   { label: 'Scan → TS check', help: 'rotation barrier, then frequencies at the maximum', steps: [{ kind: 'xtb_scan', start_from: 'best', options: { dihedral: '', scan_steps: 37 } }, { kind: 'xtb_freq', start_from: 'max', options: {} }] },
   { label: 'Bond scan → TS → Freq', help: 'forming/breaking bond: scan, then a P-RFO TS from the maximum', steps: [{ kind: 'xtb_scan', start_from: 'best', options: { atoms: '', scan_type: 'distance', scan_start: 3.0, scan_end: 1.6, scan_steps: 15 } }, { kind: 'xtb_ts', start_from: 'max', options: {} }] },
   { label: 'Opt → Fukui + IP/EA', help: 'reactive sites and redox descriptors', steps: [{ kind: 'xtb_opt', start_from: 'best', options: {} }, { kind: 'xtb_fukui', start_from: 'best', options: {} }, { kind: 'xtb_ipea', start_from: 'step:0', options: {} }] },
@@ -58,7 +63,8 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
   charge: number; mult: number; avail: { xtb: boolean; crest: boolean; stda?: boolean }
 }) {
   const qc = useQueryClient()
-  const [steps, setSteps] = useState<Step[]>(TEMPLATES[0].steps)
+  // Find conformations: start with the conformer search (no CREST needed)
+  const [steps, setSteps] = useState<Step[]>(TEMPLATES[1].steps.map((s) => ({ ...s, options: { ...s.options } })))
   const [g, setG] = useState({ method: 'gfn2', solvent: '', charge, multiplicity: mult, nprocs: 4, title: '', spinpol: false })
   const [picking, setPicking] = useState(false)
   const geom = start?.xyz ?? xyz ?? ''
@@ -146,7 +152,8 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
               )}
               {s.kind === 'xtb_scan' && <NumberInput size="xs" label="Points" min={5} max={101} value={Number(s.options.scan_steps ?? 37)} onChange={(x) => setOpt(i, 'scan_steps', Number(x) || 37)} />}
               {s.kind === 'xtb_ts' && <TextInput size="xs" label="Reaction coordinate (optional)" placeholder="atoms, e.g. 3-9" value={String(s.options.ts_coordinate ?? '')} onChange={(e) => setOpt(i, 'ts_coordinate', e.target.value)} />}
-              {s.kind === 'crest' && <NumberInput size="xs" label="Energy window (kcal/mol)" value={Number(s.options.ewin ?? 6)} onChange={(x) => setOpt(i, 'ewin', Number(x) || 6)} />}
+              {s.kind === 'xtb_confs' && <NumberInput size="xs" label="Candidates optimised with xtb" min={3} max={60} value={Number(s.options.n_confs ?? 20)} onChange={(x) => setOpt(i, 'n_confs', Number(x) || 20)} />}
+              {(s.kind === 'crest' || s.kind === 'xtb_confs') && <NumberInput size="xs" label="Energy window (kcal/mol)" value={Number(s.options.ewin ?? 6)} onChange={(x) => setOpt(i, 'ewin', Number(x) || 6)} />}
             </Group>
           </Card>
         ))}
@@ -228,11 +235,12 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
                   {isStudy ? 'Barrier study: ΔE‡ ΔH‡ ΔG‡' : isBde ? 'Bond dissociation energies' : isExcited ? 'Excited states and emission' : 'Photocatalyst profile: potentials'}
                 </Button>
               : <Text size="xs" c="dimmed" mt={4}>{summary(sorted)}</Text>}
+            <Box mt={4}><LabBookLink job={sorted.find((j) => j.experiment) ?? first} compact /></Box>
           </Card>
         )
       })}
       <Drawer opened={!!open} onClose={() => setOpenId(null)} position="right" size="xl" title={open ? `${speciesOf(open) ? `${SPECIES[speciesOf(open)!].label} · ` : ''}${KIND_LABEL[open.kind] ?? open.kind} · ${open.title || open.smiles}` : ''}>
-        {open && <JobDetail job={open} onUseGeometry={(x, l) => { setOpenId(null); onUseGeometry(x, l, Number(open.options?.charge ?? 0), Number(open.options?.multiplicity ?? 1)) }} onShowCurve={(r) => { setOpenId(null); onShowCurve(r) }} onStudy={(wf) => { setOpenId(null); setStudyId(wf) }} />}
+        {open && <FullJob job={open}>{(full) => <JobDetail job={full} onUseGeometry={(x, l) => { setOpenId(null); onUseGeometry(x, l, Number(open.options?.charge ?? 0), Number(open.options?.multiplicity ?? 1)) }} onShowCurve={(r) => { setOpenId(null); onShowCurve(r) }} onStudy={(wf) => { setOpenId(null); setStudyId(wf) }} />}</FullJob>}
       </Drawer>
       <Drawer opened={!!panel} onClose={() => setPanel(null)} position="right" size="xl"
         title={panel?.kind === 'study' ? 'Barrier study' : panel?.kind === 'bde' ? 'Bond dissociation energies' : panel?.kind === 'excited' ? 'Excited states' : panel?.kind === 'profile' ? `Reaction profile · ${panel.title ?? ''}` : 'Photocatalyst profile'}>
@@ -244,6 +252,16 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
       </Drawer>
     </Stack>
   )
+}
+
+/** The list carries no logs, files or frames (megabytes); fetch them when a job is opened. */
+function FullJob({ job, children }: { job: ComputeJob; children: (j: ComputeJob) => ReactNode }) {
+  const q = useQuery({
+    queryKey: ['compute-job', job.id, job.status],
+    queryFn: () => api<ComputeJob>(`/api/compute-jobs/${job.id}/`),
+  })
+  if (!q.data) return <Group justify="center" p="xl"><Loader size="sm" /></Group>
+  return <>{children({ ...q.data, experiment: job.experiment, experiment_code: job.experiment_code, experiment_title: job.experiment_title })}</>
 }
 
 /** Every calculation of one reaction in one card, ordered along the profile and colour-coded by
@@ -296,6 +314,7 @@ function ReactionCard({ id, jobs, onOpen, onProfile, onDelete }: {
           {tsOk ? `TS ${Math.round(Math.abs(tsOk.results?.imaginary_freqs?.[0] ?? 0))}i cm⁻¹` : busy ? 'running…' : sorted.some((j) => j.status === 'failed') ? 'a step failed: open it for the reason' : ''}
           {busy && tsOk ? ' · running…' : ''}
         </Text>
+        <LabBookLink job={sorted.find((j) => j.experiment) ?? sorted[0]} compact />
       </Group>
     </Card>
   )
@@ -310,7 +329,8 @@ function summary(steps: ComputeJob[]): string {
   if (r.imaginary != null) bits.push(r.imaginary === 0 ? 'true minimum' : r.imaginary === 1 ? `TS: one imaginary (${Math.round(r.imaginary_freqs?.[0] ?? 0)} cm⁻¹)` : `${r.imaginary} imaginary frequencies`)
   if (r.free_energy_eh != null) bits.push(`G ${r.free_energy_eh.toFixed(6)} Eh`)
   else if (last.energy_eh != null) bits.push(`E ${last.energy_eh.toFixed(6)} Eh`)
-  if (last.ensemble?.length && last.kind === 'crest') bits.push(`${last.ensemble.length} conformers`)
+  const nConf = last.n_frames ?? last.ensemble?.length ?? 0
+  if (nConf && (last.kind === 'crest' || last.kind === 'xtb_confs')) bits.push(`${nConf} conformers`)
   return bits.join(' · ')
 }
 
@@ -326,7 +346,6 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
     onSuccess: (_, v) => { notifyOk(v.kind === 'xtb_ts' ? 'TS optimisation started' : 'Re-optimisation started'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
-  const [input, setInput] = useState(INPUTS[0].value)
   const charge = Number(job.options?.charge ?? 0)
   const mult = Number(job.options?.multiplicity ?? 1)
   const solvent = String(job.options?.solvent ?? '')
@@ -357,6 +376,17 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
         <Badge variant="light" color="gray">charge {charge} · mult {mult}</Badge>
       </Group>
       {job.error && <Alert color="red">{job.error}</Alert>}
+      <LabBookLink job={job} />
+      {geom && (
+        <Paper withBorder p="xs" radius="md">
+          <details open={job.status === 'done'}>
+            <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>Prepare a DFT input from this geometry (ORCA / Gaussian)</summary>
+            <Box mt="xs">
+              <DftInput xyz={geom} charge={charge} mult={mult} title={job.title || job.smiles || 'structure'} task={defaultTask(job.kind, r.imaginary)} solvent={solvent} compact />
+            </Box>
+          </details>
+        </Paper>
+      )}
       <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
         {([
           ['Energy', job.energy_eh != null ? `${job.energy_eh.toFixed(6)} Eh` : null],
@@ -420,7 +450,7 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
         </Alert>
       )}
       {r.fukui && r.fukui.length > 0 && <FukuiView xyz={geom} rows={r.fukui} />}
-      {job.status === 'done' && geom && !['crest', 'xtb_scan', 'uvvis'].includes(job.kind) && (job.options?.method ?? 'gfn2') !== 'gfnff' && (
+      {job.status === 'done' && geom && !['crest', 'xtb_confs', 'xtb_scan', 'uvvis'].includes(job.kind) && (job.options?.method ?? 'gfn2') !== 'gfnff' && (
         <OrbitalPanel jobId={job.id} xyz={geom} multiplicity={Number(job.options?.multiplicity ?? 1)} />
       )}
       {r.ip_ev != null && (
@@ -441,12 +471,12 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
       {frames.length > 0 && (
         <Box>
           <Group justify="space-between" mb={4}>
-            <Text fw={600} size="sm">{job.kind === 'crest' ? `Conformers (${frames.length})` : `Frames (${frames.length})`}</Text>
+            <Text fw={600} size="sm">{job.kind === 'crest' || job.kind === 'xtb_confs' ? `Conformers (${frames.length})` : `Frames (${frames.length})`}</Text>
             <Button size="compact-xs" variant="light" leftSection={<IconDownload size={12} />} onClick={() => download(`${name}-frames.xyz`, trajectory(frames))}>All frames (multi-XYZ)</Button>
           </Group>
           <ScrollArea.Autosize mah={320}>
             <Table fz="xs" verticalSpacing={2} highlightOnHover>
-              <Table.Thead><Table.Tr><Table.Th>#</Table.Th>{frames[0].angle !== undefined && <Table.Th>Dihedral</Table.Th>}<Table.Th ta="right">ΔE (kcal/mol)</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+              <Table.Thead><Table.Tr><Table.Th>#</Table.Th>{frames[0].angle !== undefined && <Table.Th>Dihedral</Table.Th>}<Table.Th ta="right">ΔE (kcal/mol)</Table.Th>{frames[0].population !== undefined && <Table.Th ta="right">Boltzmann %</Table.Th>}<Table.Th /></Table.Tr></Table.Thead>
               <Table.Tbody>
                 {frames.map((f, i) => {
                   const de = f.energy_eh != null ? (f.energy_eh - emin) * KCAL : null
@@ -455,6 +485,7 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
                       <Table.Td>{i}</Table.Td>
                       {f.angle !== undefined && <Table.Td ff={MONO}>{f.angle}°</Table.Td>}
                       <Table.Td ta="right" ff={MONO}>{de != null ? de.toFixed(2) : '—'}</Table.Td>
+                      {f.population !== undefined && <Table.Td ta="right" ff={MONO}>{f.population}</Table.Td>}
                       <Table.Td ta="right">{exportMenu(f.xyz, `${job.title || 'structure'} frame ${i}${f.angle !== undefined ? ` (${f.angle}°)` : ''}`)}</Table.Td>
                     </Table.Tr>
                   )
@@ -474,11 +505,6 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
           <Button size="compact-xs" variant="default" leftSection={<IconDownload size={12} />} onClick={() => download(`${name}-input.xyz`, job.input_xyz)} disabled={!job.input_xyz}>input.xyz</Button>
           {job.log && <Button size="compact-xs" variant="default" leftSection={<IconDownload size={12} />} onClick={() => download(`${name}.log`, job.log)}>output log</Button>}
         </Group>
-        <Group gap="xs" mt="xs" align="end">
-          <Select size="xs" label="Input file for this geometry" data={INPUTS.map((x) => ({ value: x.value, label: x.label }))} value={input} onChange={(x) => x && setInput(x as typeof input)} w={240} allowDeselect={false} />
-          <Button size="xs" variant="light" disabled={!geom} onClick={() => download(`${name}-${input}.${INPUTS.find((x) => x.value === input)!.ext}`, makeInput(input, geom, charge, mult, job.title || 'structure', solvent))}>Download</Button>
-        </Group>
-        <Text size="10px" c="dimmed" mt={4}>{INPUTS.find((x) => x.value === input)?.help}</Text>
       </Box>
       {job.log && (
         <details>

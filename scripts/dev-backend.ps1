@@ -1,0 +1,34 @@
+# CheMTlab development backend (Django on http://127.0.0.1:8765) + the local assistant (Ollama).
+# Data (SQLite database, uploaded files) lives in $env:CHEMTLAB_DATA, default %USERPROFILE%\CheMTlab-data,
+# outside OneDrive: OneDrive locks and syncs SQLite files mid-write.
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent $PSScriptRoot
+$data = if ($env:CHEMTLAB_DATA) { $env:CHEMTLAB_DATA } else { Join-Path $env:USERPROFILE 'CheMTlab-data' }
+New-Item -ItemType Directory -Force -Path (Join-Path $data 'media') | Out-Null
+
+$env:DATABASE_URL = "sqlite:///$((Join-Path $data 'dev.sqlite3') -replace '\\','/')"
+$env:CHEMTLAB_MEDIA_ROOT = Join-Path $data 'media'
+$env:DJANGO_DEBUG = 'true'
+
+# optional programs, picked up when present in %USERPROFILE%\tools
+$tools = Join-Path $env:USERPROFILE 'tools'
+$opt = @{
+  CHEMTLAB_XTB      = "$tools\xtb\stage\bin\xtb.exe"
+  CHEMTLAB_XTB4STDA = "$tools\stda\xtb4stda.cmd"
+  CHEMTLAB_STDA     = "$tools\stda\stda.cmd"
+}
+foreach ($k in $opt.Keys) { if (Test-Path $opt[$k]) { Set-Item "env:$k" $opt[$k] } }
+
+# local assistant: Ollama keeps running in the background once started
+$ollama = "$tools\ollama\ollama.exe"
+if (Test-Path $ollama) {
+  $env:CHEMTLAB_AI_PROVIDER = 'ollama'
+  $env:CHEMTLAB_AI_URL = 'http://localhost:11434'
+  if (-not (Get-Process ollama -ErrorAction SilentlyContinue)) {
+    Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
+  }
+}
+
+Set-Location (Join-Path $repo 'backend')
+py -m uv run python manage.py migrate --noinput
+py -m uv run python manage.py runserver 127.0.0.1:8765
