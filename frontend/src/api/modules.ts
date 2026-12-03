@@ -718,6 +718,9 @@ export interface StudioResult {
   sdf3d?: string
   stereo?: StereoReport | null
   stereo_svg?: string
+  keep_conformations?: (number | string)[][]
+  geometry_stereo?: { kind: string; what: string; want: string; got: string; ok: boolean; dihedral?: number }[]
+  resolved?: { name: string; cas: string; source: string }
 }
 export interface StereoReport {
   centres: { atom: number; symbol: string; label: string; defined: boolean }[]

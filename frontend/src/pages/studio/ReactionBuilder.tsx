@@ -12,6 +12,7 @@ import type { Page } from '../../api/types'
 import { useApp } from '../../components/context'
 import { notifyError, notifyOk } from '../../components/pickers'
 import StructureEditorModal from '../../components/StructureEditorModal'
+import type { Locked } from './locked'
 import { energeticSpan, Profile } from './Mechanism'
 import { ExcitedResults } from './Properties'
 import { PhotoredoxResults } from './Photoredox'
@@ -33,42 +34,60 @@ const PRESETS: { label: string; a: string; b: string; concerted?: boolean; hint:
   { label: 'Aldol (enolate)', a: 'C=C([O-])C', b: 'CC=O', hint: 'acetone enolate + acetaldehyde' },
 ]
 
-export type Reactant = { source: 'smiles' | 'job'; smiles: string; jobId: string | null; charge: number | null; mult: number | null }
+// 'studio': the studio's locked 3D geometry; 'smiles': typed (SMILES, CAS, name) or drawn
+// (molfile kept, so drawn s-cis/s-trans survive); 'job': a finished calculation
+export type Reactant = { source: 'smiles' | 'job' | 'studio'; smiles: string; jobId: string | null; charge: number | null; mult: number | null; molfile?: string }
 type Plan = { conformers: boolean; opt: boolean; descriptors: boolean; excited: boolean; redox: boolean; analysis: boolean; complex: boolean; profile: boolean }
 
-export function useGeometry(r: Reactant, jobs: ComputeJob[]) {
+export function useGeometry(r: Reactant, jobs: ComputeJob[], locked?: Locked | null) {
+  const structure = r.molfile || r.smiles
   const q = useQuery({
-    queryKey: ['rxn-mol', r.smiles],
-    queryFn: () => post<StudioResult>('/api/chem/studio/', { structure: r.smiles, outputs: ['ids', 'xyz'] }),
-    enabled: r.source === 'smiles' && r.smiles.trim().length > 0,
+    queryKey: ['rxn-mol', structure],
+    queryFn: () => post<StudioResult>('/api/chem/studio/', { structure, outputs: ['ids', 'xyz'] }),
+    enabled: r.source === 'smiles' && structure.trim().length > 0,
     staleTime: Infinity,
     retry: false,
   })
+  const none = { xyz: '', charge: 0, mult: 1, label: '', smiles: '', error: false, molfile: '', keep: [] as Locked['keep'] }
+  if (r.source === 'studio') {
+    if (!locked) return none
+    return { ...none, xyz: locked.xyz, charge: r.charge ?? locked.charge, mult: r.mult ?? locked.mult, label: locked.label, smiles: locked.smiles, keep: locked.keep }
+  }
   if (r.source === 'job') {
     const j = jobs.find((x) => x.id === r.jobId)
-    if (!j) return { xyz: '', charge: 0, mult: 1, label: '', smiles: '', error: false, molfile: '' }
-    return { xyz: j.result_xyz || j.input_xyz, charge: r.charge ?? Number(j.options?.charge ?? 0), mult: r.mult ?? Number(j.options?.multiplicity ?? 1), label: j.title || j.smiles, smiles: j.smiles, error: false, molfile: '' }
+    if (!j) return none
+    return { ...none, xyz: j.result_xyz || j.input_xyz, charge: r.charge ?? Number(j.options?.charge ?? 0), mult: r.mult ?? Number(j.options?.multiplicity ?? 1), label: j.title || j.smiles, smiles: j.smiles }
   }
+  const m = q.data?.molecules[0]
   return {
     xyz: q.data?.xyz ?? '', charge: r.charge ?? q.data?.charge ?? 0, mult: r.mult ?? q.data?.multiplicity ?? 1,
-    label: r.smiles, smiles: q.data?.molecules[0]?.smiles ?? r.smiles, error: q.isError, molfile: q.data?.molecules[0]?.molfile ?? '',
+    label: q.data?.resolved?.name ?? (r.molfile ? (m?.smiles ?? 'drawing') : r.smiles), smiles: m?.isomeric_smiles ?? m?.smiles ?? r.smiles,
+    error: q.isError, molfile: m?.molfile ?? '', keep: (q.data?.keep_conformations ?? []) as Locked['keep'],
   }
 }
 
-export function ReactantCard({ name, r, set, geom, jobs, editorKind }: {
-  name: 'A' | 'B'; r: Reactant; set: (r: Reactant) => void; geom: ReturnType<typeof useGeometry>; jobs: ComputeJob[]; editorKind: string
+export function ReactantCard({ name, r, set, geom, jobs, editorKind, locked }: {
+  name: 'A' | 'B'; r: Reactant; set: (r: Reactant) => void; geom: ReturnType<typeof useGeometry>; jobs: ComputeJob[]; editorKind: string; locked?: Locked | null
 }) {
   const [drawing, setDrawing] = useState(false)
   const done = jobs.filter((j) => j.status === 'done' && (j.result_xyz || j.input_xyz) && j.kind !== 'xtb_scan')
+  const sources = [
+    ...(locked ? [{ value: 'studio', label: 'Structure above' }] : []),
+    { value: 'smiles', label: 'Draw / SMILES / CAS' },
+    { value: 'job', label: 'From a calculation' },
+  ]
   return (
     <Card withBorder padding="xs">
       <Group justify="space-between" mb={4}>
         <Text fw={700}>Reactant {name}</Text>
-        <SegmentedControl size="xs" value={r.source} onChange={(v) => set({ ...r, source: v as Reactant['source'], charge: null, mult: null })} data={[{ value: 'smiles', label: 'Draw / SMILES' }, { value: 'job', label: 'From a calculation' }]} />
+        <SegmentedControl size="xs" value={r.source} onChange={(v) => set({ ...r, source: v as Reactant['source'], charge: null, mult: null })} data={sources} />
       </Group>
-      {r.source === 'smiles' ? (
+      {r.source === 'studio' ? (
+        <Text size="xs">The studio's 3D geometry of <b>{locked?.label}</b>, used as is: R/S, E/Z and drawn conformations kept.</Text>
+      ) : r.source === 'smiles' ? (
         <Group gap="xs" align="end" wrap="nowrap">
-          <TextInput size="xs" style={{ flex: 1 }} label="SMILES" value={r.smiles} onChange={(e) => set({ ...r, smiles: e.target.value, charge: null, mult: null })} error={geom.error ? 'not a structure' : undefined} />
+          <TextInput size="xs" style={{ flex: 1 }} label={r.molfile ? 'Drawn (conformations kept): edit to type instead' : 'SMILES, CAS number or name'} value={r.molfile ? geom.smiles : r.smiles}
+            onChange={(e) => set({ ...r, smiles: e.target.value, molfile: undefined, charge: null, mult: null })} error={geom.error ? 'not a structure' : undefined} />
           <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => setDrawing(true)}>Draw</Button>
         </Group>
       ) : (
@@ -83,8 +102,9 @@ export function ReactantCard({ name, r, set, geom, jobs, editorKind }: {
       <StructureEditorModal opened={drawing} onClose={() => setDrawing(false)} editorKind={editorKind} initialMolfile={geom.molfile || undefined} title={`Draw reactant ${name}`}
         onSubmit={async (mol) => {
           try {
+            // keep the drawing itself: a SMILES would lose a drawn s-cis/s-trans
             const res = await post<{ smiles: string }>('/api/chem/analyse/', { structure: mol })
-            set({ ...r, source: 'smiles', smiles: res.smiles, charge: null, mult: null })
+            set({ ...r, source: 'smiles', smiles: res.smiles, molfile: mol, charge: null, mult: null })
           } catch (e) { notifyError(e) }
         }} />
     </Card>

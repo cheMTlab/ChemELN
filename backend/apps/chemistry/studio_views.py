@@ -13,6 +13,35 @@ from .rdkit_utils import InvalidStructure
 OUTPUTS = {"ids", "xyz", "orca", "gaussian", "xtb", "crest"}
 
 
+def _valid_smiles(smiles: str) -> str:
+    from rdkit import Chem
+
+    smiles = (smiles or "").strip()
+    return smiles if smiles and Chem.MolFromSmiles(smiles) is not None else ""
+
+
+class LockedGeometry(serializers.Serializer):
+    """Optional on every start endpoint: the studio's 3D geometry (stereo and drawn
+    conformations already in it) used as is, instead of a new embedding."""
+
+    input_xyz = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    smiles = serializers.CharField(required=False, allow_blank=True, default="")
+    keep_conformations = serializers.ListField(required=False, default=list)
+
+
+def _locked(d: dict, structure_key: str = "structure") -> tuple[str, str, list]:
+    """(xyz, smiles, keep_conformations) from the locked geometry, else from the structure."""
+    if d.get("input_xyz"):
+        return d["input_xyz"], _valid_smiles(d.get("smiles", "")), d.get("keep_conformations") or []
+    if not d.get(structure_key):
+        raise ValidationError("Give a structure.")
+    try:
+        res = compchem.describe(d[structure_key], outputs=("xyz",))
+    except InvalidStructure as e:
+        raise ValidationError({"structure": str(e)}) from e
+    return res["xyz"], res["molecules"][0]["smiles"], res.get("keep_conformations") or []
+
+
 class StudioSerializer(serializers.Serializer):
     structure = serializers.CharField(trim_whitespace=False)  # molfile headers are positional
     format = serializers.ChoiceField(
@@ -26,19 +55,22 @@ class StudioSerializer(serializers.Serializer):
 
 @api_view(["POST"])
 def studio(request):
-    """Convert a structure (SMILES, molfile, ChemDraw CDXML, InChI) into identifiers, a 3D
-    geometry (XYZ/SDF) and ready-to-run inputs for ORCA, Gaussian, xtb and CREST."""
+    """Convert a structure (SMILES, molfile, ChemDraw CDXML, InChI, a CAS number or a name)
+    into identifiers, a 3D geometry (XYZ/SDF) and ready-to-run inputs."""
+    from .resolve import resolve
+
     s = StudioSerializer(data=request.data)
     s.is_valid(raise_exception=True)
     d = s.validated_data
     try:
-        return Response(
-            compchem.describe(
-                d["structure"], d["format"], outputs=tuple(d["outputs"]), opts=d["options"]
-            )
-        )
+        found = resolve(d["structure"]) if d["format"] == "auto" else None
+        text = found["structure"] if found else d["structure"]
+        res = compchem.describe(text, d["format"], outputs=tuple(d["outputs"]), opts=d["options"])
     except InvalidStructure as e:
         raise ValidationError({"structure": str(e)}) from e
+    if found:
+        res["resolved"] = {k: found[k] for k in ("name", "cas", "source")}
+    return Response(res)
 
 
 class EditSerializer(serializers.Serializer):
@@ -523,6 +555,8 @@ def study_results(request, workflow):
 class PhotoredoxSerializer(serializers.Serializer):
     structure = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
     input_xyz = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    smiles = serializers.CharField(required=False, allow_blank=True, default="")
+    keep_conformations = serializers.ListField(required=False, default=list)
     title = serializers.CharField(required=False, allow_blank=True, default="")
     charge = serializers.IntegerField(default=0)
     multiplicity = serializers.IntegerField(default=1, min_value=1)
@@ -538,20 +572,14 @@ def start_photoredox(request):
     s = PhotoredoxSerializer(data=request.data)
     s.is_valid(raise_exception=True)
     d = s.validated_data
-    xyz, smiles = d.get("input_xyz", ""), ""
-    if not xyz:
-        if not d.get("structure"):
-            raise ValidationError("Give a structure.")
-        try:
-            res = compchem.describe(d["structure"], outputs=("xyz",))
-        except InvalidStructure as e:
-            raise ValidationError({"structure": str(e)}) from e
-        xyz, smiles = res["xyz"], res["molecules"][0]["smiles"]
+    xyz, smiles, keep = _locked(d)
     if not compute.binary("xtb"):
         raise ValidationError("xtb is not installed on this server.")
     q, m = d["charge"], d["multiplicity"]
     radical = lambda mult: 2 if mult == 1 else mult - 1  # noqa: E731
     base = {"method": d["method"], "solvent": d["solvent"] or None, "nprocs": 4}
+    if keep:
+        base["keep_conformations"] = keep
     specs = [
         {
             "kind": "xtb_hess",
@@ -588,7 +616,7 @@ def start_photoredox(request):
     return Response({"workflow": str(wf), "jobs": [str(j.id) for j in jobs]}, status=201)
 
 
-class BdeSerializer(serializers.Serializer):
+class BdeSerializer(LockedGeometry):
     structure = serializers.CharField(trim_whitespace=False)
     bonds = serializers.ListField(
         child=serializers.ListField(
@@ -623,13 +651,12 @@ def start_bde(request):
     except (ValueError, InvalidStructure) as e:
         raise ValidationError({"bonds": str(e)}) from e
     base = {"method": d["method"], "solvent": d["solvent"] or None, "nprocs": 4}
-    specs = [
-        {
-            "kind": "xtb_hess",
-            "xyz": cuts[0]["parent_xyz"],
-            "options": {"role": "parent", "independent": True},
-        }
-    ]
+    # the parent from the locked geometry when given (same atom order as the drawing)
+    parent_xyz = d.get("input_xyz") or cuts[0]["parent_xyz"]
+    parent_opts = {"role": "parent", "independent": True}
+    if d.get("keep_conformations"):
+        parent_opts["keep_conformations"] = d["keep_conformations"]
+    specs = [{"kind": "xtb_hess", "xyz": parent_xyz, "options": parent_opts}]
     for key, f in frags.items():
         kind = "xtb_sp" if f["atoms"] == 1 else "xtb_hess"
         specs.append(
@@ -648,6 +675,8 @@ def start_bde(request):
             }
         )
     wf, jobs = _chain(request.user, specs, d["title"] or "BDE", "", base)
+    # only the parent is the drawn molecule: its configuration is checked after optimisation
+    jobs[0].smiles = _valid_smiles(d.get("smiles", "")) or cuts[0].get("parent_smiles", "")
     jobs[0].options = {
         **jobs[0].options,
         "bonds": [
@@ -659,7 +688,7 @@ def start_bde(request):
             for c in cuts
         ],
     }
-    jobs[0].save(update_fields=["options"])
+    jobs[0].save(update_fields=["options", "smiles"])
     return Response({"workflow": str(wf), "jobs": [str(j.id) for j in jobs]}, status=201)
 
 
@@ -711,8 +740,8 @@ def bde_results(request, workflow):
     )
 
 
-class ExcitedSerializer(serializers.Serializer):
-    structure = serializers.CharField(trim_whitespace=False)
+class ExcitedSerializer(LockedGeometry):
+    structure = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
     title = serializers.CharField(required=False, allow_blank=True, default="")
     charge = serializers.IntegerField(default=0)
     solvent = serializers.CharField(required=False, allow_blank=True, default="")
@@ -726,17 +755,16 @@ def start_excited(request):
     s = ExcitedSerializer(data=request.data)
     s.is_valid(raise_exception=True)
     d = s.validated_data
-    try:
-        res = compchem.describe(d["structure"], outputs=("xyz",))
-    except InvalidStructure as e:
-        raise ValidationError({"structure": str(e)}) from e
+    xyz, smiles, keep = _locked(d)
     if not compute.binary("xtb"):
         raise ValidationError("xtb is not installed on this server.")
     q = d["charge"]
     base = {"method": d["method"], "solvent": d["solvent"] or None, "nprocs": 4, "charge": q}
+    if keep:
+        base["keep_conformations"] = keep
     t1 = {"multiplicity": 3, "spinpol": True}
     specs = [
-        {"kind": "xtb_hess", "xyz": res["xyz"], "options": {"role": "s0", "multiplicity": 1}},
+        {"kind": "xtb_hess", "xyz": xyz, "options": {"role": "s0", "multiplicity": 1}},
         {"kind": "xtb_hess", "start_from": "step:0", "options": {"role": "t1", **t1}},
         {
             "kind": "xtb_sp",
@@ -758,8 +786,7 @@ def start_excited(request):
                 "options": {"role": "uv_t1", "multiplicity": 1},
             },
         ]
-    smiles = res["molecules"][0]["smiles"]
-    wf, jobs = _chain(request.user, specs, d["title"] or smiles, smiles, base)
+    wf, jobs = _chain(request.user, specs, d["title"] or smiles or "excited states", smiles, base)
     return Response(
         {"workflow": str(wf), "jobs": [str(j.id) for j in jobs], "stda": len(specs) > 4}, status=201
     )
@@ -877,6 +904,7 @@ class WorkflowSerializer(serializers.Serializer):
     title = serializers.CharField(required=False, allow_blank=True, default="", max_length=200)
     structure = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
     input_xyz = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    smiles = serializers.CharField(required=False, allow_blank=True, default="")
     options = serializers.DictField(required=False, default=dict)
     steps = StepSerializer(many=True)
 
@@ -903,7 +931,11 @@ def create_workflow(request):
     s.is_valid(raise_exception=True)
     d = s.validated_data
     opts = d["options"]
-    xyz, smiles = d.get("input_xyz", ""), ""
+    # the studio's locked geometry: this exact XYZ, checked against this (isomeric) SMILES
+    xyz, smiles = (
+        d.get("input_xyz", ""),
+        _valid_smiles(d.get("smiles", "")) if d.get("input_xyz") else "",
+    )
     if not xyz:
         if not d.get("structure"):
             raise ValidationError("Give a structure or an XYZ geometry.")
@@ -1458,10 +1490,16 @@ def start_finder(request):
                     "charge": int(r.get("charge", 0)),
                     "multiplicity": int(r.get("multiplicity", 1)),
                     "spinpol": int(r.get("multiplicity", 1)) > 1 or None,
+                    **(
+                        {"keep_conformations": r["keep_conformations"]}
+                        if isinstance(r.get("keep_conformations"), list) and r["keep_conformations"]
+                        else {}
+                    ),
                 },
             }
         )
         specs[-1]["title"] = r.get("label") or f"reactant {k + 1}"
+        specs[-1]["smiles"] = _valid_smiles(str(r.get("smiles", "")))
     title = d["title"] or "Reaction"
     if approach == "direct":
         specs.append(
@@ -1515,7 +1553,8 @@ def start_finder(request):
     for sp, j in zip(specs, jobs, strict=True):
         if sp.get("title"):
             j.title = f"{title}: {sp['title']}"
-            j.save(update_fields=["title"])
+            j.smiles = sp.get("smiles", "")  # the reactant's configuration is checked
+            j.save(update_fields=["title", "smiles"])
     return Response({"finder": finder, "jobs": [str(j.id) for j in jobs]}, status=201)
 
 

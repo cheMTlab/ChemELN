@@ -2,7 +2,7 @@
 import { ActionIcon, Alert, Badge, Box, Button, Card, Code, Drawer, Group, Loader, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowDown, IconArrowRight, IconArrowUp, IconDownload, IconFileExport, IconPlayerPlay, IconPlus, IconRoute, IconTrash, IconX } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 
 import { api, del, post } from '../../api/client'
 import type { ComputeJob, JobKind, ScanResult } from '../../api/modules'
@@ -18,6 +18,7 @@ import { download, INPUTS, makeInput, trajectory } from './xyz'
 import { defaultTask } from './dft'
 import DftInput from './DftInput'
 import LabBookLink from './LabBookLink'
+import type { Locked } from './locked'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
@@ -58,14 +59,16 @@ const TEMPLATES: { label: string; help: string; steps: Step[]; needs?: 'crest' }
   { label: 'Opt → Single point (GFN1)', help: 'cross-check with another method', steps: [{ kind: 'xtb_opt', start_from: 'best', options: {} }, { kind: 'xtb_sp', start_from: 'best', options: { method: 'gfn1' } }] },
 ]
 
-export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mult, avail }: {
+export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mult, avail, locked }: {
   molfile?: string; xyz?: string; start: { xyz: string; label: string } | null; onClearStart: () => void
-  charge: number; mult: number; avail: { xtb: boolean; crest: boolean; stda?: boolean }
+  charge: number; mult: number; avail: { xtb: boolean; crest: boolean; stda?: boolean }; locked?: Locked | null
 }) {
   const qc = useQueryClient()
   // Find conformations: start with the conformer search (no CREST needed)
   const [steps, setSteps] = useState<Step[]>(TEMPLATES[1].steps.map((s) => ({ ...s, options: { ...s.options } })))
-  const [g, setG] = useState({ method: 'gfn2', solvent: '', charge, multiplicity: mult, nprocs: 4, title: '', spinpol: false })
+  const [g, setG] = useState({ method: 'gfn2', solvent: '', charge, multiplicity: mult, nprocs: 4, title: '', spinpol: mult > 1 })
+  // follow the structure: a radical ion or triplet set above changes charge and multiplicity here
+  useEffect(() => { setG((x) => ({ ...x, charge, multiplicity: mult, spinpol: mult > 1 ? true : x.spinpol })) }, [charge, mult])
   const [picking, setPicking] = useState(false)
   const geom = start?.xyz ?? xyz ?? ''
   const scanIdx = steps.findIndex((x) => x.kind === 'xtb_scan')
@@ -83,8 +86,12 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
   const run = useMutation({
     mutationFn: () => post<ComputeJob[]>('/api/chem/workflows/', {
       title: g.title || start?.label || '',
-      ...(start ? { input_xyz: start.xyz } : { structure: molfile }),
-      options: { method: g.method, solvent: g.solvent || undefined, charge: g.charge, multiplicity: g.multiplicity, nprocs: g.nprocs, spinpol: g.spinpol || undefined },
+      // a geometry from a calculation, else the studio's locked 3D geometry (stereo kept), else the drawing
+      ...(start ? { input_xyz: start.xyz } : locked ? { input_xyz: locked.xyz, smiles: locked.smiles } : { structure: molfile }),
+      options: {
+        method: g.method, solvent: g.solvent || undefined, charge: g.charge, multiplicity: g.multiplicity, nprocs: g.nprocs, spinpol: g.spinpol || undefined,
+        ...(!start && locked?.keep.length ? { keep_conformations: locked.keep } : {}),
+      },
       steps: steps.map((s) => {
         if (s.kind === 'xtb_scan') {
           const atoms = toAtoms(s.options.atoms ?? s.options.dihedral)
@@ -329,6 +336,8 @@ function summary(steps: ComputeJob[]): string {
   if (r.imaginary != null) bits.push(r.imaginary === 0 ? 'true minimum' : r.imaginary === 1 ? `TS: one imaginary (${Math.round(r.imaginary_freqs?.[0] ?? 0)} cm⁻¹)` : `${r.imaginary} imaginary frequencies`)
   if (r.free_energy_eh != null) bits.push(`G ${r.free_energy_eh.toFixed(6)} Eh`)
   else if (last.energy_eh != null) bits.push(`E ${last.energy_eh.toFixed(6)} Eh`)
+  const checks = steps.map((j) => j.results?.stereo_check).filter(Boolean)
+  if (checks.length) bits.push(checks.every((c) => c!.ok) ? 'stereo kept ✓' : 'STEREO CHANGED: open the step')
   const nConf = last.n_frames ?? last.ensemble?.length ?? 0
   if (nConf && (last.kind === 'crest' || last.kind === 'xtb_confs')) bits.push(`${nConf} conformers`)
   return bits.join(' · ')

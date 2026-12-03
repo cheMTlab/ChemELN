@@ -17,21 +17,25 @@ import {
   Text,
   Textarea,
   Title,
+  Tooltip,
 } from '@mantine/core'
-import { IconAtom, IconClipboard, IconDownload } from '@tabler/icons-react'
+import { IconAtom, IconClipboard, IconDownload, IconLock } from '@tabler/icons-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { api, errorText, post } from '../api/client'
 import type { ScanResult, StudioResult } from '../api/modules'
 import { createEditor, registerDefaultEditors, type StructureEditor } from '../chem/editor'
+import { attachChemPaste, PICTURE_HINT, readClipboard } from '../chem/paste'
 import { useApp } from '../components/context'
 import { fmt, notifyError, notifyOk } from '../components/pickers'
 import RotationBarrier from './studio/RotationBarrier'
 import TsFinder from './studio/TsFinder'
 import PropertiesPanel from './studio/Properties'
 import DftInput from './studio/DftInput'
+import type { Locked } from './studio/locked'
 import StereoPanel from './studio/StereoPanel'
+import Viewer3D from './studio/Viewer3D'
 import { JobsPanel, WorkflowBuilder } from './studio/Workflows'
 
 function download(name: string, text: string) {
@@ -122,6 +126,12 @@ export default function Studio() {
     onError: notifyError,
   })
 
+  // Ctrl/Cmd+V from ChemDraw (CDXML, molfile, SMILES, CAS…) straight into the editor
+  useEffect(() => {
+    if (!host || !editorReady) return
+    return attachChemPaste(host, (text) => { setInput(''); analyse.mutate(text) }, () => notifyError(new Error(PICTURE_HINT)))
+  }, [host, editorReady]) // eslint-disable-line react-hooks/exhaustive-deps
+
   async function fromEditor() {
     if (!editor.current) return
     const mol = await editor.current.getMolfile()
@@ -131,14 +141,14 @@ export default function Studio() {
 
   function onPaste(e: React.ClipboardEvent) {
     // ChemDraw puts CDXML and/or a molfile on the clipboard; prefer the richest format.
-    const dt = e.clipboardData
-    const pick = ['chemical/x-cdxml', 'text/xml', 'chemical/x-mdl-molfile', 'text/plain']
-      .map((t) => dt.getData(t))
-      .find((x) => x && x.trim())
-    if (pick) {
+    const got = readClipboard(e.clipboardData)
+    if (got?.kind === 'text') {
       e.preventDefault()
-      setInput(pick)
-      analyse.mutate(pick)
+      setInput(got.text)
+      analyse.mutate(got.text)
+    } else if (got?.kind === 'picture') {
+      e.preventDefault()
+      notifyError(new Error(PICTURE_HINT))
     }
   }
 
@@ -147,6 +157,12 @@ export default function Studio() {
   const [calcTab, setCalcTab] = useState('conf')
   const m = result?.molecules[0]
   const structure = result?.xyz && m ? { molfile: m.molfile, xyz: result.xyz, charge: result.charge, mult: result.multiplicity } : null
+  // ONE 3D geometry for every calculation: stereo and drawn conformations are in it, and every
+  // optimised result is checked against it
+  const locked: Locked | null = useMemo(() => (result?.xyz && m ? {
+    xyz: result.xyz, smiles: m.isomeric_smiles || m.smiles, charge: result.charge, mult: result.multiplicity,
+    keep: result.keep_conformations ?? [], label: result.resolved?.name ?? m.formula,
+  } : null), [result, m])
   const availFlags = { xtb: !!avail.data?.xtb, crest: !!avail.data?.crest, stda: !!avail.data?.stda }
   const needStructure = (what: string) => (
     <Alert color="gray" p="sm">
@@ -180,7 +196,35 @@ export default function Studio() {
                   formalCharge={m.charge} electrons={{ charge, mult }}
                   onElectrons={(e) => { setCharge(e.charge); setMult(e.mult); analyse.mutate({ structure: m.molfile, charge: e.charge, mult: e.mult }) }} />
               </Card>
-            ) : (
+            ) : null}
+            {locked && (
+              <Card>
+                <Group justify="space-between" mb={6}>
+                  <Group gap={6}><IconLock size={16} /><Text fw={600} size="sm">3D geometry used by every calculation</Text></Group>
+                  {(result?.geometry_stereo ?? []).length > 0 && (
+                    (result?.geometry_stereo ?? []).every((x) => x.ok)
+                      ? <Badge color="teal" variant="light">stereo kept in 3D</Badge>
+                      : <Badge color="red" variant="light">check the stereo</Badge>
+                  )}
+                </Group>
+                <Viewer3D xyz={locked.xyz} labels height={240} />
+                {(result?.geometry_stereo ?? []).length > 0 ? (
+                  <Group gap={4} mt={6}>
+                    {result!.geometry_stereo!.map((x, i) => (
+                      <Tooltip key={i} label={x.ok ? `Drawn ${x.want}, the 3D geometry has ${x.got}${x.dihedral != null ? ` (dihedral ${x.dihedral}°)` : ''}` : `Drawn ${x.want} but the 3D geometry has ${x.got}: press Use drawing again or set it in the panel above`}>
+                        <Badge color={x.want === '?' ? 'orange' : x.ok ? 'teal' : 'red'} variant="light" style={{ textTransform: 'none' }}>
+                          {x.what} {x.want}{x.dihedral != null ? ` ${x.dihedral}°` : ''} {x.want === '?' ? '(undefined)' : x.ok ? '✓' : `→ ${x.got}`}
+                        </Badge>
+                      </Tooltip>
+                    ))}
+                  </Group>
+                ) : <Text size="xs" c="dimmed" mt={6}>No stereocentres, stereogenic double bonds or conformations to keep.</Text>}
+                <Text size="xs" c="dimmed" mt={6}>
+                  Built once from your drawing, then sent unchanged to Find conformations, Find a TS (Structure above), excited states, BDE, redox and DFT inputs. After each optimisation the result is checked against these labels (a red alert in the calculation if anything changed). Charge {locked.charge}, multiplicity {locked.mult}.
+                </Text>
+              </Card>
+            )}
+            {!(m && result?.stereo) && (
               <Card padding="sm"><Text size="sm" c="dimmed"><b>Stereochemistry, radicals and charges:</b> press Use drawing or Convert to set R/S, E/Z, radicals (•) and charges with one tap.</Text></Card>
             )}
           </Stack>
@@ -190,7 +234,7 @@ export default function Studio() {
             <Card>
               <Group gap={6} mb={6}><IconClipboard size={16} /><Text fw={600}>Paste</Text></Group>
               <Textarea
-                placeholder="Paste from ChemDraw (CDXML / molfile), or type SMILES / InChI…"
+                placeholder="Paste from ChemDraw (CDXML / molfile), or type SMILES, InChI, a CAS number (e.g. 50-78-2) or a name…"
                 autosize minRows={4} maxRows={10} ff="ui-monospace, Menlo, monospace"
                 value={input} onChange={(e) => setInput(e.target.value)} onPaste={onPaste}
               />
@@ -213,6 +257,7 @@ export default function Studio() {
                     <Badge color={result!.multiplicity > 1 ? 'grape' : 'gray'}>mult. {result!.multiplicity}</Badge>
                   </Group>
                 </Group>
+                {result?.resolved && <Text size="xs" mb={6}>From <b>{result.resolved.cas || result.resolved.name}</b>: {result.resolved.name} ({result.resolved.source})</Text>}
                 <Copyable label="SMILES" value={m.smiles} />
                 <Copyable label="Isomeric SMILES" value={m.isomeric_smiles} />
                 <Copyable label="InChI" value={m.inchi} />
@@ -262,6 +307,7 @@ export default function Studio() {
                     charge={startGeom?.charge ?? structure?.charge ?? 0}
                     mult={startGeom?.mult ?? structure?.mult ?? 1}
                     avail={availFlags}
+                    locked={locked}
                   />
                   {result?.xtb && (
                     <Stack gap={4} mt="md">
@@ -280,12 +326,12 @@ export default function Studio() {
           </Tabs.Panel>
 
           <Tabs.Panel value="finder" pt="md">
-            <TsFinder />
+            <TsFinder key={locked?.smiles ?? 'none'} locked={locked} />
           </Tabs.Panel>
 
           <Tabs.Panel value="excited" pt="md">
             <Text size="sm" c="dimmed" mb="sm">Photocatalysis: redox potentials and triplet energy (excited-state potentials), UV-Vis and emission (sTDA), bond dissociation energies.</Text>
-            {structure ? <PropertiesPanel molfile={structure.molfile} xyz={structure.xyz} charge={structure.charge} mult={structure.mult} /> : needStructure('An excited-state property')}
+            {structure ? <PropertiesPanel molfile={structure.molfile} xyz={structure.xyz} charge={structure.charge} mult={structure.mult} locked={locked} /> : needStructure('An excited-state property')}
           </Tabs.Panel>
 
           <Tabs.Panel value="dft" pt="md">

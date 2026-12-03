@@ -15,6 +15,7 @@ import { energeticSpan, Profile } from './Mechanism'
 import { type Reactant, ReactantCard, useGeometry } from './ReactionBuilder'
 import { type Mol, parseXyzMol, placeComplex, placeConcerted, RADII, toXyz, type Vec } from './rxngeom'
 import Viewer3D, { ModeViewer } from './Viewer3D'
+import type { Locked } from './locked'
 
 type Start = 'pair' | 'single' | 'complex' | 'guess'
 type Approach = 'bond' | 'concerted' | 'dihedral' | 'direct'
@@ -38,7 +39,7 @@ function BigChoice({ icon, title, text, active, onClick, disabled }: { icon: Rea
 
 const dist = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
-export default function TsFinder() {
+export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const { config } = useApp()
   const qc = useQueryClient()
   const jobsQ = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), refetchInterval: 6000 })
@@ -46,7 +47,7 @@ export default function TsFinder() {
   const [active, setActive] = useState(() => (localStorage.getItem('ct-ts-finder') ? 3 : 0))
   const [start, setStart] = useState<Start>('pair')
   const [approach, setApproach] = useState<Approach>('bond')
-  const [ra, setRa] = useState<Reactant>({ source: 'smiles', smiles: 'CBr', jobId: null, charge: null, mult: null })
+  const [ra, setRa] = useState<Reactant>(() => (locked ? { source: 'studio', smiles: '', jobId: null, charge: null, mult: null } : { source: 'smiles', smiles: 'CBr', jobId: null, charge: null, mult: null }))
   const [rb, setRb] = useState<Reactant>({ source: 'smiles', smiles: '[Cl-]', jobId: null, charge: null, mult: null })
   const ga = useGeometry(ra, jobs)
   const gb = useGeometry(rb, jobs)
@@ -114,7 +115,7 @@ export default function TsFinder() {
     mutationFn: () => post<{ finder: string }>('/api/chem/ts-finder/', {
       title: title || (start === 'pair' ? `${ga.label} + ${gb.label}` : ga.label || 'Reaction'),
       complex_xyz: xyz,
-      reactants: start === 'pair' ? [{ xyz: ga.xyz, charge: ga.charge, multiplicity: ga.mult, label: ga.label }, { xyz: gb.xyz, charge: gb.charge, multiplicity: gb.mult, label: gb.label }] : [],
+      reactants: start === 'pair' ? [ga, gb].map((g) => ({ xyz: g.xyz, charge: g.charge, multiplicity: g.mult, label: g.label, smiles: g.smiles, keep_conformations: g.keep })) : [],
       approach,
       atoms: approach === 'concerted' ? [taps[0], taps[1]] : taps,
       atoms2: approach === 'concerted' ? [taps[2], taps[3]] : [],
@@ -134,22 +135,22 @@ export default function TsFinder() {
       <Stepper active={active} onStepClick={(s) => (s < 3 || finder) && setActive(s)} size="sm" allowNextStepsSelect={false}>
         <Stepper.Step label="What do you have?">
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mt="md">
-            <BigChoice icon={<IconArrowsJoin />} title="Two reactants" text="A + B: an addition, a substitution, a cycloaddition, a radical attack…" active={start === 'pair'} onClick={() => { setStart('pair'); setApproach('bond'); setRa({ ...ra, source: 'smiles' }) }} />
-            <BigChoice icon={<IconAtom2 />} title="One molecule" text="Intramolecular: a cyclisation, a rearrangement, a rotation" active={start === 'single'} onClick={() => { setStart('single'); setRa({ source: 'smiles', smiles: 'C=CCCC[CH2]', jobId: null, charge: null, mult: null }) }} />
+            <BigChoice icon={<IconArrowsJoin />} title="Two reactants" text="A + B: an addition, a substitution, a cycloaddition, a radical attack…" active={start === 'pair'} onClick={() => { setStart('pair'); setApproach('bond'); setRa({ ...ra, source: locked ? 'studio' : 'smiles' }) }} />
+            <BigChoice icon={<IconAtom2 />} title="One molecule" text="Intramolecular: a cyclisation, a rearrangement, a rotation" active={start === 'single'} onClick={() => { setStart('single'); setRa(locked ? { source: 'studio', smiles: '', jobId: null, charge: null, mult: null } : { source: 'smiles', smiles: 'C=CCCC[CH2]', jobId: null, charge: null, mult: null }) }} />
             <BigChoice icon={<IconBox />} title="A complex I already computed" text="Start from an optimised reaction complex in your calculations" active={start === 'complex'} onClick={() => { setStart('complex'); setRa({ ...ra, source: 'job' }) }} />
             <BigChoice icon={<IconFlask />} title="A TS guess" text="A structure near the top of the barrier: optimise it straight away" active={start === 'guess'} onClick={() => { setStart('guess'); setApproach('direct'); setRa({ ...ra, source: 'job' }) }} />
           </SimpleGrid>
           <Box mt="md">
             {start === 'pair' ? (
               <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
-                <ReactantCard name="A" r={ra} set={setRa} geom={ga} jobs={jobs} editorKind={config.structure_editor} />
-                <ReactantCard name="B" r={rb} set={setRb} geom={gb} jobs={jobs} editorKind={config.structure_editor} />
+                <ReactantCard name="A" r={ra} set={setRa} geom={ga} jobs={jobs} editorKind={config.structure_editor} locked={locked} />
+                <ReactantCard name="B" r={rb} set={setRb} geom={gb} jobs={jobs} editorKind={config.structure_editor} locked={locked} />
               </SimpleGrid>
             ) : fromJob ? (
               <Select size="md" label={start === 'guess' ? 'Your TS guess' : 'Your reaction complex'} placeholder="tap to choose" searchable value={ra.jobId} onChange={(v) => setRa({ ...ra, source: 'job', jobId: v, charge: null, mult: null })}
                 data={done.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.imaginary === 1 ? ' (1 imaginary)' : ''}` }))} />
             ) : (
-              <ReactantCard name="A" r={ra} set={setRa} geom={ga} jobs={jobs} editorKind={config.structure_editor} />
+              <ReactantCard name="A" r={ra} set={setRa} geom={ga} jobs={jobs} editorKind={config.structure_editor} locked={locked} />
             )}
           </Box>
           <Group justify="flex-end" mt="md"><Button size="md" disabled={!A || (start === 'pair' && !B)} onClick={() => setActive(1)}>Next</Button></Group>

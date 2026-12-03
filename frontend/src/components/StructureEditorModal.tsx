@@ -1,7 +1,10 @@
 import { Alert, Box, Button, Group, Loader, Modal } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
 
+import { errorText, post } from '../api/client'
+import type { StudioResult } from '../api/modules'
 import { createEditor, registerDefaultEditors, type StructureEditor } from '../chem/editor'
+import { attachChemPaste, PICTURE_HINT } from '../chem/paste'
 
 interface Props {
   opened: boolean
@@ -63,6 +66,25 @@ export default function StructureEditorModal({
       editorRef.current = null
     }
   }, [opened, host, editorKind, initialMolfile])
+
+  // Ctrl/Cmd+V from ChemDraw (CDXML, molfile, SMILES, CAS…) into the editor (molecules only:
+  // a reaction keeps Ketcher's own paste)
+  useEffect(() => {
+    if (!opened || !host || !ready || mode !== 'molecule') return
+    return attachChemPaste(
+      host,
+      async (text) => {
+        try {
+          const r = await post<StudioResult>('/api/chem/studio/', { structure: text, outputs: ['ids'] })
+          if (r.molecules[0]) await editorRef.current?.setMolfile(r.molecules[0].molfile)
+          setError(null)
+        } catch (e) {
+          setError(errorText(e))
+        }
+      },
+      () => setError(PICTURE_HINT),
+    )
+  }, [opened, host, ready, mode])
 
   async function submit() {
     const editor = editorRef.current

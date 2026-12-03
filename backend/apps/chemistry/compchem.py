@@ -276,6 +276,10 @@ def describe(
         res["xyz"] = xyz_block(
             geo.mol, f"{title} | {geo.method} lowest of {geo.conformers} conformers"
         )
+        try:  # the drawn stereo measured again on this 3D geometry
+            res["geometry_stereo"] = stereo.geometry_report(mol, geo.mol)
+        except Exception:  # noqa: BLE001 - never block a conversion over the report
+            res["geometry_stereo"] = []
         if "orca" in outputs:
             res["orca"] = orca_input(
                 geo.mol, title=title, charge=charge, mult=mult, opts=opts.get("orca") or {}

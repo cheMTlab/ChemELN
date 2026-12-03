@@ -6,6 +6,7 @@ import { useState } from 'react'
 
 import { api, post } from '../../api/client'
 import { notifyError, notifyOk } from '../../components/pickers'
+import { type Locked, lockedBody } from './locked'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const SOLVENTS = ['acetonitrile', 'dmf', 'dmso', 'ch2cl2', 'methanol', 'water', 'thf', 'acetone', 'toluene', 'benzene']
@@ -15,11 +16,11 @@ type Redox = {
   complete: boolean; e_ox?: number; e_red?: number; e_t?: number; e_ox_excited?: number; e_red_excited?: number
 }
 
-export function PhotoredoxStart({ molfile, charge, mult, onStarted }: { molfile?: string; charge: number; mult: number; onStarted: (wf: string) => void }) {
+export function PhotoredoxStart({ molfile, charge, mult, locked, onStarted }: { molfile?: string; charge: number; mult: number; locked?: Locked | null; onStarted: (wf: string) => void }) {
   const qc = useQueryClient()
   const [v, setV] = useState({ charge, multiplicity: mult, solvent: 'acetonitrile', method: 'gfn2' })
   const run = useMutation({
-    mutationFn: () => post<{ workflow: string }>('/api/chem/photoredox/', { structure: molfile, ...v }),
+    mutationFn: () => post<{ workflow: string }>('/api/chem/photoredox/', { structure: molfile, ...v, ...lockedBody(locked) }),
     onSuccess: (r) => { notifyOk('Photocatalyst profile started: 4 optimisations with frequencies'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }); onStarted(r.workflow) },
     onError: notifyError,
   })

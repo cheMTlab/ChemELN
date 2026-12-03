@@ -225,6 +225,28 @@ def _ghs(cid: int) -> dict:
         return parse_ghs({})
 
 
+def structure_for(query: str) -> dict:
+    """Just the structure for a CAS number or a name: {name, smiles (isomeric), cid}.
+    One request (cached a day). Raises LookupDisabled / NotFound."""
+    if not settings.CHEMTLAB["ALLOW_EXTERNAL_LOOKUPS"]:
+        raise LookupDisabled
+    query = query.strip()
+    cache_key = f"pubchem:structure:{query.lower()}"
+    if (hit := cache.get(cache_key)) is not None:
+        return hit
+    props = _properties(query, "name")  # PubChem resolves CAS numbers as names
+    smiles = props.get("SMILES") or props.get("IsomericSMILES", "")
+    if not smiles:
+        raise NotFound
+    out = {
+        "name": props.get("Title") or props.get("IUPACName") or query,
+        "smiles": smiles,
+        "cid": props.get("CID"),
+    }
+    cache.set(cache_key, out, 60 * 60 * 24)
+    return out
+
+
 def lookup(query: str, kind: str = "auto") -> dict:
     """Return pre-fill data for a new compound. Raises LookupDisabled / NotFound."""
     if not settings.CHEMTLAB["ALLOW_EXTERNAL_LOOKUPS"]:

@@ -346,19 +346,79 @@ def check_geometry(xyz: str, smiles: str, charge: int = 0, keep: list | None = N
         }
     f_a, f_b = _labels(found)
     changes = []
+    # numbers as in the geometry (= the drawing: hydrogens come after the heavy atoms)
     for i, lab in ref_a.items():
         got = f_a.get(match[i])
         if got != lab:
-            changes.append(f"{ref.GetAtomWithIdx(i).GetSymbol()}{i + 1}: {lab} → {got or '?'}")
+            changes.append(
+                f"{ref.GetAtomWithIdx(i).GetSymbol()}{match[i] + 1}: {lab} → {got or '?'}"
+            )
     for bi, lab in ref_b.items():
         b = ref.GetBondWithIdx(bi)
-        fb = found.GetBondBetweenAtoms(match[b.GetBeginAtomIdx()], match[b.GetEndAtomIdx()])
+        i, j = match[b.GetBeginAtomIdx()], match[b.GetEndAtomIdx()]
+        fb = found.GetBondBetweenAtoms(i, j)
         got = f_b.get(fb.GetIdx()) if fb is not None else None
         if got != lab:
-            changes.append(
-                f"C{b.GetBeginAtomIdx() + 1}=C{b.GetEndAtomIdx() + 1}: {lab} → {got or '?'}"
-            )
+            changes.append(f"{i + 1}={j + 1}: {lab} → {got or '?'}")
     return _verdict(changes + conf_changes)
+
+
+def geometry_report(mol: Chem.Mol, mol3d: Chem.Mol) -> list[dict]:
+    """Every stereo element of the drawing, measured again on its 3D geometry (same atom order,
+    hydrogens appended): what was drawn, what the 3D structure has, and whether they agree."""
+    want_a, want_b = _labels(mol)
+    m3 = Chem.Mol(mol3d)
+    Chem.AssignStereochemistryFrom3D(m3)
+    got_a, got_b = _labels(Chem.RemoveHs(m3))
+    sym = lambda i: f"{mol.GetAtomWithIdx(i).GetSymbol()}{i + 1}"  # noqa: E731
+    out = []
+    rep = report(mol)
+    for c in rep["centres"]:
+        want = want_a.get(c["atom"])
+        got = got_a.get(c["atom"])
+        out.append(
+            {
+                "kind": "centre",
+                "what": sym(c["atom"]),
+                "want": want or "?",
+                "got": got or "?",
+                "ok": want is not None and want == got,
+            }
+        )
+    for b in rep["double_bonds"]:
+        want = want_b.get(b["bond"])
+        got = got_b.get(b["bond"])
+        out.append(
+            {
+                "kind": "double_bond",
+                "what": f"{sym(b['atoms'][0])}={sym(b['atoms'][1])}",
+                "want": want or "?",
+                "got": got or "?",
+                "ok": want is not None and want == got,
+            }
+        )
+    conf = m3.GetConformer()
+    pos = [tuple(conf.GetAtomPosition(i)) for i in range(m3.GetNumAtoms())]
+    for c in rep["conformations"]:
+        a, b, cc, d = c["atoms"]
+        phi = abs(_dihedral(pos[a], pos[b], pos[cc], pos[d]))
+        syn = phi < 90
+        got = (
+            ("s-cis" if syn else "s-trans")
+            if c["label"].startswith("s-")
+            else ("Z" if syn else "E")
+        )
+        out.append(
+            {
+                "kind": c["kind"],
+                "what": f"{sym(b)}–{sym(cc)}",
+                "want": c["label"],
+                "got": got,
+                "dihedral": round(phi),
+                "ok": got == c["label"],
+            }
+        )
+    return out
 
 
 def _verdict(changes: list[str]) -> dict:

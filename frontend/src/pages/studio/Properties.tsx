@@ -9,6 +9,7 @@ import { api, post } from '../../api/client'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { PhotoredoxResults, PhotoredoxStart } from './Photoredox'
 import Viewer3D from './Viewer3D'
+import { type Locked, lockedBody } from './locked'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const SOLVENTS = ['acetonitrile', 'water', 'methanol', 'dmso', 'dmf', 'ch2cl2', 'thf', 'toluene', 'benzene', 'hexane']
@@ -59,7 +60,7 @@ export function BdeResults({ workflow }: { workflow: string }) {
   )
 }
 
-function BdePanel({ molfile, xyz }: { molfile?: string; xyz?: string }) {
+function BdePanel({ molfile, xyz, locked }: { molfile?: string; xyz?: string; locked?: Locked | null }) {
   const qc = useQueryClient()
   const [sel, setSel] = useState<number[]>([])
   const [bonds, setBonds] = useState<[number, number][]>([])
@@ -76,7 +77,7 @@ function BdePanel({ molfile, xyz }: { molfile?: string; xyz?: string }) {
     } else setSel(next)
   }
   const run = useMutation({
-    mutationFn: () => post<{ workflow: string }>('/api/chem/bde/', { structure: molfile, bonds, solvent: solvent ?? '' }),
+    mutationFn: () => post<{ workflow: string }>('/api/chem/bde/', { structure: molfile, bonds, solvent: solvent ?? '', ...lockedBody(locked) }),
     onSuccess: (r) => { setWf(r.workflow); notifyOk('BDE calculations started'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
@@ -167,12 +168,12 @@ export function ExcitedResults({ workflow }: { workflow: string }) {
   )
 }
 
-function ExcitedPanel({ molfile, charge }: { molfile?: string; charge: number }) {
+function ExcitedPanel({ molfile, charge, locked }: { molfile?: string; charge: number; locked?: Locked | null }) {
   const qc = useQueryClient()
   const [v, setV] = useState({ charge, solvent: '' })
   const [wf, setWf] = useState<string | null>(null)
   const run = useMutation({
-    mutationFn: () => post<{ workflow: string; stda: boolean }>('/api/chem/excited/', { structure: molfile, ...v }),
+    mutationFn: () => post<{ workflow: string; stda: boolean }>('/api/chem/excited/', { structure: molfile, ...v, ...lockedBody(locked) }),
     onSuccess: (r) => { setWf(r.workflow); notifyOk(r.stda ? 'Excited states started (with sTDA spectra)' : 'Excited states started'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
@@ -189,16 +190,16 @@ function ExcitedPanel({ molfile, charge }: { molfile?: string; charge: number })
   )
 }
 
-export default function PropertiesPanel({ molfile, xyz, charge, mult }: { molfile?: string; xyz?: string; charge: number; mult: number }) {
+export default function PropertiesPanel({ molfile, xyz, charge, mult, locked }: { molfile?: string; xyz?: string; charge: number; mult: number; locked?: Locked | null }) {
   const [redox, setRedox] = useState<string | null>(null)
   return (
     <Stack gap="md">
-      <BdePanel molfile={molfile} xyz={xyz} />
-      <ExcitedPanel molfile={molfile} charge={charge} />
+      <BdePanel molfile={molfile} xyz={xyz} locked={locked} />
+      <ExcitedPanel key={`ex-${charge}`} molfile={molfile} charge={charge} locked={locked} />
       <Card withBorder>
         <Group gap={6} mb={4}><IconBolt size={16} /><Text fw={600}>Redox potentials (and excited-state potentials)</Text></Group>
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
-          <PhotoredoxStart molfile={molfile} charge={charge} mult={mult} onStarted={setRedox} />
+          <PhotoredoxStart key={`pr-${charge}-${mult}`} molfile={molfile} charge={charge} mult={mult} locked={locked} onStarted={setRedox} />
           <Box>{redox ? <PhotoredoxResults workflow={redox} /> : <Text size="sm" c="dimmed">E(ox), E(red) vs SCE, triplet energy and the excited-state potentials appear here.</Text>}</Box>
         </SimpleGrid>
       </Card>
