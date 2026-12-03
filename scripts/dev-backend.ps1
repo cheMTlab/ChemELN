@@ -22,6 +22,13 @@ $opt = @{
 }
 foreach ($k in $opt.Keys) { if (Test-Path $opt[$k]) { Set-Item "env:$k" $opt[$k] } }
 
+# Python: a permanent 3.12 in %USERPROFILE%\tools\python312 when present (never a temp copy).
+# ChemDraw sets a global PYTHONPATH with its own folders: keep them out of the backend.
+$py312 = "$tools\python312\python.exe"
+if (Test-Path $py312) { $env:UV_PYTHON = $py312 }
+$env:PYTHONPATH = ''
+$env:UV_LINK_MODE = 'copy'  # the repo is in OneDrive, which refuses hard links
+
 # local assistant: Ollama keeps running in the background once started
 $ollama = "$tools\ollama\ollama.exe"
 if (Test-Path $ollama) {
