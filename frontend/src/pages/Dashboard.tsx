@@ -10,6 +10,7 @@ import {
   IconShoppingCart,
   IconSignature,
   IconTruckDelivery,
+  IconAtom2,
 } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -61,13 +62,14 @@ export default function Dashboard() {
         </Title>
       </div>
 
-      <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }} spacing="md">
+      <SimpleGrid cols={{ base: 2, sm: 4, lg: 7 }} spacing="md">
         <Quick icon={<IconNotebook />} label="New experiment" color="apple" onClick={() => navigate('/eln?new=1')} />
         <Quick icon={<IconBarcode />} label="Scan a label" color="dark" onClick={() => navigate('/stocktake')} />
         <Quick icon={<IconFlask />} label="Add a bottle" color="teal" onClick={() => navigate('/inventory/new')} />
         <Quick icon={<IconShoppingCart />} label="Order reagents" color="orange" onClick={() => navigate('/orders?new=1')} />
         <Quick icon={<IconChartDots3 />} label="Screening campaign" color="grape" onClick={() => navigate('/screening?new=1')} />
         <Quick icon={<IconInbox />} label="Instrument inbox" color="cyan" onClick={() => navigate('/instruments')} />
+        <Quick icon={<IconAtom2 />} label="Comp-chem studio" color="indigo" onClick={() => navigate('/studio')} />
       </SimpleGrid>
 
       <div>

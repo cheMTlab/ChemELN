@@ -27,6 +27,8 @@ import { IconCalculator, IconChartLine, IconSearch, IconTable } from '@tabler/ic
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
+import { downloadXlsx, exportChartPng, exportChartSvg } from '../components/exporting'
+import { plainSub, rich } from '../components/RichText'
 import { CATEGORIES, TOOLS, type Tool } from '../tools'
 import { linearFit } from '../tools/fits'
 import type { CalcTool, FitTool, Out, TableTool, Vals } from '../tools/types'
@@ -112,8 +114,8 @@ export default function Tools() {
                       <Badge size="xs" variant="light" leftSection={ICON[t.kind]} color={t.kind === 'fit' ? 'grape' : t.kind === 'table' ? 'gray' : 'apple'}>{t.kind === 'fit' ? 'plot' : t.kind}</Badge>
                       <Text size="10px" c="dimmed" tt="uppercase" fw={600}>{t.category}</Text>
                     </Group>
-                    <Text fw={600} size="sm">{t.name}</Text>
-                    <Text size="xs" c="dimmed">{t.description}</Text>
+                    <Text fw={600} size="sm">{rich(t.name)}</Text>
+                    <Text size="xs" c="dimmed">{rich(t.description)}</Text>
                   </Card>
                 </UnstyledButton>
               ))}
@@ -132,8 +134,8 @@ function ToolPanel({ tool, onBack }: { tool: Tool; onBack: () => void }) {
       <Button variant="subtle" size="compact-sm" onClick={onBack} style={{ alignSelf: 'flex-start' }} px={4}>← All tools</Button>
       <div>
         <Text size="xs" c="dimmed" tt="uppercase" fw={600}>{tool.category}</Text>
-        <Title order={2}>{tool.name}</Title>
-        {tool.description && <Text c="dimmed">{tool.description}</Text>}
+        <Title order={2}>{rich(tool.name)}</Title>
+        {tool.description && <Text c="dimmed">{rich(tool.description)}</Text>}
       </div>
       {tool.kind === 'calc' && <CalcPanel key={tool.id} tool={tool} />}
       {tool.kind === 'fit' && <FitPanel key={tool.id} tool={tool} />}
@@ -158,11 +160,11 @@ function CalcPanel({ tool }: { tool: CalcTool }) {
           <Stack gap="sm">
             {tool.inputs.map((i) =>
               i.type === 'text' ? (
-                <TextInput key={i.key} label={i.label} value={String(v[i.key] ?? '')} onChange={(e) => setV({ ...v, [i.key]: e.target.value })} ff="ui-monospace, Menlo, monospace" />
+                <TextInput key={i.key} label={rich(i.label)} value={String(v[i.key] ?? '')} onChange={(e) => setV({ ...v, [i.key]: e.target.value })} ff="ui-monospace, Menlo, monospace" />
               ) : i.type === 'select' ? (
-                <Select key={i.key} label={i.label} data={i.options ?? []} value={String(v[i.key])} onChange={(x) => x && setV({ ...v, [i.key]: x })} />
+                <Select key={i.key} label={rich(i.label)} data={i.options ?? []} value={String(v[i.key])} onChange={(x) => x && setV({ ...v, [i.key]: x })} />
               ) : (
-                <NumberInput key={i.key} label={i.label} rightSection={i.unit ? <Text size="xs" c="dimmed" pr={8}>{i.unit}</Text> : undefined} rightSectionWidth={i.unit ? Math.max(40, i.unit.length * 8 + 16) : undefined} value={v[i.key] as number} onChange={(x) => setV({ ...v, [i.key]: x === '' ? '' : Number(x) })} decimalScale={10} />
+                <NumberInput key={i.key} label={rich(i.label)} rightSection={i.unit ? <Text size="xs" c="dimmed" pr={8}>{rich(i.unit)}</Text> : undefined} rightSectionWidth={i.unit ? Math.max(40, i.unit.length * 8 + 16) : undefined} value={v[i.key] as number} onChange={(x) => setV({ ...v, [i.key]: x === '' ? '' : Number(x) })} decimalScale={10} />
               ),
             )}
           </Stack>
@@ -175,12 +177,12 @@ function CalcPanel({ tool }: { tool: CalcTool }) {
             <Stack gap="xs">
               {outs.map((o, i) => (
                 <Group key={i} justify="space-between" wrap="nowrap" style={{ borderBottom: i < outs.length - 1 ? '1px solid var(--ct-line)' : undefined, paddingBottom: 6 }}>
-                  <Text size="sm" c="dimmed">{o.label}</Text>
+                  <Text size="sm" c="dimmed">{rich(o.label)}</Text>
                   <CopyButton value={fmtOut(o)}>
                     {({ copy, copied }) => (
                       <UnstyledButton onClick={copy} title="Copy">
                         <Text fw={700} fz={i === 0 ? 24 : 16} ff="ui-monospace, Menlo, monospace" c={copied ? 'teal' : undefined}>
-                          {fmtOut(o)} {o.unit && <Text span size="sm" c="dimmed" fw={400}>{o.unit}</Text>}
+                          {fmtOut(o)} {o.unit && <Text span size="sm" c="dimmed" fw={400}>{rich(o.unit)}</Text>}
                         </Text>
                       </UnstyledButton>
                     )}
@@ -215,15 +217,22 @@ function FitPanel({ tool }: { tool: FitTool }) {
   const lo = xs.length ? Math.min(...xs) : 0
   const hi = xs.length ? Math.max(...xs) : 0
   const line = res ? Array.from({ length: 30 }, (_, k) => { const x = lo + ((hi - lo) * k) / 29; return { x, y: res!.slope * x + res!.intercept } }) : []
+  const chartRef = useRef<HTMLDivElement>(null)
+  const fname = tool.id
+  const excel = () => downloadXlsx(fname, [
+    { name: 'Data', rows: [['x (as entered)', 'y (as entered)', plainSub(tool.xAxis), plainSub(tool.yAxis), 'fit'], ...rows.map(([x, y], i) => [x, y, pts[i]?.[0], pts[i]?.[1], res && pts[i] ? res.slope * pts[i][0] + res.intercept : null])] },
+    { name: 'Fit', rows: [['Quantity', 'Value', 'Unit'], ['Slope', res?.slope ?? null], ['Intercept', res?.intercept ?? null], ['R²', res?.r2 ?? null],
+      ...(res ? tool.results(res.slope, res.intercept, params).map((o) => [o.label, typeof o.value === 'number' ? o.value : String(o.value), o.unit ?? '']) : [])] },
+  ])
   return (
     <Grid gutter="lg">
       <Grid.Col span={{ base: 12, md: 4 }}>
         <Card>
-          <Text size="sm" fw={600}>Data: {tool.xLabel} and {tool.yLabel}</Text>
+          <Text size="sm" fw={600}>Data: {rich(tool.xLabel)} and {rich(tool.yLabel)}</Text>
           <Text size="xs" c="dimmed" mb="xs">One pair per line, separated by space, tab, comma or semicolon. Paste from Excel works.</Text>
           <Textarea autosize minRows={8} ff="ui-monospace, Menlo, monospace" value={raw} onChange={(e) => setRaw(e.target.value)} />
           {(tool.params ?? []).map((i) => (
-            <NumberInput key={i.key} mt="xs" label={i.label} rightSection={i.unit ? <Text size="xs" c="dimmed" pr={8}>{i.unit}</Text> : undefined} value={p[i.key] as number} onChange={(x) => setP({ ...p, [i.key]: Number(x) || 0 })} />
+            <NumberInput key={i.key} mt="xs" label={rich(i.label)} rightSection={i.unit ? <Text size="xs" c="dimmed" pr={8}>{rich(i.unit)}</Text> : undefined} value={p[i.key] as number} onChange={(x) => setP({ ...p, [i.key]: Number(x) || 0 })} />
           ))}
         </Card>
       </Grid.Col>
@@ -231,6 +240,12 @@ function FitPanel({ tool }: { tool: FitTool }) {
         <Card>
           {error ? <Alert color="orange">{error}</Alert> : (
             <>
+              <Group justify="flex-end" gap={6} mb={4}>
+                <Button size="compact-xs" variant="light" onClick={() => exportChartPng(chartRef.current, fname)}>PNG</Button>
+                <Button size="compact-xs" variant="light" onClick={() => exportChartSvg(chartRef.current, fname)}>SVG</Button>
+                <Button size="compact-xs" variant="light" color="teal" onClick={excel}>Excel</Button>
+              </Group>
+              <div ref={chartRef}>
               <ScatterChart
                 h={300}
                 data={[
@@ -238,10 +253,11 @@ function FitPanel({ tool }: { tool: FitTool }) {
                   { name: 'fit', color: 'orange.5', data: line },
                 ]}
                 dataKey={{ x: 'x', y: 'y' }}
-                xAxisLabel={tool.xAxis}
-                yAxisLabel={tool.yAxis}
+                xAxisLabel={plainSub(tool.xAxis)}
+                yAxisLabel={plainSub(tool.yAxis)}
                 valueFormatter={{ x: (v: number) => v.toPrecision(4), y: (v: number) => v.toPrecision(4) }}
               />
+              </div>
               {res && (
                 <SimpleGrid cols={{ base: 2, md: 3 }} mt="md">
                   <Res label="Slope" value={res.slope} />
@@ -249,8 +265,8 @@ function FitPanel({ tool }: { tool: FitTool }) {
                   <Res label="R²" value={res.r2} accent={res.r2 > 0.99 ? 'teal' : res.r2 > 0.95 ? 'orange' : 'red'} />
                   {tool.results(res.slope, res.intercept, params).map((o, i) => (
                     <Box key={i} p="sm" style={{ background: '#f5f9ff', borderRadius: 12 }}>
-                      <Text size="xs" c="dimmed">{o.label}</Text>
-                      <Text fw={700} ff="ui-monospace, Menlo, monospace">{fmtOut(o)} {o.unit && <Text span size="xs" c="dimmed">{o.unit}</Text>}</Text>
+                      <Text size="xs" c="dimmed">{rich(o.label)}</Text>
+                      <Text fw={700} ff="ui-monospace, Menlo, monospace">{fmtOut(o)} {o.unit && <Text span size="xs" c="dimmed">{rich(o.unit)}</Text>}</Text>
                     </Box>
                   ))}
                 </SimpleGrid>
@@ -277,12 +293,15 @@ function TablePanel({ tool }: { tool: TableTool }) {
   const rows = tool.rows.filter((r) => !f || r.join(' ').toLowerCase().includes(f.toLowerCase()))
   return (
     <Card padding="md">
-      <TextInput placeholder="Filter…" value={f} onChange={(e) => setF(e.target.value)} mb="sm" maw={300} />
+      <Group justify="space-between" mb="sm">
+        <TextInput placeholder="Filter…" value={f} onChange={(e) => setF(e.target.value)} maw={300} />
+        <Button size="compact-xs" variant="light" color="teal" onClick={() => downloadXlsx(tool.id, [{ name: tool.name, rows: [tool.columns, ...rows] }])}>Excel</Button>
+      </Group>
       <ScrollArea>
         <Table striped highlightOnHover>
-          <Table.Thead><Table.Tr>{tool.columns.map((c) => <Table.Th key={c}>{c}</Table.Th>)}</Table.Tr></Table.Thead>
+          <Table.Thead><Table.Tr>{tool.columns.map((c) => <Table.Th key={c}>{rich(c)}</Table.Th>)}</Table.Tr></Table.Thead>
           <Table.Tbody>
-            {rows.map((r, i) => <Table.Tr key={i}>{r.map((c, j) => <Table.Td key={j} fw={j === 0 ? 500 : undefined}>{c}</Table.Td>)}</Table.Tr>)}
+            {rows.map((r, i) => <Table.Tr key={i}>{r.map((c, j) => <Table.Td key={j} fw={j === 0 ? 500 : undefined}>{rich(String(c))}</Table.Td>)}</Table.Tr>)}
           </Table.Tbody>
         </Table>
       </ScrollArea>

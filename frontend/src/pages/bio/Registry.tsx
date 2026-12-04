@@ -33,6 +33,7 @@ import type { Page } from '../../api/types'
 import { hasRole, useApp } from '../../components/context'
 import { defaultGroup, Field, fmt, GroupPicker, LocationPicker, notifyError, notifyOk } from '../../components/pickers'
 import { BioOverview, BoxMap, Enzymes, PlasmidTrackingView } from './BioExtras'
+import { Antibodies, CellCulture, Proteins, Recipes } from './LabRegisters'
 import PlasmidMap from './PlasmidMap'
 
 export default function Registry() {
@@ -49,11 +50,19 @@ export default function Registry() {
           <Tabs.Tab value="strains">Strains & cell lines</Tabs.Tab>
           <Tabs.Tab value="oligos">Oligos / primers</Tabs.Tab>
           <Tabs.Tab value="samples">Samples & stocks</Tabs.Tab>
+          <Tabs.Tab value="antibodies">Antibodies</Tabs.Tab>
+          <Tabs.Tab value="proteins">Proteins</Tabs.Tab>
+          <Tabs.Tab value="recipes">Buffers & media</Tabs.Tab>
+          <Tabs.Tab value="culture">Cell culture</Tabs.Tab>
           <Tabs.Tab value="boxes">Freezer boxes</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="overview" pt="md">
           <BioOverview />
         </Tabs.Panel>
+        <Tabs.Panel value="antibodies" pt="md"><Antibodies /></Tabs.Panel>
+        <Tabs.Panel value="proteins" pt="md"><Proteins /></Tabs.Panel>
+        <Tabs.Panel value="recipes" pt="md"><Recipes /></Tabs.Panel>
+        <Tabs.Panel value="culture" pt="md"><CellCulture /></Tabs.Panel>
         <Tabs.Panel value="enzymes" pt="md">
           <Enzymes />
         </Tabs.Panel>

@@ -483,3 +483,174 @@ class PlasmidEvent(BaseModel):
 
     class Meta:
         ordering = ["-date", "-created_at"]
+
+
+# --- antibodies, purified proteins, buffers & media, cell culture ------------------------------
+
+
+class Clonality(models.TextChoices):
+    MONO = "mono", "Monoclonal"
+    POLY = "poly", "Polyclonal"
+    RECOMB = "recombinant", "Recombinant"
+
+
+class Antibody(BaseModel):
+    code = models.CharField(max_length=20, unique=True, editable=False)
+    group = models.ForeignKey(
+        "orgs.ResearchGroup", on_delete=models.PROTECT, related_name="antibodies"
+    )
+    target = models.CharField(
+        max_length=200, help_text="Antigen, e.g. GFP, β-actin, phospho-ERK1/2"
+    )
+    host = models.CharField(max_length=50, blank=True, help_text="mouse, rabbit, goat…")
+    clonality = models.CharField(max_length=12, choices=Clonality.choices, default=Clonality.MONO)
+    clone = models.CharField(max_length=100, blank=True)
+    isotype = models.CharField(max_length=50, blank=True)
+    conjugate = models.CharField(
+        max_length=100, blank=True, help_text="HRP, Alexa Fluor 488, biotin…"
+    )
+    reactivity = models.CharField(max_length=200, blank=True, help_text="Species it recognises")
+    applications = models.CharField(
+        max_length=200, blank=True, help_text="WB 1:1000, IF 1:200, FACS…"
+    )
+    supplier = models.CharField(max_length=150, blank=True)
+    catalog_number = models.CharField(max_length=100, blank=True)
+    lot_number = models.CharField(max_length=100, blank=True)
+    rrid = models.CharField("RRID", max_length=50, blank=True)
+    concentration = models.CharField(max_length=50, blank=True)
+    storage_temperature = models.CharField(
+        max_length=4, choices=StorageTemp.choices, default=StorageTemp.FRIDGE
+    )
+    location = models.ForeignKey(
+        "locations.Location", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    box_position = models.CharField(max_length=10, blank=True)
+    is_available = models.BooleanField(default=True)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["target"]
+
+    def __str__(self) -> str:
+        return f"{self.code} anti-{self.target}"
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = _next_code(Antibody, "AB")
+        super().save(*args, **kwargs)
+
+
+class Protein(BaseModel):
+    """A purified protein stock: what it is, how concentrated, how much is left."""
+
+    code = models.CharField(max_length=20, unique=True, editable=False)
+    group = models.ForeignKey(
+        "orgs.ResearchGroup", on_delete=models.PROTECT, related_name="proteins"
+    )
+    name = models.CharField(max_length=255)
+    construct = models.CharField(
+        max_length=255, blank=True, help_text="Tags, mutations, domain boundaries"
+    )
+    uniprot_id = models.CharField("UniProt ID", max_length=20, blank=True)
+    sequence = models.TextField(blank=True, help_text="Amino-acid sequence (one letter)")
+    mw_kda = models.FloatField("molar mass (kDa)", null=True, blank=True)
+    extinction = models.FloatField("ε280 (M⁻¹ cm⁻¹)", null=True, blank=True)
+    concentration_mg_ml = models.FloatField(null=True, blank=True)
+    volume_ul = models.FloatField("volume left (µL)", null=True, blank=True)
+    aliquots = models.PositiveIntegerField(null=True, blank=True)
+    buffer = models.CharField(max_length=255, blank=True)
+    purity = models.CharField(max_length=100, blank=True, help_text="e.g. >95 % (SDS-PAGE)")
+    expression_plasmid = models.ForeignKey(
+        Plasmid, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    expression_strain = models.ForeignKey(
+        Strain, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    prepared_on = models.DateField(null=True, blank=True)
+    storage_temperature = models.CharField(
+        max_length=4, choices=StorageTemp.choices, default=StorageTemp.MINUS80
+    )
+    location = models.ForeignKey(
+        "locations.Location", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    box_position = models.CharField(max_length=10, blank=True)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return f"{self.code} {self.name}"
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = _next_code(Protein, "PR")
+        super().save(*args, **kwargs)
+
+
+class Recipe(BaseModel):
+    """A buffer, medium or solution recipe; the page scales it to any volume."""
+
+    group = models.ForeignKey(
+        "orgs.ResearchGroup", on_delete=models.PROTECT, related_name="recipes"
+    )
+    name = models.CharField(max_length=200)
+    kind = models.CharField(
+        max_length=20, default="buffer", help_text="buffer, medium, stain, solution"
+    )
+    volume_ml = models.FloatField(default=1000, help_text="Volume the amounts below are for")
+    components = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="[{name, amount, unit, note}] (unit: g, mg, mL, µL, M, mM…)",
+    )
+    ph = models.FloatField("pH", null=True, blank=True)
+    instructions = models.TextField(blank=True)
+    sterilise = models.CharField(max_length=100, blank=True, help_text="autoclave, filter 0.22 µm…")
+    storage = models.CharField(max_length=100, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class Passage(BaseModel):
+    """One entry of a cell line's culture log: passage number, split, medium, checks."""
+
+    group = models.ForeignKey(
+        "orgs.ResearchGroup", on_delete=models.PROTECT, related_name="passages"
+    )
+    strain = models.ForeignKey(Strain, on_delete=models.CASCADE, related_name="passages")
+    date = models.DateField()
+    passage_number = models.PositiveIntegerField()
+    split_ratio = models.CharField(max_length=20, blank=True, help_text="e.g. 1:5")
+    confluency = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="% before the split"
+    )
+    medium = models.CharField(max_length=200, blank=True)
+    flask = models.CharField(max_length=50, blank=True, help_text="T75, 6-well…")
+    mycoplasma = models.CharField(
+        max_length=20, blank=True, help_text="negative / positive / not tested"
+    )
+    frozen_vials = models.PositiveSmallIntegerField(default=0)
+    notes = models.CharField(max_length=500, blank=True)
+    by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["strain", "-date", "-passage_number"]
+
+    def __str__(self) -> str:
+        return f"{self.strain} P{self.passage_number}"
