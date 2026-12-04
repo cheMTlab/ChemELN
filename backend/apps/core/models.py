@@ -12,3 +12,6 @@ class BaseModel(models.Model):
 
     class Meta:
         abstract = True
+
+
+from .settings_model import BackupFrequency, SetupProfile, SiteSettings  # noqa: E402, F401

@@ -27,9 +27,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
-import { api, patch, post } from '../../api/client'
+import { api, del, patch, post } from '../../api/client'
 import type { CostCentre, Order, OrderEvent, Supplier } from '../../api/modules'
-import { type Page, UNITS } from '../../api/types'
+import { type Container, type Page, UNITS } from '../../api/types'
 import { can, hasRole, isPiAnywhere, useApp } from '../../components/context'
 import {
   CompoundPicker,
@@ -44,6 +44,7 @@ import {
   StatusBadge,
 } from '../../components/pickers'
 import PriceComparisonCard from '../../components/Prices'
+import StructureEditorModal from '../../components/StructureEditorModal'
 
 const STATUS_LABEL: Record<string, string> = {
   draft: 'Draft',
@@ -210,8 +211,18 @@ type OrderPrefill = {
   unit_price?: number
 }
 
+type OrderLookup = {
+  compound: string | null; name: string; cas: string; smiles: string; formula: string
+  in_stock: Container[]
+  last_order: null | {
+    number: string; date: string; supplier: string | null; supplier_name: string; catalog_number: string
+    package_amount: string; package_unit: string; quantity: number; unit_price: string | null; currency: string
+    purity: string | null; grade: string; cost_centre: string | null
+  }
+}
+
 function OrderForm({ onDone, initial, prefill }: { onDone: (id: string) => void; initial?: Order; prefill?: OrderPrefill }) {
-  const { me } = useApp()
+  const { me, config } = useApp()
   const qc = useQueryClient()
   const [mode, setMode] = useState(initial ? (initial.compound ? 'compound' : 'free') : prefill?.item_name && !prefill.compound ? 'free' : 'compound')
   const [v, setV] = useState({
@@ -262,8 +273,57 @@ function OrderForm({ onDone, initial, prefill }: { onDone: (id: string) => void;
   })
   const total = v.unit_price === '' ? null : Number(v.unit_price) * v.quantity
   const cc = budgets.data?.results.find((b) => b.id === v.cost_centre)
+  // order by structure: what is in stock, and last year's order of it to start from
+  const [byStructure, setByStructure] = useState('')
+  const [drawing, setDrawing] = useState(false)
+  const [found, setFound] = useState<OrderLookup | null>(null)
+  const lookup = useMutation({
+    mutationFn: (structure: string) => post<OrderLookup>('/api/orders/prefill/', { structure }),
+    onSuccess: (r) => {
+      setFound(r)
+      const last = r.last_order
+      setMode(r.compound ? 'compound' : 'free')
+      setV((x) => ({
+        ...x,
+        compound: r.compound ?? null,
+        item_name: r.name || x.item_name,
+        cas: r.cas || x.cas,
+        ...(last ? {
+          supplier: last.supplier, supplier_name: last.supplier ? '' : last.supplier_name,
+          catalog_number: last.catalog_number, package_amount: Number(last.package_amount), package_unit: last.package_unit,
+          quantity: last.quantity, unit_price: last.unit_price ? Number(last.unit_price) : '', grade: last.grade || x.grade,
+          cost_centre: last.cost_centre ?? x.cost_centre,
+        } : {}),
+      }))
+    },
+    onError: notifyError,
+  })
   return (
     <Stack>
+      {!initial && (
+        <Card withBorder padding="sm">
+          <Text fw={600} size="sm" mb={4}>Order by structure</Text>
+          <Group gap="xs" align="end">
+            <TextInput style={{ flex: 1 }} size="sm" placeholder="SMILES, CAS number or name" value={byStructure} onChange={(e) => setByStructure(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && byStructure.trim() && lookup.mutate(byStructure.trim())} />
+            <Button size="sm" variant="default" onClick={() => setDrawing(true)}>Draw</Button>
+            <Button size="sm" loading={lookup.isPending} disabled={!byStructure.trim()} onClick={() => lookup.mutate(byStructure.trim())}>Find</Button>
+          </Group>
+          {found && (
+            <Stack gap={4} mt="xs">
+              <Text size="sm"><b>{found.name || found.smiles}</b>{found.cas ? ` · CAS ${found.cas}` : ''}{found.compound ? '' : ' · not in the inventory yet'}</Text>
+              {found.in_stock.length > 0 && (
+                <Alert color="yellow" p="xs">Already in stock: {found.in_stock.map((c) => `${c.label_code || c.barcode} (${Number(c.amount)} ${c.unit}, ${c.location_path || c.group_name})`).join('; ')}</Alert>
+              )}
+              {found.last_order
+                ? <Text size="xs" c="dimmed">Filled in from order {found.last_order.number} of {found.last_order.date} (supplier, catalogue no., size, price): change anything below.</Text>
+                : <Text size="xs" c="dimmed">Not ordered in the past year: fill in the details below.</Text>}
+            </Stack>
+          )}
+          <StructureEditorModal opened={drawing} onClose={() => setDrawing(false)} editorKind={config.structure_editor} title="Draw what to order"
+            onSubmit={(mol: string) => { setByStructure(''); lookup.mutate(mol) }} />
+        </Card>
+      )}
       <GroupPicker value={v.group} onChange={(g) => setV({ ...v, group: g, cost_centre: null })} />
       <SegmentedControl
         value={mode}
@@ -565,35 +625,51 @@ function Budgets() {
 function Suppliers() {
   const { me } = useApp()
   const qc = useQueryClient()
-  const list = useQuery({ queryKey: ['suppliers'], queryFn: () => api<Page<Supplier>>('/api/suppliers/') })
+  const list = useQuery({ queryKey: ['suppliers', 'all'], queryFn: () => api<Page<Supplier>>('/api/suppliers/?page_size=500') })
   const [v, setV] = useState({ name: '', website: '', customer_number: '', contact_email: '' })
+  const [q, setQ] = useState('')
+  const refresh = () => qc.invalidateQueries({ queryKey: ['suppliers'] })
   const add = useMutation({
     mutationFn: () => post('/api/suppliers/', v),
-    onSuccess: () => {
-      setV({ name: '', website: '', customer_number: '', contact_email: '' })
-      qc.invalidateQueries({ queryKey: ['suppliers'] })
-    },
+    onSuccess: () => { setV({ name: '', website: '', customer_number: '', contact_email: '' }); refresh() },
     onError: notifyError,
   })
-  const canEdit = can(me, 'purchasing') || isPiAnywhere(me)
+  const save = useMutation({ mutationFn: ({ id, ...body }: Partial<Supplier> & { id: string }) => patch(`/api/suppliers/${id}/`, body), onSuccess: refresh, onError: notifyError })
+  const remove = useMutation({ mutationFn: (id: string) => del(`/api/suppliers/${id}/`), onSuccess: refresh, onError: notifyError })
+  // whoever can edit the inventory maintains the supplier list
+  const canEdit = can(me, 'purchasing') || can(me, 'inventory_manager') || (me?.memberships ?? []).some((m) => m.role !== 'viewer')
+  const rows = (list.data?.results ?? []).filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase()))
   return (
     <Stack>
-      <Table>
+      <Group justify="space-between">
+        <TextInput placeholder="Filter suppliers" value={q} onChange={(e) => setQ(e.target.value)} w={260} />
+        <Text size="sm" c="dimmed">{list.data?.count ?? 0} suppliers{canEdit ? ' · click a field to edit it' : ''}</Text>
+      </Group>
+      <Table verticalSpacing={4}>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Supplier</Table.Th>
+            <Table.Th>Website</Table.Th>
             <Table.Th>Customer no.</Table.Th>
             <Table.Th>Contact</Table.Th>
+            {canEdit && <Table.Th />}
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {list.data?.results.map((s) => (
+          {rows.map((s) => (
             <Table.Tr key={s.id}>
-              <Table.Td>
-                {s.website ? <Anchor href={s.website} target="_blank">{s.name}</Anchor> : s.name}
-              </Table.Td>
-              <Table.Td>{s.customer_number}</Table.Td>
-              <Table.Td>{s.contact_email}</Table.Td>
+              {(['name', 'website', 'customer_number', 'contact_email'] as const).map((f) => (
+                <Table.Td key={f}>
+                  {canEdit
+                    ? <TextInput size="xs" variant="unstyled" defaultValue={String(s[f] ?? '')} onBlur={(e) => e.target.value !== String(s[f] ?? '') && save.mutate({ id: s.id, [f]: e.target.value })} />
+                    : f === 'name' && s.website ? <Anchor href={s.website} target="_blank">{s.name}</Anchor> : String(s[f] ?? '')}
+                </Table.Td>
+              ))}
+              {canEdit && (
+                <Table.Td>
+                  <Button size="compact-xs" variant="subtle" color="red" onClick={() => { if (confirm(`Remove ${s.name} from the supplier list?`)) remove.mutate(s.id) }}>Remove</Button>
+                </Table.Td>
+              )}
             </Table.Tr>
           ))}
         </Table.Tbody>

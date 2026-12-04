@@ -39,6 +39,10 @@ class Capability(models.TextChoices):
     SAFETY_OFFICER = "safety_officer", "Safety officer: see all inventory and safety reports"
     INVENTORY_MANAGER = "inventory_manager", "Manage shared locations and any container"
     BIOSAFETY_OFFICER = "biosafety_officer", "Biosafety officer: see all strains and plasmids"
+    LAB_MANAGER = "lab_manager", "Lab manager: lab maps, benches, fume hoods, who works where"
+    # the organisation that distributes CheMTlab to universities and companies: branding and
+    # instance-level settings only, never the labs' records; NOT implied by being staff
+    ROOT = "root", "Distributor (root): branding and instance profile"
 
 
 orcid_validator = RegexValidator(r"^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$", "Format: 0000-0000-0000-0000")
@@ -80,7 +84,13 @@ class User(AbstractUser):
     def has_capability(self, capability: str) -> bool:
         if not self.is_active:
             return False
+        if capability == Capability.ROOT:  # never implied by staff
+            return capability in (self.capabilities or [])
         return self.is_staff or capability in (self.capabilities or [])
+
+    @property
+    def is_root(self) -> bool:
+        return self.has_capability(Capability.ROOT)
 
     def notebook_prefix(self) -> str:
         if self.initials:

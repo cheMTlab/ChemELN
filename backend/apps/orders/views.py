@@ -12,7 +12,12 @@ from apps.inventory.models import Container
 from apps.inventory.serializers import ContainerSerializer
 from apps.locations.models import Location
 from apps.orgs.models import Role
-from apps.orgs.permissions import group_ids_with_role, has_group_role, visible_group_ids
+from apps.orgs.permissions import (
+    group_ids_with_role,
+    has_group_role,
+    visible_group_ids,
+    writable_group_ids,
+)
 
 from . import prices, services
 from .models import CostCentre, Order, OrderStatus, Supplier, SupplierOffer
@@ -42,12 +47,30 @@ class PurchasingOrReadOnly(permissions.BasePermission):
         )
 
 
+class InventoryEditorOrReadOnly(permissions.BasePermission):
+    """Everyone reads; whoever can edit the inventory (a member of a group, purchasing, the
+    inventory manager) can add, rename or remove suppliers."""
+
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        u = request.user
+        return (
+            u.has_capability(Capability.PURCHASING)
+            or u.has_capability(Capability.INVENTORY_MANAGER)
+            or bool(writable_group_ids(u))
+        )
+
+
 class SupplierViewSet(viewsets.ModelViewSet):
-    """Supplier list (everyone reads; purchasing staff and PIs maintain it)."""
+    """Supplier list: about 50 known suppliers to start with, edited by inventory editors."""
 
     queryset = Supplier.objects.all()
     serializer_class = SupplierSerializer
-    permission_classes = [PurchasingOrReadOnly]
+    permission_classes = [InventoryEditorOrReadOnly]
+    pagination_class = None
 
 
 @extend_schema(parameters=[OpenApiParameter("compound", str)])
@@ -184,6 +207,89 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(requested_by=self.request.user)
+
+    @action(detail=False, methods=["post"])
+    def prefill(self, request):
+        """Order by structure (or CAS/name): what is in the inventory, and the details of the
+        last order of it in the past year (supplier, catalogue no., size, price), to edit."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.chemistry import rdkit_utils
+        from apps.chemistry.resolve import resolve
+        from apps.inventory.views import visible_containers
+
+        text = (request.data.get("structure") or "").strip()
+        compound = None
+        if cid := request.data.get("compound"):
+            compound = Compound.objects.filter(pk=cid).first()
+        elif text:
+            try:
+                found = resolve(text)
+                info = rdkit_utils.analyse(found["structure"] if found else text)
+            except Exception as e:  # noqa: BLE001 - unreadable input
+                raise ValidationError({"structure": str(e)}) from e
+            compound = Compound.objects.filter(inchikey=info.inchikey).first()
+            if compound is None:
+                return Response(
+                    {
+                        "compound": None,
+                        "smiles": info.smiles,
+                        "formula": info.formula,
+                        "name": found["name"] if found else "",
+                        "cas": found["cas"] if found else "",
+                        "in_stock": [],
+                        "last_order": None,
+                    }
+                )
+        if compound is None:
+            raise ValidationError(
+                {"structure": "Draw a structure, or give a CAS number or a name."}
+            )
+        stock = (
+            visible_containers(request.user)
+            .filter(compound=compound, trashed_at__isnull=True)
+            .exclude(status__in=["finished", "empty", "disposed"])
+        )
+        since = timezone.now() - timedelta(days=365)
+        last = (
+            self.get_queryset()
+            .filter(compound=compound, created_at__gte=since)
+            .exclude(status__in=[OrderStatus.DRAFT, OrderStatus.CANCELLED, OrderStatus.REJECTED])
+            .order_by("-created_at")
+            .first()
+        )
+        last_order = None
+        if last:
+            last_order = {
+                "number": last.number,
+                "date": last.created_at.date().isoformat(),
+                "supplier": str(last.supplier_id) if last.supplier_id else None,
+                "supplier_name": last.supplier.name if last.supplier_id else last.supplier_name,
+                "catalog_number": last.catalog_number,
+                "package_amount": str(last.package_amount),
+                "package_unit": last.package_unit,
+                "quantity": last.quantity,
+                "unit_price": str(last.unit_price) if last.unit_price is not None else None,
+                "currency": last.currency,
+                "purity": str(last.purity) if last.purity else None,
+                "grade": last.grade,
+                "cost_centre": str(last.cost_centre_id) if last.cost_centre_id else None,
+            }
+        return Response(
+            {
+                "compound": str(compound.id),
+                "name": compound.name,
+                "cas": compound.cas,
+                "smiles": compound.smiles,
+                "formula": compound.formula,
+                "in_stock": ContainerSerializer(
+                    stock[:10], many=True, context={"request": request}
+                ).data,
+                "last_order": last_order,
+            }
+        )
 
     def perform_update(self, serializer):
         order = serializer.instance

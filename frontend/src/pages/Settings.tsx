@@ -1,5 +1,5 @@
 /** Instance settings for administrators: bottle statuses (and more sections below). */
-import { ActionIcon, Badge, Button, Card, Group, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core'
+import { ActionIcon, Badge, Button, Card, Group, NumberInput, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core'
 import { IconPlus, IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -63,6 +63,46 @@ export function BottleStatuses() {
   )
 }
 
+export type SiteSettings = {
+  site_name: string; tagline: string; logo_url: string; accent_color: string; setup_profile: string; support_email: string
+  can_edit_admin: boolean; can_edit_branding: boolean
+  auto_approve_limit?: string | null; backup_frequency?: string; backup_keep?: number
+  last_backup_at?: string | null; last_backup_file?: string
+}
+
+export function useSiteSettings() {
+  return useQuery({ queryKey: ['site-settings'], queryFn: () => api<SiteSettings>('/api/site-settings/') })
+}
+
+function useSaveSite() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Partial<SiteSettings>) => patch<SiteSettings>('/api/site-settings/', body),
+    onSuccess: (d) => { qc.setQueryData(['site-settings'], d); qc.invalidateQueries({ queryKey: ['config'] }); notifyOk('Saved') },
+    onError: notifyError,
+  })
+}
+
+export function OrderApproval() {
+  const site = useSiteSettings()
+  const save = useSaveSite()
+  const [limit, setLimit] = useState<number | ''>('')
+  const current = site.data?.auto_approve_limit
+  return (
+    <Card withBorder>
+      <Title order={4} mb={4}>Orders: automatic approval</Title>
+      <Text size="sm" c="dimmed" mb="sm">Orders whose total is at or below this amount are approved as soon as they are submitted (the approver is not asked). Leave empty to approve every order by hand.</Text>
+      <Group align="end" gap="xs">
+        <NumberInput label="Approve automatically up to" min={0} decimalScale={2} w={220} placeholder={current ? String(current) : 'no automatic approval'}
+          value={limit} onChange={(x) => setLimit(x === '' ? '' : Number(x))} />
+        <Button onClick={() => save.mutate({ auto_approve_limit: limit === '' ? null : String(limit) })} loading={save.isPending}>Save</Button>
+        {current && <Button variant="subtle" color="gray" onClick={() => { setLimit(''); save.mutate({ auto_approve_limit: null }) }}>Turn off</Button>}
+      </Group>
+      <Text size="xs" mt={6}>Now: {current ? <b>up to {current}</b> : 'every order needs an approver'}.</Text>
+    </Card>
+  )
+}
+
 export default function Settings() {
   return (
     <Stack gap="lg">
@@ -70,6 +110,7 @@ export default function Settings() {
         <Title order={1} fz={32}>Settings</Title>
         <Text c="dimmed">For administrators of this CheMTlab instance.</Text>
       </div>
+      <OrderApproval />
       <BottleStatuses />
     </Stack>
   )

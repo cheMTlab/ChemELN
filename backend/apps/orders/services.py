@@ -102,6 +102,17 @@ def transition(order: Order, action: str, user, note: str = "", **fields) -> Ord
         order.status = S.APPROVED if can_approve(user, order) else S.SUBMITTED
         if order.status == S.APPROVED:
             order.decided_by, order.decided_at = user, now
+        else:
+            # small orders: approved automatically up to the limit an administrator set
+            from apps.core.models import SiteSettings
+
+            limit = SiteSettings.get().auto_approve_limit
+            total = order.total_price
+            if limit is not None and total is not None and total <= limit:
+                order.status, order.decided_at = S.APPROVED, now
+                note = (f"{note} " if note else "") + (
+                    f"Approved automatically (total {total} {order.currency} ≤ {limit})"
+                )
     elif action == "approve":
         cc = order.cost_centre
         total = order.total_price

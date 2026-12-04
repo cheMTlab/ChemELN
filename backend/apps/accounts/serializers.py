@@ -24,9 +24,11 @@ class MyMembershipSerializer(serializers.ModelSerializer):
 
 
 def effective_capabilities(user) -> list[str]:
+    """Staff have every capability except root (the distributor), which must be given."""
+    own = [c for c in (user.capabilities or []) if c in Capability.values]
     if user.is_staff:
-        return [c.value for c in Capability]
-    return [c for c in (user.capabilities or []) if c in Capability.values]
+        return [c.value for c in Capability if c != Capability.ROOT or c in own]
+    return own
 
 
 class MeSerializer(serializers.ModelSerializer):
@@ -93,6 +95,13 @@ class UserAdminSerializer(serializers.ModelSerializer):
     def validate_password(self, value):
         if value:
             validate_password(value)
+        return value
+
+    def validate_capabilities(self, value):
+        request = self.context["request"]
+        had = Capability.ROOT in (getattr(self.instance, "capabilities", None) or [])
+        if (Capability.ROOT in value) != had and not request.user.is_root:
+            raise serializers.ValidationError("Only root can give or take the root capability.")
         return value
 
     def validate_is_staff(self, value):
