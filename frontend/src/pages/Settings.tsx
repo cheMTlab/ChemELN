@@ -1,0 +1,76 @@
+/** Instance settings for administrators: bottle statuses (and more sections below). */
+import { ActionIcon, Badge, Button, Card, Group, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core'
+import { IconPlus, IconTrash } from '@tabler/icons-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+
+import { api, del, patch, post } from '../api/client'
+import type { StatusOption } from '../api/types'
+import { notifyError, notifyOk } from '../components/pickers'
+
+const MANTINE_COLORS = ['gray', 'red', 'pink', 'grape', 'violet', 'indigo', 'blue', 'cyan', 'teal', 'green', 'lime', 'yellow', 'orange', 'dark']
+
+export function BottleStatuses() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['container-statuses', 'all'], queryFn: () => api<StatusOption[]>('/api/container-statuses/?all=1') })
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['container-statuses'] }) }
+  const save = useMutation({
+    mutationFn: ({ id, ...body }: Partial<StatusOption> & { id: string }) => patch(`/api/container-statuses/${id}/`, body),
+    onSuccess: refresh, onError: notifyError,
+  })
+  const remove = useMutation({ mutationFn: (id: string) => del(`/api/container-statuses/${id}/`), onSuccess: refresh, onError: notifyError })
+  const [draft, setDraft] = useState({ label: '', color: 'gray' })
+  const add = useMutation({
+    mutationFn: () => post('/api/container-statuses/', {
+      key: draft.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40),
+      label: draft.label, color: draft.color, position: (q.data?.length ?? 0) + 1,
+    }),
+    onSuccess: () => { setDraft({ label: '', color: 'gray' }); notifyOk('Status added'); refresh() },
+    onError: notifyError,
+  })
+  return (
+    <Card withBorder>
+      <Title order={4} mb={4}>Bottle statuses</Title>
+      <Text size="sm" c="dimmed" mb="sm">Everyone can set a bottle's status. Rename the built-in ones, add your own, or hide those your lab does not use. "Almost finished (automatic)" is set by the system below 10% left.</Text>
+      <Table verticalSpacing={4}>
+        <Table.Thead><Table.Tr><Table.Th>Label</Table.Th><Table.Th>Colour</Table.Th><Table.Th>People can pick it</Table.Th><Table.Th>Counts as stock</Table.Th><Table.Th>Shown</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+        <Table.Tbody>
+          {(q.data ?? []).map((o) => (
+            <Table.Tr key={o.id}>
+              <Table.Td>
+                <TextInput size="xs" defaultValue={o.label} onBlur={(e) => e.target.value !== o.label && save.mutate({ id: o.id, label: e.target.value })} />
+                <Text size="10px" c="dimmed">{o.key}{o.is_system ? ' · built in' : ''}</Text>
+              </Table.Td>
+              <Table.Td>
+                <Group gap={6} wrap="nowrap">
+                  <Select size="xs" w={100} data={MANTINE_COLORS} value={o.color} allowDeselect={false} onChange={(v) => v && save.mutate({ id: o.id, color: v })} />
+                  <Badge color={o.color} variant="light" style={{ textTransform: 'none' }}>{o.label}</Badge>
+                </Group>
+              </Table.Td>
+              <Table.Td><Switch size="xs" checked={o.user_selectable} disabled={o.key === 'almost_finished_auto'} onChange={(e) => save.mutate({ id: o.id, user_selectable: e.currentTarget.checked })} /></Table.Td>
+              <Table.Td><Switch size="xs" checked={o.counts_as_stock} onChange={(e) => save.mutate({ id: o.id, counts_as_stock: e.currentTarget.checked })} /></Table.Td>
+              <Table.Td><Switch size="xs" checked={o.is_active} onChange={(e) => save.mutate({ id: o.id, is_active: e.currentTarget.checked })} /></Table.Td>
+              <Table.Td>{!o.is_system && <ActionIcon size="sm" variant="subtle" color="red" onClick={() => remove.mutate(o.id)} aria-label="Delete status"><IconTrash size={14} /></ActionIcon>}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+      <Group mt="sm" gap="xs" align="end">
+        <TextInput size="xs" label="New status" placeholder="e.g. Quarantined, Needs re-test" value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} />
+        <Button size="xs" leftSection={<IconPlus size={14} />} disabled={!draft.label.trim()} loading={add.isPending} onClick={() => add.mutate()}>Add</Button>
+      </Group>
+    </Card>
+  )
+}
+
+export default function Settings() {
+  return (
+    <Stack gap="lg">
+      <div>
+        <Title order={1} fz={32}>Settings</Title>
+        <Text c="dimmed">For administrators of this CheMTlab instance.</Text>
+      </div>
+      <BottleStatuses />
+    </Stack>
+  )
+}

@@ -153,6 +153,9 @@ class Run(BaseModel):
     )
     notes = models.CharField(max_length=500, blank=True)
     performed_at = models.DateTimeField(null=True, blank=True)
+    booked = models.JSONField(
+        default=dict, blank=True, help_text="{container id: amount booked, in the bottle's unit}"
+    )
 
     class Meta:
         ordering = ["campaign", "index"]

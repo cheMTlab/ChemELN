@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from django.conf import settings
 
-from apps.inventory.models import Container
+from apps.inventory.models import USABLE_STATUSES, Container
 from apps.inventory.units import IncompatibleUnits, convert, dimension
 from apps.orgs.permissions import visible_group_ids
 
@@ -159,7 +159,7 @@ def _entry(
 def stock(compound, groups) -> dict:
     """What the user's groups already have, so nobody orders what is on the shelf."""
     bottles = Container.objects.filter(
-        compound=compound, group__in=groups, status="available"
+        compound=compound, group__in=groups, status__in=USABLE_STATUSES, trashed_at__isnull=True
     ).select_related("location")
     total, unknown = Decimal(0), 0
     places = []

@@ -22,11 +22,53 @@ def generate_barcode() -> str:
 
 
 class ContainerStatus(models.TextChoices):
+    """Built-in statuses. Administrators can add more (StatusOption); these keys stay."""
+
     AVAILABLE = "available", "Available"
+    ALMOST_FINISHED_AUTO = "almost_finished_auto", "Almost finished (automatic)"
+    ALMOST_FINISHED = "almost_finished", "Almost finished (by user)"
+    IN_USE = "in_use", "In use by"
+    FINISHED = "finished", "Finished"
     BORROWED = "borrowed", "Borrowed / checked out"
-    EMPTY = "empty", "Empty"
+    EMPTY = "empty", "Empty"  # older records: same meaning as finished
     MISSING = "missing", "Missing"
     DISPOSED = "disposed", "Disposed"
+
+
+# still on the shelf and usable (reactions, screening, orders, sharing)
+USABLE_STATUSES = (
+    ContainerStatus.AVAILABLE,
+    ContainerStatus.ALMOST_FINISHED_AUTO,
+    ContainerStatus.ALMOST_FINISHED,
+    ContainerStatus.IN_USE,
+    ContainerStatus.BORROWED,
+)
+GONE_STATUSES = (ContainerStatus.FINISHED, ContainerStatus.EMPTY, ContainerStatus.DISPOSED)
+ALMOST_FINISHED_FRACTION = 0.10
+
+
+class StatusOption(BaseModel):
+    """A bottle status people can pick. The built-in ones are created by a migration; an
+    administrator can rename them, add new ones or hide the ones a lab does not use."""
+
+    key = models.SlugField(max_length=40, unique=True)
+    label = models.CharField(max_length=80)
+    color = models.CharField(max_length=20, default="gray")
+    position = models.PositiveSmallIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    is_system = models.BooleanField(default=False, help_text="Built in: cannot be deleted")
+    user_selectable = models.BooleanField(
+        default=True, help_text="Off for statuses only the system sets (almost finished, automatic)"
+    )
+    counts_as_stock = models.BooleanField(
+        default=True, help_text="Bottles with this status are still usable stock"
+    )
+
+    class Meta:
+        ordering = ["position", "label"]
+
+    def __str__(self) -> str:
+        return self.label
 
 
 class Container(BaseModel):
@@ -53,9 +95,24 @@ class Container(BaseModel):
         on_delete=models.SET_NULL,
         related_name="containers",
     )
-    status = models.CharField(
-        max_length=12, choices=ContainerStatus.choices, default=ContainerStatus.AVAILABLE
+    # any StatusOption key (built-in or added by an administrator)
+    status = models.CharField(max_length=40, default=ContainerStatus.AVAILABLE, db_index=True)
+    # what the system detected (e.g. below 10% left), shown next to a different user status
+    auto_status = models.CharField(max_length=40, blank=True)
+    auto_note = models.CharField(max_length=255, blank=True)
+    status_note = models.CharField(max_length=255, blank=True)
+    status_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
+    status_at = models.DateTimeField(null=True, blank=True)
+    in_use_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    # finished bottles with other bottles of the same compound go to the trash bin (kept forever)
+    trashed_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    trash_reason = models.CharField(max_length=255, blank=True)
+    # human label code by carbon count: C07-12 = 12th bottle of a C7 compound in this group
+    label_code = models.CharField(max_length=20, blank=True, db_index=True)
 
     amount = models.DecimalField(max_digits=14, decimal_places=4)
     initial_amount = models.DecimalField(max_digits=14, decimal_places=4, blank=True)
@@ -102,6 +159,8 @@ class Container(BaseModel):
             self.initial_amount = self.amount
         if not self.currency:
             self.currency = settings.CHEMTLAB["CURRENCY"]
+        if not self.label_code and self.compound_id and self.group_id:
+            self.label_code = next_label_code(self.compound, self.group_id)
         super().save(*args, **kwargs)
 
     @property
@@ -124,6 +183,26 @@ class Container(BaseModel):
         return ""
 
 
+def carbon_count(compound) -> int:
+    """Number of carbons from the formula (C, not Cl/Ca/Cs…); 0 for inorganics."""
+    import re
+
+    total = 0
+    for m in re.finditer(r"C(?![a-z])(\d*)", compound.formula or ""):
+        total += int(m.group(1) or 1)
+    return total
+
+
+def next_label_code(compound, group_id) -> str:
+    """C{carbons:02d}-{n}: the next number for that carbon count in the group (never reused)."""
+    prefix = f"C{carbon_count(compound):02d}-"
+    codes = Container.objects.filter(group_id=group_id, label_code__startswith=prefix).values_list(
+        "label_code", flat=True
+    )
+    nums = [int(c[len(prefix) :]) for c in codes if c[len(prefix) :].isdigit()]
+    return f"{prefix}{(max(nums) + 1) if nums else 1}"
+
+
 class EventKind(models.TextChoices):
     CREATED = "created", "Created"
     MOVED = "moved", "Moved"
@@ -131,6 +210,9 @@ class EventKind(models.TextChoices):
     ADJUSTED = "adjusted", "Amount corrected"
     OPENED = "opened", "Opened"
     STATUS = "status", "Status changed"
+    RETURNED = "returned", "Returned (booking reduced)"
+    TRASHED = "trashed", "Moved to the trash bin"
+    RESTORED = "restored", "Restored from the trash bin"
 
 
 class ContainerEvent(BaseModel):

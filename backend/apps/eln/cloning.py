@@ -16,6 +16,8 @@ import re
 from django.db import transaction
 
 from apps.chemistry.models import Compound
+from apps.inventory import booking
+from apps.inventory.models import USABLE_STATUSES
 
 from . import services
 from .models import ComponentRole, Experiment, ReactionComponent
@@ -86,7 +88,11 @@ def clone(
             role=c.role,
             position=c.position,
             compound=c.compound,
-            container=c.container if (c.container and c.container.status == "available") else None,
+            container=c.container
+            if (
+                c.container and c.container.status in USABLE_STATUSES and not c.container.trashed_at
+            )
+            else None,
             name=c.name,
             smiles=c.smiles,
             mw=c.mw,
@@ -124,6 +130,7 @@ def clone(
         )
     copy.save()
     services.recalculate(copy)
+    booking.sync_experiment(copy, user)  # the copy books its bottles like any reaction
     return copy
 
 

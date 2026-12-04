@@ -105,7 +105,7 @@ export default function NewContainer() {
           p_statements: draft.p_statements ?? [],
           pubchem_cid: draft.pubchem_cid ?? null,
           ...Object.fromEntries(
-            (['mp_low', 'mp_high', 'bp', 'bp_pressure_mbar', 'refractive_index', 'flash_point', 'solubility', 'properties_source'] as const)
+            (['mp_low', 'mp_high', 'bp', 'bp_pressure_mbar', 'refractive_index', 'flash_point', 'solubility', 'density', 'properties_source'] as const)
               .filter((k) => (draft as Record<string, unknown>)[k] != null)
               .map((k) => [k, (draft as Record<string, unknown>)[k]]),
           ),
@@ -262,6 +262,9 @@ export default function NewContainer() {
               <Text size="sm" mt="xs" c="dimmed">
                 {draft.structure ? 'Structure set ✓' : 'No structure (fine for mixtures)'}
                 {draft.formula && ` · ${draft.formula}`}
+                {busy && ' · looking it up in PubChem…'}
+                {(draft as Record<string, unknown>).density != null && ` · density ${(draft as Record<string, unknown>).density} g/mL`}
+                {(draft as Record<string, unknown>).bp != null && ` · bp ${(draft as Record<string, unknown>).bp} °C`}
               </Text>
               {draft.ghs_pictograms && (
                 <Hazards pictograms={draft.ghs_pictograms} signalWord={draft.signal_word} />

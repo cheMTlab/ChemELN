@@ -1,6 +1,5 @@
 import {
   Alert,
-  Badge,
   Button,
   Card,
   Grid,
@@ -20,6 +19,7 @@ import { useParams } from 'react-router-dom'
 
 import { ApiError, api } from '../api/client'
 import { type Container, type ContainerEvent, type Location, type Page, UNITS } from '../api/types'
+import { BottleStatusBadge, BottleStatusPicker, SdsLinks } from '../components/BottleStatus'
 import Hazards from '../components/Hazards'
 import { formatAmount } from '../components/context'
 import { PhysicalProperties, WeighBottle } from '../components/PhysicalProperties'
@@ -71,7 +71,7 @@ export default function ContainerDetail() {
         <div>
           <Title order={3}>{comp.name}</Title>
           <Text c="dimmed">
-            {c.barcode} · {comp.cas && `CAS ${comp.cas} · `}{comp.formula}
+            {c.label_code && <b>{c.label_code} · </b>}{c.barcode} · {comp.cas && `CAS ${comp.cas} · `}{comp.formula}
           </Text>
         </div>
         <Button variant="default"
@@ -80,6 +80,12 @@ export default function ContainerDetail() {
         </Button>
       </Group>
 
+      {c.trashed_at && (
+        <Alert color="gray" title="In the trash bin">
+          {c.trash_reason} ({new Date(c.trashed_at).toLocaleDateString()}). The record and its history are kept.{' '}
+          <Button size="compact-xs" variant="light" ml="xs" onClick={() => act.mutate({ path: 'restore', body: {} })}>Restore to the inventory</Button>
+        </Alert>
+      )}
       {c.storage_warning && <Alert color="orange">{c.storage_warning}</Alert>}
       {c.is_expired && <Alert color="red">This container expired on {c.expiry_date}.</Alert>}
       {act.isError && <Alert color="red">{errorText(act.error)}</Alert>}
@@ -95,7 +101,7 @@ export default function ContainerDetail() {
               <Table>
                 <Table.Tbody>
                   <Row label="Amount" value={`${formatAmount(c.amount, c.unit)} of ${formatAmount(c.initial_amount, c.unit)}`} />
-                  <Row label="Status" value={<Badge variant="light">{c.status}</Badge>} />
+                  <Row label="Status" value={<BottleStatusBadge c={c} withNotes />} />
                   <Row label="Location" value={[c.location_path, c.compartment].filter(Boolean).join(' · ') || '—'} />
                   <Row label="Group / owner" value={`${c.group_name} / ${c.owner_name || '—'}`} />
                   <Row label="Supplier" value={[c.supplier, c.catalog_number].filter(Boolean).join(' · ') || '—'} />
@@ -143,14 +149,11 @@ export default function ContainerDetail() {
 
             <Card withBorder>
               <Text fw={600} mb="xs">Status</Text>
-              <Group gap="xs">
-                {(['available', 'borrowed', 'missing', 'empty', 'disposed'] as const).map((s) => (
-                  <Button key={s} size="xs" variant={c.status === s ? 'filled' : 'default'}
-                    onClick={() => act.mutate({ path: 'status', body: { status: s } })}>
-                    {s}
-                  </Button>
-                ))}
-              </Group>
+              <BottleStatusPicker c={c} onChanged={(d) => { qc.setQueryData(['container', id], d); qc.invalidateQueries({ queryKey: ['container-events', id] }); qc.invalidateQueries({ queryKey: ['containers'] }) }} />
+            </Card>
+
+            <Card withBorder>
+              <SdsLinks c={c} onChanged={() => qc.invalidateQueries({ queryKey: ['container', id] })} />
             </Card>
           </Stack>
         </Grid.Col>

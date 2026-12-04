@@ -7,6 +7,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
+from apps.inventory import booking
 from apps.inventory.serializers import ContainerSerializer
 from apps.locations.models import Location
 from apps.orgs.permissions import GroupScopedPermission, visible_group_ids, writable_group_ids
@@ -537,6 +538,8 @@ class ComponentViewSet(viewsets.ModelViewSet):
         if "equivalents" in self.request.data:
             typed = ""  # equivalents typed: amounts follow from them
         services.recalculate(exp, typed=comp, typed_field=typed)
+        # bottles are booked out as soon as a row has an amount, whatever the status
+        booking.sync_experiment(exp, self.request.user)
 
     perform_create = _save
     perform_update = _save
@@ -544,8 +547,10 @@ class ComponentViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, comp):
         self._check(comp.experiment)
         exp = comp.experiment
+        booking.release_component(comp, self.request.user)
         comp.delete()
         services.recalculate(exp)
+        booking.sync_experiment(exp, self.request.user)
 
     @action(detail=True, methods=["post"])
     def register(self, request, pk=None):

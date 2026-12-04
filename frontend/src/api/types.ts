@@ -39,7 +39,13 @@ export interface Compound extends CompoundSummary {
   container_count?: number
 }
 
-export type ContainerStatus = 'available' | 'borrowed' | 'empty' | 'missing' | 'disposed'
+// built-in keys; administrators can add more (StatusOption)
+export type ContainerStatus = 'available' | 'almost_finished_auto' | 'almost_finished' | 'in_use' | 'finished' | 'borrowed' | 'empty' | 'missing' | 'disposed' | (string & {})
+
+export interface StatusOption {
+  id: string; key: string; label: string; color: string; position: number
+  is_active: boolean; is_system: boolean; user_selectable: boolean; counts_as_stock: boolean
+}
 
 export interface Container {
   id: string
@@ -52,6 +58,18 @@ export interface Container {
   location: string | null
   location_path: string
   status: ContainerStatus
+  status_label?: string
+  status_color?: string
+  auto_status?: string
+  auto_note?: string
+  status_note?: string
+  status_by_name?: string
+  status_at?: string | null
+  in_use_by_name?: string
+  trashed_at?: string | null
+  trash_reason?: string
+  label_code?: string
+  sds_links?: { url: string; label: string; added: boolean }[]
   amount: string
   initial_amount: string
   unit: string

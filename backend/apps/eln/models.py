@@ -262,6 +262,19 @@ class ReactionComponent(BaseModel):
         "inventory.Container", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     consumed = models.BooleanField(default=False, editable=False)
+    # booked out of `booked_container` automatically as soon as the row has an amount (whatever
+    # the reaction's status), in that bottle's unit; changes book the difference
+    booked_amount = models.DecimalField(
+        max_digits=14, decimal_places=4, null=True, blank=True, editable=False
+    )
+    booked_container = models.ForeignKey(
+        "inventory.Container",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        editable=False,
+    )
     notes = models.CharField(max_length=255, blank=True)
     # What actually happened at the bench (may differ from the plan above)
     used_mass_mg = models.FloatField(null=True, blank=True, help_text="Mass actually weighed")

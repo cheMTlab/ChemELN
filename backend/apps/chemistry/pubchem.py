@@ -122,6 +122,7 @@ PHYS_HEADINGS = {
     "Refractive Index": "n",
     "Flash Point": "fp",
     "Solubility": "sol",
+    "Density": "density",
 }
 
 
@@ -198,19 +199,34 @@ def parse_properties(sections: dict[str, dict]) -> dict:
     sol = _strings(sections.get("Solubility", {}))
     if sol:
         out["solubility"] = sol[0][:255]
+    for s in _strings(sections.get("Density", {})):
+        # "0.789 g/cu cm at 20 °C", "1.049 g/mL", "Relative density (water = 1): 0.79"
+        m = re.search(
+            r"(?<![\d.])(\d{1,2}\.\d{1,4})\s*(?:g\s*/\s*(?:cu\s*cm|cm3|cm\^3|mL|ml|cc))", s
+        ) or re.search(r"(?:density|water\s*=\s*1\)?:?)\s*:?\s*(\d{1,2}\.\d{1,4})", s, re.I)
+        if m and 0.3 <= float(m.group(1)) <= 25:
+            out["density"] = float(m.group(1))
+            break
     return out
 
 
+def _section(cid: int, heading: str) -> dict | None:
+    url = f"{BASE}/pug_view/data/compound/{cid}/JSON?heading={heading.replace(' ', '+')}"
+    try:
+        return fetch_json(url)
+    except Exception:  # noqa: BLE001 - properties are optional; never fail the lookup
+        return None
+
+
 def _physical(cid: int) -> dict:
-    sections = {}
-    for heading in PHYS_HEADINGS:
-        url = f"{BASE}/pug_view/data/compound/{cid}/JSON?heading={heading.replace(' ', '+')}"
-        try:
-            sections[heading] = fetch_json(url)
-        except NotFound:
-            continue
-        except Exception:  # noqa: BLE001, S112 - properties are optional; never fail the lookup
-            continue
+    # one request per property, all at once (they used to run one after another: slow)
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=len(PHYS_HEADINGS)) as pool:
+        got = dict(
+            zip(PHYS_HEADINGS, pool.map(lambda h: _section(cid, h), PHYS_HEADINGS), strict=True)
+        )
+    sections = {h: v for h, v in got.items() if v}
     props = parse_properties(sections)
     if props:
         props["properties_source"] = f"PubChem CID {cid}"
@@ -223,6 +239,20 @@ def _ghs(cid: int) -> dict:
         return parse_ghs(fetch_json(url))
     except NotFound:
         return parse_ghs({})
+
+
+def properties_by_smiles(smiles: str) -> dict:
+    """PubChem record (CID, name, SMILES…) for a structure. Raises LookupDisabled / NotFound."""
+    if not settings.CHEMTLAB["ALLOW_EXTERNAL_LOOKUPS"]:
+        raise LookupDisabled
+    key = f"pubchem:smiles:{smiles}"
+    if (hit := cache.get(key)) is not None:
+        return hit
+    props = _properties(smiles, "smiles")
+    if not props.get("CID"):
+        raise NotFound
+    cache.set(key, props, 60 * 60 * 24)
+    return props
 
 
 def structure_for(query: str) -> dict:
@@ -260,7 +290,16 @@ def lookup(query: str, kind: str = "auto") -> dict:
 
     props = _properties(query, kind)
     cid = props["CID"]
-    synonyms = _synonyms(cid)
+    # synonyms, hazards and physical properties in parallel
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_syn, f_ghs, f_phys = (
+            pool.submit(_synonyms, cid),
+            pool.submit(_ghs, cid),
+            pool.submit(_physical, cid),
+        )
+        synonyms, ghs, phys = f_syn.result(), f_ghs.result(), f_phys.result()
     cas = next((s for s in synonyms if CAS_PATTERN.match(s) and is_valid_cas(s)), "")
     if kind == "cas" and is_valid_cas(query):
         cas = query
@@ -274,8 +313,8 @@ def lookup(query: str, kind: str = "auto") -> dict:
         "inchikey": props.get("InChIKey", ""),
         "cas": cas,
         "synonyms": [s for s in synonyms[:15] if s != cas],
-        **_ghs(cid),
-        **_physical(cid),
+        **ghs,
+        **phys,
     }
     cache.set(cache_key, result, 60 * 60 * 24)
     return result

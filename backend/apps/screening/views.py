@@ -13,6 +13,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response as R
 
+from apps.inventory import booking
 from apps.orgs.permissions import GroupScopedPermission, visible_group_ids, writable_group_ids
 
 from . import analysis, design, relationships
@@ -108,6 +109,8 @@ class CampaignViewSet(viewsets.ModelViewSet):
         except ValueError as e:
             raise ValidationError({"detail": str(e)}) from e
         if d["replace"]:
+            for old in campaign.runs.filter(status=RunStatus.PLANNED):
+                booking.release_run(old, request.user)  # their bottles come back
             campaign.runs.filter(status=RunStatus.PLANNED).delete()
         if d["randomize_order"]:
             random.Random(d["seed"]).shuffle(points)  # noqa: S311 - run order, not security
@@ -128,6 +131,7 @@ class CampaignViewSet(viewsets.ModelViewSet):
                 )
             )
         Run.objects.bulk_create(runs)
+        booking.sync_campaign(campaign, request.user)  # every run books its bottles
         if campaign.status == "design":
             campaign.status = "running"
             campaign.save(update_fields=["status", "updated_at"])
@@ -210,6 +214,7 @@ class CampaignViewSet(viewsets.ModelViewSet):
                     if sug["extrapolation"]
                     else sug["purpose"],
                 )
+            booking.sync_campaign(c, request.user)
         return R(out)
 
     @extend_schema(request=serializers.Serializer)
@@ -346,15 +351,24 @@ class _ChildViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         self._check(serializer.validated_data["campaign"])
-        serializer.save()
+        obj = serializer.save()
+        self._rebook(obj.campaign)
 
     def perform_update(self, serializer):
         self._check(serializer.instance.campaign)
-        serializer.save()
+        obj = serializer.save()
+        self._rebook(obj.campaign)
 
     def perform_destroy(self, instance):
         self._check(instance.campaign)
+        campaign = instance.campaign
         instance.delete()
+        self._rebook(campaign)
+
+    def _rebook(self, campaign):
+        """Variables decide which bottle and how much each run takes: re-book the runs."""
+        if self.model is Variable:
+            booking.sync_campaign(campaign, self.request.user)
 
 
 class VariableViewSet(_ChildViewSet):
@@ -379,6 +393,8 @@ class RunViewSet(_ChildViewSet):
             exp = run_to_experiment(run, request.user)
         except CloneError as e:
             raise ValidationError({"detail": str(e)}) from e
+        run.refresh_from_db()
+        booking.sync_campaign(run.campaign, request.user)  # the entry now books it, not the run
         return R({"id": str(exp.id), "code": exp.code}, status=201)
 
     """Runs of a campaign (unpaginated: campaigns are a few hundred runs at most)."""
@@ -393,7 +409,8 @@ class RunViewSet(_ChildViewSet):
         idx = serializer.validated_data.get("index") or (
             (campaign.runs.aggregate(m=Max("index"))["m"] or 0) + 1
         )
-        serializer.save(index=idx, source=serializer.validated_data.get("source", "manual"))
+        run = serializer.save(index=idx, source=serializer.validated_data.get("source", "manual"))
+        booking.sync_campaign(run.campaign, self.request.user)
 
     def perform_update(self, serializer):
         self._check(serializer.instance.campaign)
@@ -403,3 +420,9 @@ class RunViewSet(_ChildViewSet):
         if run.status == RunStatus.DONE and not run.performed_at:
             run.performed_at = timezone.now()
         run.save()
+        booking.sync_campaign(run.campaign, self.request.user)
+
+    def perform_destroy(self, instance):
+        self._check(instance.campaign)
+        booking.release_run(instance, self.request.user)
+        instance.delete()

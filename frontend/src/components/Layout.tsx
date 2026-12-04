@@ -254,6 +254,9 @@ export default function Layout({ config }: { config: InstanceConfig }) {
                 </Box>
                 <Menu.Divider />
                 {me.data?.is_staff && (
+                  <Menu.Item onClick={() => navigate('/settings')}>Settings</Menu.Item>
+                )}
+                {me.data?.is_staff && (
                   <Menu.Item component="a" href="/admin/" target="_blank">
                     Django administration
                   </Menu.Item>

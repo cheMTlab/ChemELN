@@ -14,15 +14,16 @@ from apps.chemistry.models import Compound
 from apps.chemistry.views import SEARCH_PARAMS, apply_structure_search
 from apps.locations.models import Location
 from apps.orgs.models import ResearchGroup
-from apps.orgs.permissions import writable_group_ids
+from apps.orgs.permissions import IsStaffOrReadOnly, writable_group_ids
 
 from . import importer, labels, services
-from .models import Container, ContainerEvent, EventKind
+from .models import Container, ContainerEvent, EventKind, StatusOption
 from .serializers import (
     AdjustSerializer,
     ContainerEventSerializer,
     ContainerSerializer,
     MoveSerializer,
+    StatusOptionSerializer,
     StatusSerializer,
     UseSerializer,
     WeighSerializer,
@@ -30,7 +31,9 @@ from .serializers import (
 
 
 def visible_containers(user):
-    qs = Container.objects.select_related("compound", "group", "owner", "location")
+    qs = Container.objects.select_related(
+        "compound", "group", "owner", "location", "in_use_by", "status_by"
+    ).prefetch_related("compound__sds")
     if settings.CHEMTLAB["INVENTORY_VISIBILITY"] == "group" and not user.is_staff:
         qs = qs.filter(group__memberships__user=user).distinct()
     return qs
@@ -64,6 +67,14 @@ class ContainerViewSet(viewsets.ModelViewSet):
         p = self.request.query_params
         if barcode := p.get("barcode"):
             return qs.filter(barcode=barcode)
+        # the trash bin: finished bottles that left the inventory (kept for good)
+        qs = (
+            qs.filter(trashed_at__isnull=False)
+            if p.get("trash") in ("1", "true")
+            else qs.filter(trashed_at__isnull=True)
+        )
+        if code := p.get("label_code"):
+            qs = qs.filter(label_code__iexact=code)
         if any(p.get(k) for k in ("q", "substructure", "similar")):
             compounds = apply_structure_search(Compound.objects.all(), p, self._search_context)
             qs = qs.filter(compound__in=compounds)
@@ -173,10 +184,30 @@ class ContainerViewSet(viewsets.ModelViewSet):
     @extend_schema(request=StatusSerializer, responses=ContainerSerializer)
     @action(detail=True, methods=["post"], url_path="status")
     def set_status(self, request, pk=None):
-        return self._action(
-            request,
-            StatusSerializer,
-            lambda c, d: services.set_status(c, d["status"], request.user, d.get("note", "")),
+        """Anyone who can see the bottle may set its status (e.g. 'in use by me')."""
+        container = self.get_object()
+        ser = StatusSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            container = services.set_status(
+                container,
+                ser.validated_data["status"],
+                request.user,
+                ser.validated_data.get("note", ""),
+            )
+        except services.InventoryError as exc:
+            raise ValidationError({"detail": str(exc)}) from exc
+        return Response(ContainerSerializer(container, context={"request": request}).data)
+
+    @action(detail=True, methods=["post"])
+    def restore(self, request, pk=None):
+        """Back from the trash bin into the inventory."""
+        container = self.get_object()
+        self._check_write(container)
+        return Response(
+            ContainerSerializer(
+                services.restore(container, request.user), context={"request": request}
+            ).data
         )
 
     @extend_schema(responses=ContainerEventSerializer(many=True))
@@ -211,7 +242,9 @@ class ContainerViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"])
     def alerts(self, request):
         """Expired, expiring, peroxide re-test, low stock and storage conflicts in my groups."""
-        qs = Container.objects.select_related("compound", "group", "owner", "location")
+        qs = Container.objects.select_related("compound", "group", "owner", "location").filter(
+            trashed_at__isnull=True
+        )
         if not request.user.is_staff:
             qs = qs.filter(group__memberships__user=request.user).distinct()
         out = {}
@@ -254,3 +287,27 @@ def import_containers(request):
     )
     result = importer.import_rows(rows, group, request.user, ser.validated_data["dry_run"])
     return Response(asdict(result))
+
+
+class StatusOptionViewSet(viewsets.ModelViewSet):
+    """Bottle statuses: everyone reads; administrators rename, add, hide them. Built-in ones
+    cannot be deleted (hide them instead)."""
+
+    serializer_class = StatusOptionSerializer
+    permission_classes = [IsStaffOrReadOnly]
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = StatusOption.objects.all()
+        if self.request.query_params.get("all") not in ("1", "true"):
+            qs = qs.filter(is_active=True)
+        return qs
+
+    def perform_destroy(self, instance):
+        if instance.is_system:
+            raise ValidationError(
+                {"detail": "Built-in statuses cannot be deleted; hide them instead."}
+            )
+        if Container.objects.filter(status=instance.key).exists():
+            raise ValidationError({"detail": "Bottles still have this status; hide it instead."})
+        instance.delete()

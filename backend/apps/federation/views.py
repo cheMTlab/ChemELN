@@ -12,7 +12,7 @@ from rest_framework import authentication, exceptions, permissions, serializers,
 from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
 from rest_framework.response import Response
 
-from apps.inventory.models import Container, ContainerStatus
+from apps.inventory.models import USABLE_STATUSES, Container
 
 from . import zenodo
 from .models import Partner
@@ -95,7 +95,8 @@ def catalogue_results(q: str, limit: int = 50) -> list[dict]:
     rows = Container.objects.filter(
         compound__in=comps,
         group__share_with_partners=True,
-        status=ContainerStatus.AVAILABLE,
+        status__in=USABLE_STATUSES,
+        trashed_at__isnull=True,
     ).select_related("compound", "group__department__institution")
     agg: dict = defaultdict(lambda: {"amounts": defaultdict(float), "containers": 0})
     for c in rows:

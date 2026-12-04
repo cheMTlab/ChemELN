@@ -23,6 +23,7 @@ import Orders from './pages/orders/Orders'
 import CampaignPage from './pages/screening/CampaignPage'
 import Stocktake from './pages/Stocktake'
 import Studio from './pages/Studio'
+import Settings from './pages/Settings'
 import Tools from './pages/Tools'
 import Federation from './pages/Federation'
 import CmrRecord from './pages/CmrRecord'
@@ -80,6 +81,7 @@ export default function App() {
         <Route path="instruments" element={<Instruments />} />
         <Route path="studio" element={<Studio />} />
         <Route path="tools" element={<Tools />} />
+        <Route path="settings" element={<Settings />} />
         <Route path="network" element={<Federation />} />
         <Route path="safety/cmr" element={<CmrRecord />} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -64,6 +64,9 @@ def _draw_label(c: canvas.Canvas, container, x: float, y: float, w: float, h: fl
             c.drawString(tx, line_y, _fit(line, max_chars + 4))
     c.setFont("Courier-Bold", 7)
     c.drawString(tx, y + pad, container.barcode)
+    if container.label_code:  # the human code by carbon count, big and bold: C07-12
+        c.setFont("Helvetica-Bold", 10)
+        c.drawRightString(x + w - pad, y + pad, container.label_code)
 
 
 def render_labels(containers, layout: str = "roll-62x29") -> bytes:

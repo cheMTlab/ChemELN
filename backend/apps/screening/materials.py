@@ -11,7 +11,7 @@ import re
 from decimal import Decimal
 
 from apps.eln.models import ComponentRole
-from apps.inventory.models import ContainerStatus
+from apps.inventory.models import USABLE_STATUSES
 from apps.inventory.units import convert, dimension
 
 NONE_LABELS = {"none", "—", "-", "no additive", "without", "n/a", ""}
@@ -194,7 +194,9 @@ def _stock(user, compound_id: str, density: float | None) -> dict:
     from apps.inventory.views import visible_containers
 
     rows, mass_g, vol_ml = [], Decimal(0), Decimal(0)
-    qs = visible_containers(user).filter(compound=compound_id, status=ContainerStatus.AVAILABLE)
+    qs = visible_containers(user).filter(
+        compound=compound_id, status__in=USABLE_STATUSES, trashed_at__isnull=True
+    )
     for c in qs.select_related("location", "group")[:40]:
         rows.append(
             {

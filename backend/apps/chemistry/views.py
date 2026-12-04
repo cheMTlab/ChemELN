@@ -4,10 +4,11 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
-from apps.orgs.permissions import IsContributorOrReadOnly
+from apps.orgs.permissions import IsContributorOrReadOnly, writable_group_ids
 
 from . import pubchem, rdkit_utils, search
 from .models import Compound, SafetyDataSheet
@@ -124,12 +125,51 @@ class CompoundViewSet(viewsets.ModelViewSet):
         data["existing_id"] = str(existing.id) if existing else None
         return Response(data)
 
+    @action(
+        detail=True, methods=["post"], url_path="find-sds", permission_classes=[IsAuthenticated]
+    )
+    def find_sds(self, request, pk=None):
+        """Find the public safety summary (PubChem LCSS) by structure; only the structure (SMILES)
+        is sent, and only when external lookups are on."""
+        comp = self.get_object()
+        if not comp.pubchem_cid:
+            if not comp.smiles:
+                raise ValidationError({"detail": "No structure to look up."})
+            try:
+                props = pubchem.properties_by_smiles(comp.smiles)
+            except pubchem.LookupDisabled:
+                raise ValidationError(
+                    {"detail": "Looking up PubChem is switched off here: add the SDS link by hand."}
+                ) from None
+            except pubchem.NotFound:
+                raise ValidationError(
+                    {"detail": "PubChem has no record of this structure."}
+                ) from None
+            except OSError:
+                raise ValidationError({"detail": "PubChem could not be reached."}) from None
+            comp.pubchem_cid = props.get("CID")
+            comp.save(update_fields=["pubchem_cid", "updated_at"])
+        return Response(
+            {"url": f"https://pubchem.ncbi.nlm.nih.gov/compound/{comp.pubchem_cid}#datasheet=LCSS"}
+        )
+
+
+class AnyoneAddsSds(BasePermission):
+    """Everyone signed in may add an SDS (a link or a file); contributors change or remove."""
+
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+        if request.method in SAFE_METHODS or request.method == "POST":
+            return True
+        return request.user.is_staff or bool(writable_group_ids(request.user))
+
 
 class SafetyDataSheetViewSet(viewsets.ModelViewSet):
     queryset = SafetyDataSheet.objects.all()
     serializer_class = SafetyDataSheetSerializer
-    permission_classes = [IsContributorOrReadOnly]
-    parser_classes = [MultiPartParser, FormParser]
+    permission_classes = [AnyoneAddsSds]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
 
 
 class DepictInput(serializers.Serializer):

@@ -5,6 +5,7 @@ from . import stocktake, views
 
 router = DefaultRouter()
 router.register("containers", views.ContainerViewSet, basename="container")
+router.register("container-statuses", views.StatusOptionViewSet, basename="container-status")
 
 urlpatterns = [
     path("containers/import/", views.import_containers, name="container-import"),

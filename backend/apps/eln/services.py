@@ -13,7 +13,6 @@ from rdkit.Chem import rdChemReactions
 from apps.chemistry import rdkit_utils
 from apps.chemistry.common_names import common_name
 from apps.chemistry.models import Compound
-from apps.inventory import services as inventory
 from apps.inventory.models import Container, ContainerEvent, EventKind
 from apps.orgs.models import Role
 from apps.orgs.permissions import has_group_role
@@ -345,37 +344,20 @@ def remove_step(experiment: Experiment, n: int) -> None:
 
 @transaction.atomic
 def deduct_inventory(experiment: Experiment, user) -> list[str]:
-    """Book the amounts used out of the linked containers (once per row)."""
-    done = []
-    for c in experiment.components.select_related("container").filter(
-        container__isnull=False, consumed=False
-    ):
-        if c.role == ComponentRole.PRODUCT:
-            continue
-        unit = c.container.unit
-        # what was actually weighed or added wins over the planned amount
-        if c.used_volume_ml and (unit in ("mL", "L", "uL") or not c.used_mass_mg):
-            amount, amount_unit = Decimal(str(c.used_volume_ml)), "mL"
-        elif c.used_mass_mg:
-            amount, amount_unit = Decimal(str(c.used_mass_mg)), "mg"
-        elif unit in ("mL", "L", "uL") and c.volume_ml:
-            amount, amount_unit = Decimal(str(c.volume_ml)), "mL"
-        elif c.mass_mg:
-            amount, amount_unit = Decimal(str(c.mass_mg)), "mg"
-        elif c.volume_ml:
-            amount, amount_unit = Decimal(str(c.volume_ml)), "mL"
-        else:
-            raise ElnError(f"No amount for {c.name}.")
-        try:
-            inventory.use(c.container, amount, amount_unit, user, note=f"Used in {experiment.code}")
-        except inventory.InventoryError as exc:
-            raise ElnError(f"{c.name}: {exc}") from exc
-        c.consumed = True
-        c.save(update_fields=["consumed", "updated_at"])
-        done.append(c.container.barcode)
+    """Bring every row's booking up to date (bookings are automatic; this only re-checks).
+    Returns the barcodes of the bottles booked."""
+    from apps.inventory import booking
+
+    problems = booking.sync_experiment(experiment, user)
+    if problems:
+        raise ElnError("; ".join(problems))
     experiment.inventory_deducted = True
     experiment.save(update_fields=["inventory_deducted", "updated_at"])
-    return done
+    return [
+        c.booked_container.barcode
+        for c in experiment.components.select_related("booked_container")
+        if c.booked_container_id and c.booked_amount
+    ]
 
 
 @transaction.atomic

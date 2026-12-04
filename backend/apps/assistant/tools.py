@@ -8,6 +8,8 @@ import operator
 
 from django.db.models import Q
 
+from apps.inventory.models import USABLE_STATUSES
+
 SYSTEM_PROMPT = """You are the CheMTlab lab assistant, running offline on the institution's server.
 You help chemists and biologists with their electronic lab notebook, chemical inventory, orders,
 screening campaigns and calculations.
@@ -272,7 +274,11 @@ def t_search_inventory(a, user):
     from apps.inventory.views import visible_containers
 
     comps = text_filter(Compound.objects.all(), a.get("query", ""))
-    qs = visible_containers(user).filter(compound__in=comps).exclude(status="disposed")[:15]
+    qs = (
+        visible_containers(user)
+        .filter(compound__in=comps, trashed_at__isnull=True)
+        .exclude(status="disposed")[:15]
+    )
     return {
         "containers": [
             {
@@ -450,7 +456,9 @@ def t_structure_search(a, user):
         hits = list(search.substructure_filter(qs, smi)[:10])
     out = []
     for c in hits:
-        stock = Container.objects.filter(compound=c, status="available").count()
+        stock = Container.objects.filter(
+            compound=c, status__in=USABLE_STATUSES, trashed_at__isnull=True
+        ).count()
         out.append({"name": c.name, "cas": c.cas, "smiles": c.smiles, "bottles_in_stock": stock})
     return {"matches": out}
 

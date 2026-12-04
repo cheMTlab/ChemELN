@@ -134,7 +134,7 @@ def test_use_with_unit_conversion_and_empty(api, chemist, group, ethanol):
     assert res.status_code == 400  # incompatible unit
 
     res = api.post(f"/api/containers/{cid}/use/", {"amount": "750", "unit": "mg"}, format="json")
-    assert res.json()["status"] == "empty"
+    assert res.json()["status"] == "finished"
     kinds = [e["kind"] for e in api.get(f"/api/containers/{cid}/events/").json()]
     assert kinds.count("used") == 2
 

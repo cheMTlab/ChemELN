@@ -19,13 +19,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { api } from '../api/client'
 import type { Container, Page } from '../api/types'
+import { BottleStatusBadge, StatusFilter } from '../components/BottleStatus'
 import Hazards from '../components/Hazards'
 import StructureEditorModal from '../components/StructureEditorModal'
 import { formatAmount, useApp } from '../components/context'
-
-const STATUS_COLOR: Record<string, string> = {
-  available: 'green', borrowed: 'blue', empty: 'gray', missing: 'orange', disposed: 'dark',
-}
 
 export default function Inventory() {
   const { config } = useApp()
@@ -78,8 +75,14 @@ export default function Inventory() {
   return (
     <Stack>
       <Group justify="space-between">
-        <Title order={3}>Inventory</Title>
-        <Button component={Link} to="/inventory/new">Add container</Button>
+        <Title order={3}>{params.get('trash') ? 'Inventory trash bin' : 'Inventory'}</Title>
+        <Group gap="xs">
+          <Button variant={params.get('trash') ? 'filled' : 'default'} color="gray"
+            onClick={() => update({ trash: params.get('trash') ? null : '1' })}>
+            {params.get('trash') ? 'Back to the inventory' : 'Trash bin'}
+          </Button>
+          <Button component={Link} to="/inventory/new">Add container</Button>
+        </Group>
       </Group>
 
       <Group align="flex-end">
@@ -114,8 +117,14 @@ export default function Inventory() {
         </Group>
       )}
 
+      {params.get('trash') && (
+        <Text size="sm" c="dimmed">Finished bottles that left the inventory because the group had other bottles of the same compound. They are kept here for good, with their full history.</Text>
+      )}
       <Group justify="space-between">
-        <Text size="sm" c="dimmed">{results.data?.count ?? 0} containers</Text>
+        <Group gap="xs">
+          <Text size="sm" c="dimmed">{results.data?.count ?? 0} containers</Text>
+          <StatusFilter value={params.get('status')} onChange={(v) => update({ status: v })} />
+        </Group>
         <Menu>
           <Menu.Target>
             <Button size="xs" variant="default" disabled={!selected.size}>
@@ -160,7 +169,7 @@ export default function Inventory() {
                 <Table.Td>
                   <Text fw={500}>{c.compound_detail.name}</Text>
                   <Text size="xs" c="dimmed">
-                    {c.compound_detail.cas || c.compound_detail.formula} · {c.barcode}
+                    {c.label_code && <b>{c.label_code} · </b>}{c.compound_detail.cas || c.compound_detail.formula} · {c.barcode}
                   </Text>
                 </Table.Td>
                 <Table.Td>{formatAmount(c.amount, c.unit)}</Table.Td>
@@ -174,9 +183,8 @@ export default function Inventory() {
                     signalWord={c.compound_detail.signal_word} />
                 </Table.Td>
                 <Table.Td>
-                  <Badge color={c.is_expired ? 'red' : STATUS_COLOR[c.status]} variant="light">
-                    {c.is_expired ? 'expired' : c.status}
-                  </Badge>
+                  {c.is_expired && <Badge color="red" variant="light" mb={2}>expired</Badge>}
+                  <BottleStatusBadge c={c} />
                 </Table.Td>
               </Table.Tr>
             ))}
