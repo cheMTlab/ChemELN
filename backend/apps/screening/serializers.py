@@ -85,6 +85,12 @@ class CampaignSerializer(serializers.ModelSerializer):
     responses = ResponseSerializer(many=True, read_only=True)
     run_count = serializers.IntegerField(read_only=True, default=None)
     done_count = serializers.IntegerField(read_only=True, default=None)
+    source_code = serializers.CharField(source="source_experiment.code", read_only=True, default="")
+    source_title = serializers.CharField(
+        source="source_experiment.title", read_only=True, default=""
+    )
+    # the reaction to show: the campaign's own, else the one of the lab-book entry it screens
+    reaction_display = serializers.SerializerMethodField()
 
     class Meta:
         model = Campaign
@@ -95,6 +101,9 @@ class CampaignSerializer(serializers.ModelSerializer):
             "project",
             "notebook",
             "source_experiment",
+            "source_code",
+            "source_title",
+            "reaction_display",
             "owner",
             "owner_name",
             "title",
@@ -118,6 +127,34 @@ class CampaignSerializer(serializers.ModelSerializer):
         if group.id not in writable_group_ids(self.context["request"].user):
             raise serializers.ValidationError("You are not a member of this group.")
         return group
+
+    def get_reaction_display(self, obj) -> str:
+        if obj.reaction_smiles:
+            return obj.reaction_smiles
+        return obj.source_experiment.reaction_smiles if obj.source_experiment_id else ""
+
+    def validate_source_experiment(self, exp):
+        """A screen is always of a reaction in a lab book: any entry the user can read."""
+        if exp is None:
+            return exp
+        from apps.eln.permissions import can_read_notebook
+        from apps.orgs.permissions import visible_group_ids
+
+        user = self.context["request"].user
+        ok = user.is_staff or (
+            exp.group_id in visible_group_ids(user)
+            and (exp.notebook_id is None or can_read_notebook(user, exp.notebook))
+        )
+        if not ok:
+            raise serializers.ValidationError("You cannot read this lab-book entry.")
+        return exp
+
+    def validate(self, attrs):
+        if self.instance is None and not attrs.get("source_experiment"):
+            raise serializers.ValidationError(
+                {"source_experiment": "Link the campaign to the reaction it screens (lab book)."}
+            )
+        return attrs
 
     def validate_plate_format(self, value):
         from .design import PLATE_SHAPES

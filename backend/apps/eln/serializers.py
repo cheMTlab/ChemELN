@@ -121,6 +121,14 @@ class ComponentSerializer(serializers.ModelSerializer):
         source="container.barcode", read_only=True, default=""
     )
     container_left = serializers.SerializerMethodField()
+    container_place = serializers.SerializerMethodField()
+    container_label_code = serializers.CharField(
+        source="container.label_code", read_only=True, default=""
+    )
+    container_status = serializers.CharField(source="container.status", read_only=True, default="")
+    container_in_use_by = serializers.CharField(
+        source="container.in_use_by.display_name", read_only=True, default=""
+    )
     phys = serializers.SerializerMethodField()
     registered_barcode = serializers.CharField(
         source="registered_container.barcode", read_only=True, default=""
@@ -137,6 +145,10 @@ class ComponentSerializer(serializers.ModelSerializer):
             "container",
             "container_barcode",
             "container_left",
+            "container_place",
+            "container_label_code",
+            "container_status",
+            "container_in_use_by",
             "name",
             "smiles",
             "mw",
@@ -190,6 +202,16 @@ class ComponentSerializer(serializers.ModelSerializer):
         keys = ("mp_low", "mp_high", "bp", "bp_pressure_mbar", "flash_point", "refractive_index")
         data = {k: getattr(comp, k) for k in keys}
         return data if any(v is not None for v in data.values()) else None
+
+    def get_container_place(self, c) -> str:
+        """Where to find the bottle: location path and compartment (shelf, box, rack)."""
+        if not c.container:
+            return ""
+        parts = [
+            c.container.location.path if c.container.location_id else "",
+            c.container.compartment,
+        ]
+        return " · ".join(p for p in parts if p)
 
     def get_container_left(self, c) -> str:
         return f"{c.container.amount.normalize()} {c.container.unit}" if c.container else ""

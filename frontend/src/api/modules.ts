@@ -355,6 +355,9 @@ export interface Run {
   notes: string
 }
 export interface Campaign {
+  source_code?: string
+  source_title?: string
+  reaction_display?: string
   id: string
   group: string
   group_name: string

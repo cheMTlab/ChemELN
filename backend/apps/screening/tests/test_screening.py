@@ -69,10 +69,15 @@ def test_campaign_api(api, make_user, member_of, group):
     u = make_user()
     member_of(u)
     api.force_authenticate(u)
+    # a campaign always screens a lab-book reaction
+    src = api.post("/api/experiments/", {"group": str(group.id), "title": "Suzuki"}, format="json")
+    no_src = api.post("/api/campaigns/", {"group": str(group.id), "title": "Loose"}, format="json")
+    assert no_src.status_code == 400 and "source_experiment" in no_src.json()
     c = api.post(
         "/api/campaigns/",
         {
             "group": str(group.id),
+            "source_experiment": src.json()["id"],
             "title": "Suzuki opt",
             "equipment": "hte_plate",
             "plate_format": 24,

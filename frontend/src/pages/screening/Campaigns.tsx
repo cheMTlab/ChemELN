@@ -4,11 +4,12 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { api, post } from '../../api/client'
-import type { Campaign } from '../../api/modules'
+import type { Campaign, ExperimentSummary } from '../../api/modules'
 import type { Page } from '../../api/types'
 import { useApp } from '../../components/context'
 import { defaultGroup, fmtDate, GroupPicker, notifyError, StatusBadge } from '../../components/pickers'
 import { CampaignPreview } from '../../components/Previews'
+import { ReactionScheme } from '../../components/SmilesImage'
 
 export const EQUIPMENT = [
   { value: 'manual', label: 'Manual (flasks / vials)' },
@@ -42,8 +43,9 @@ export default function Campaigns() {
               <StatusBadge status={c.status} />
             </Group>
             <Text size="xs" c="dimmed" mb="xs">
-              {c.group_name} · {c.owner_name} · {fmtDate(c.created_at)}
+              {c.group_name} · {c.owner_name} · {fmtDate(c.created_at)}{c.source_code ? ` · screens ${c.source_code}` : ''}
             </Text>
+            {c.reaction_display && <ReactionScheme smiles={c.reaction_display} />}
             <Text size="sm" mb="xs" style={{ wordBreak: 'break-word' }}>
               {c.objective}
             </Text>
@@ -75,7 +77,15 @@ function NewCampaign({ opened, onClose }: { opened: boolean; onClose: () => void
   const { me } = useApp()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const [v, setV] = useState({ group: defaultGroup(me), title: '', objective: '', equipment: 'manual', plate_format: '96', reaction_smiles: '' })
+  const [v, setV] = useState({ group: defaultGroup(me), title: '', objective: '', equipment: 'manual', plate_format: '96', source_experiment: null as string | null })
+  // every screen is of a reaction in a lab book (anyone's you can read)
+  const [q, setQ] = useState('')
+  const exps = useQuery({
+    queryKey: ['experiments', 'pick', q],
+    queryFn: () => api<Page<ExperimentSummary>>(`/api/experiments/?page_size=30${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+    enabled: opened,
+  })
+  const chosen = exps.data?.results.find((e) => e.id === v.source_experiment)
   const create = useMutation({
     mutationFn: () => post<Campaign>('/api/campaigns/', { ...v, plate_format: Number(v.plate_format) }),
     onSuccess: (c) => {
@@ -90,14 +100,18 @@ function NewCampaign({ opened, onClose }: { opened: boolean; onClose: () => void
         <TextInput label="Title" required value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder="e.g. Suzuki coupling of 4-bromoanisole" />
         <GroupPicker value={v.group} onChange={(g) => setV({ ...v, group: g })} />
         <Textarea label="Objective" autosize value={v.objective} onChange={(e) => setV({ ...v, objective: e.target.value })} placeholder="Maximise yield above 90 % while keeping Pd ≤ 1 mol%" />
-        <TextInput label="Reaction SMILES (optional)" value={v.reaction_smiles} onChange={(e) => setV({ ...v, reaction_smiles: e.target.value })} placeholder="COc1ccc(Br)cc1.OB(O)c1ccccc1>>COc1ccc(-c2ccccc2)cc1" />
+        <Select label="Reaction being screened" description="A reaction in any lab book you can read: its reagents and amounts become the starting point" required searchable
+          placeholder="Type a code (NMT-12) or a title" onSearchChange={setQ} filter={({ options }) => options}
+          data={(exps.data?.results ?? []).map((e) => ({ value: e.id, label: `${e.code} · ${e.title} (${e.owner_name})` }))}
+          value={v.source_experiment} onChange={(id) => setV({ ...v, source_experiment: id })} nothingFoundMessage="No entry found" />
+        {chosen?.reaction_smiles && <ReactionScheme smiles={chosen.reaction_smiles} />}
         <Group grow>
           <Select label="Equipment" data={EQUIPMENT} value={v.equipment} onChange={(e) => e && setV({ ...v, equipment: e })} />
           {v.equipment === 'hte_plate' && (
             <Select label="Plate format" data={['6', '12', '24', '48', '96', '384']} value={v.plate_format} onChange={(p) => p && setV({ ...v, plate_format: p })} />
           )}
         </Group>
-        <Button onClick={() => create.mutate()} disabled={!v.title || !v.group}>
+        <Button onClick={() => create.mutate()} disabled={!v.title || !v.group || !v.source_experiment}>
           Create
         </Button>
       </Stack>

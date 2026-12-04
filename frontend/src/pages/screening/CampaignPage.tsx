@@ -97,9 +97,9 @@ export default function CampaignPage() {
         )}
       </div>
       <SummaryStrip c={c} runs={allRuns} />
-      {c.reaction_smiles && (
+      {(c.reaction_display || c.reaction_smiles) && (
         <Section id="scheme" title="Reaction scheme" summary="the reaction being screened" open={opened} toggle={toggle}>
-          <ReactionScheme smiles={c.reaction_smiles} />
+          <ReactionScheme smiles={c.reaction_display || c.reaction_smiles} />
         </Section>
       )}
       <Section id="setup" title="Variables & goals" summary={`${c.variables.length} variables · ${c.responses.length} responses${c.variables.length ? `: ${c.variables.map((v) => v.name).join(', ')}` : ''}`} open={opened} toggle={toggle}>

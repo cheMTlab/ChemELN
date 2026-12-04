@@ -35,6 +35,7 @@ import {
   IconShieldCheck,
   IconSignature,
   IconTrash,
+  IconMapPin,
 } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -49,6 +50,7 @@ import AssistantCard from '../../components/AssistantCard'
 import ReactionCost from './Cost'
 import { CloneDialog, ScreenDialog } from './CloneScreen'
 import { useFederationStatus, ZenodoDialog } from '../Federation'
+import GatherReagents from './GatherReagents'
 import LinkedCalculations from './LinkedCalculations'
 import { DataFiles, Discussion, Products, RegisterProduct, Section, TextBlock } from './parts'
 import ReactionSteps, { compoundNumbers, stepLabels } from './Steps'
@@ -92,6 +94,8 @@ export default function ExperimentPage() {
   const [verify, setVerify] = useState<null | { intact: boolean | null; content_hash: string }>(null)
   const [cloning, setCloning] = useState(false)
   const [screening, setScreening] = useState(false)
+  // 'Gather reagents' panel (handy on the phone), remembered across entries
+  const [gathering, setGathering] = useState(localStorage.getItem('ct-gather-on') === '1')
 
   const update = useMutation({
     mutationFn: (body: Partial<Experiment>) => patch<Experiment>(`/api/experiments/${id}/`, body),
@@ -130,6 +134,12 @@ export default function ExperimentPage() {
   const stepYields = Array.from({ length: nSteps }, (_, i) => stepLabels(e, i + 1).yield)
   const overall = stepYields.every((y) => y !== null) ? stepYields.reduce((a, y) => a * (y as number) / 100, 1) * 100 : null
   const linked = e.components.filter((c) => c.container && c.role !== 'product')
+  const toggleGather = () => {
+    const v = !gathering
+    setGathering(v)
+    localStorage.setItem('ct-gather-on', v ? '1' : '0')
+    if (v) setTimeout(() => document.getElementById('gather')?.scrollIntoView({ behavior: 'smooth' }), 50)
+  }
   const pendingDeduct = linked.filter((c) => !c.consumed)
 
   return (
@@ -190,6 +200,11 @@ export default function ExperimentPage() {
               )}
             </Menu.Dropdown>
           </Menu>
+          {linked.length > 0 && (
+            <Button variant={gathering ? 'filled' : 'light'} color="cyan" leftSection={<IconMapPin size={16} />} onClick={toggleGather}>
+              Gather reagents
+            </Button>
+          )}
           <Button variant="default" onClick={() => setCloning(true)}>Clone</Button>
           {e.reaction_smiles && canWrite && (
             <Button variant="light" onClick={() => setScreening(true)}>Screen this reaction</Button>
@@ -219,6 +234,11 @@ export default function ExperimentPage() {
 
       <Grid gutter={32}>
         <Grid.Col span={{ base: 12, xl: 8.5 }}>
+          {gathering && (
+            <Section id="gather" title="Gather reagents" subtitle="Where every bottle is. Scan each label: the bottle shows 'in use by you' for everyone else.">
+              <GatherReagents experimentId={e.id} components={e.components} />
+            </Section>
+          )}
           <Section
             id="reaction"
             title={nSteps > 1 ? `Reaction · ${nSteps} steps` : 'Reaction'}

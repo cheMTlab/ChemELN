@@ -56,9 +56,16 @@ def test_robot_plan_and_protocol(api, make_user, member_of, group):
     u = make_user()
     member_of(u)
     api.force_authenticate(u)
+    src = api.post("/api/experiments/", {"group": str(group.id), "title": "HTE"}, format="json")
     c = api.post(
         "/api/campaigns/",
-        {"group": str(group.id), "title": "HTE", "equipment": "hte_plate", "plate_format": 24},
+        {
+            "group": str(group.id),
+            "source_experiment": src.json()["id"],
+            "title": "HTE",
+            "equipment": "hte_plate",
+            "plate_format": 24,
+        },
         format="json",
     ).json()
     eq = api.post(
