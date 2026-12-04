@@ -48,6 +48,11 @@ class SiteSettings(models.Model):
         max_length=20, choices=SetupProfile.choices, default=SetupProfile.GROUP
     )
     support_email = models.EmailField(blank=True)
+    # a banner for everyone (maintenance, upgrades); root or administrators
+    announcement = models.CharField(max_length=500, blank=True)
+    announcement_level = models.CharField(
+        max_length=10, choices=[("info", "Info"), ("warning", "Warning")], default="info"
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

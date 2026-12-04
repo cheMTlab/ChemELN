@@ -38,6 +38,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { patch, post } from '../../api/client'
 import type { Component, ComponentRole, Experiment } from '../../api/modules'
 import { CompoundPicker, ContainerPicker, fmt, fmtDateTime, LocationPicker, notifyError, notifyOk } from '../../components/pickers'
+import { fileSize, LinkPath } from '../Instruments'
 import { SmilesImage } from '../../components/SmilesImage'
 import SpectrumViewer, { isSpectrumFile } from '../../components/SpectrumViewer'
 import Characterisation, { copyRich, siParagraph } from './Characterisation'
@@ -342,14 +343,15 @@ export function DataFiles({ e, editable, onChange }: { e: Experiment; editable: 
                 </Box>
                 <div style={{ minWidth: 0 }}>
                   <Text size="sm" fw={500} title={a.name} style={{ wordBreak: 'break-all' }}>{a.name}</Text>
-                  <Text size="xs" c="dimmed">{a.kind} · {(a.size / 1024).toFixed(1)} kB · {fmtDateTime(a.created_at)}</Text>
+                  <Text size="xs" c="dimmed">{a.kind} · {fileSize(a.size)}{a.link ? ' · linked, not uploaded' : ''} · {fmtDateTime(a.created_at)}</Text>
+                  {a.link && <LinkPath path={a.link} />}
                 </div>
               </Group>
               <Menu position="bottom-end">
                 <Menu.Target><ActionIcon variant="subtle" color="gray"><IconDots size={16} /></ActionIcon></Menu.Target>
                 <Menu.Dropdown>
                   {isSpectrumFile(a.name) && <Menu.Item leftSection={<IconChartLine size={14} />} onClick={() => setView(a.id)}>View spectrum</Menu.Item>}
-                  <Menu.Item leftSection={<IconDownload size={14} />} component="a" href={a.file} target="_blank">Download</Menu.Item>
+                  {a.file && <Menu.Item leftSection={<IconDownload size={14} />} component="a" href={a.file} target="_blank">Download</Menu.Item>}
                   <Menu.Label>SHA-256 {a.sha256.slice(0, 16)}…</Menu.Label>
                 </Menu.Dropdown>
               </Menu>

@@ -105,10 +105,15 @@ def transition(order: Order, action: str, user, note: str = "", **fields) -> Ord
         else:
             # small orders: approved automatically up to the limit an administrator set
             from apps.core.models import SiteSettings
+            from apps.core.profiles import current as profile_features
 
             limit = SiteSettings.get().auto_approve_limit
             total = order.total_price
-            if limit is not None and total is not None and total <= limit:
+            if not profile_features()["order_approval"]:
+                # single-user set-up: there is nobody else to ask
+                order.status, order.decided_at = S.APPROVED, now
+                note = (f"{note} " if note else "") + "Approved automatically (single user)"
+            elif limit is not None and total is not None and total <= limit:
                 order.status, order.decided_at = S.APPROVED, now
                 note = (f"{note} " if note else "") + (
                     f"Approved automatically (total {total} {order.currency} ≤ {limit})"

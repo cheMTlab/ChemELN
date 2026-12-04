@@ -88,6 +88,7 @@ export default function Login({ config }: { config: InstanceConfig }) {
           </form>
           <Text size="xs" c="dimmed" ta="center">
             v{config.version} · Your data stays on this institution&apos;s server.
+            {config.support_email && <> · Help: <a href={`mailto:${config.support_email}`}>{config.support_email}</a></>}
           </Text>
         </Stack>
       </Paper>

@@ -22,7 +22,9 @@ Capabilities are granted per person by a user manager or an instance admin. They
 | Safety officer | See all inventory and safety reports |
 | Inventory manager | Manage shared locations and any container |
 | Biosafety officer | See every group's strains and plasmids |
+| Lab manager | Draw the [lab maps](labs.md), place people at fume hoods and benches, handle reports |
+| Root (distributor) | Branding (name, logo, colour), set-up profile, announcements and a numbers-only overview; never the labs' records |
 
-**Instance administrators** (Django staff) hold every capability, can create sites and buildings, delete records, and open the Django admin.
+**Instance administrators** (Django staff) hold every capability except root (which must be given explicitly), can create sites and buildings, delete records, and open the Django admin.
 
 Accounts are never deleted, because records keep their author. Deactivate an account instead. Users can sign in with a password plus optional TOTP, or through institutional SSO.

@@ -237,10 +237,6 @@ def import_readings(
 # --- analysis --------------------------------------------------------------------------------
 
 
-def four_pl(x, bottom, top, ec50, hill):
-    return bottom + (top - bottom) / (1 + (x / ec50) ** hill)
-
-
 def fit_4pl(conc: list[float], resp: list[float]) -> dict | None:
     """Levenberg–Marquardt fit of the 4-parameter logistic in log-concentration space."""
     x = np.array(conc, float)

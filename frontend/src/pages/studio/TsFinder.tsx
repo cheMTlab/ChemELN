@@ -1,7 +1,7 @@
 /** "Find the TS": a four-step, touch-friendly guide. What you have → how to look for the TS →
  * tap the atoms → find it. The server scans, optimises and verifies the TS, follows it down to
  * the reaction complex and the product (quasi-IRC) and draws the profile. */
-import { Alert, Badge, Box, Button, Card, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Slider, Stack, Stepper, Text, ThemeIcon, UnstyledButton } from '@mantine/core'
+import { Accordion, Alert, Badge, Box, Button, Card, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Slider, Stack, Stepper, Text, ThemeIcon, UnstyledButton } from '@mantine/core'
 import { IconArrowsJoin, IconAtom2, IconBolt, IconBox, IconFlask, IconLink, IconMathFunction, IconRefresh, IconRotate360, IconTarget } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
@@ -13,12 +13,28 @@ import { useApp } from '../../components/context'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { energeticSpan, Profile } from './Mechanism'
 import { type Reactant, ReactantCard, useGeometry } from './ReactionBuilder'
-import { type Mol, type Move, NO_MOVE, parseXyzMol, placeBeside, placeComplex, placeConcerted, RADII, toXyz, transformFragment, type Vec } from './rxngeom'
+import { type Mol, type Move, NO_MOVE, parseXyzMol, bondChange, type Pair, placeBeside, placeForPairs, RADII, toXyz, transformFragment, type Vec } from './rxngeom'
 import Viewer3D, { ModeViewer } from './Viewer3D'
 import type { Locked } from './locked'
 
 type Start = 'pair' | 'single' | 'complex' | 'guess'
 type Approach = 'bond' | 'concerted' | 'dihedral' | 'direct'
+const MAX_PAIRS = 4
+
+/** What to tap for common reaction types. Atoms may be shared between bonds. */
+const GUIDE: { name: string; how: string }[] = [
+  { name: 'SN2', how: 'Nu···C (forms), then C–X (breaks): the carbon is in both bonds.' },
+  { name: 'SN1 / E1 (ionisation)', how: 'One molecule: C–X (breaks). Then a second search from the cation.' },
+  { name: 'E2', how: 'Base···H (forms), C–H (breaks), C–X (breaks). Two bonds are often enough: base···H and C–X.' },
+  { name: 'Radical addition (Giese)', how: 'R•···C of the alkene (forms). Use the radical tools on the reactant (doublet).' },
+  { name: '[2+1] carbene / nitrene', how: 'Carbene C···C1 and carbene C···C2 (both form): tap the carbene atom twice.' },
+  { name: 'Carbene C–H insertion', how: 'Carbene C···C and carbene C···H (form), C–H (breaks).' },
+  { name: '[2+2], [3+2], [4+2]', how: 'The two new σ bonds between the termini (both form).' },
+  { name: '[3,3] sigmatropic (Cope, Claisen)', how: 'One molecule: C1···C6 (forms) and C3–C4 (breaks).' },
+  { name: 'Electrocyclisation', how: 'One molecule: the two termini (forms). Start from the right s-cis/s-trans conformer.' },
+  { name: '1,2-shift, rearrangements', how: 'Migrating atom···new carbon (forms) and migrating atom–old carbon (breaks).' },
+  { name: 'Proton or H-atom transfer', how: 'H···acceptor (forms) and donor–H (breaks): H is in both bonds.' },
+]
 const SOLVENTS = ['acetonitrile', 'water', 'methanol', 'dmso', 'dmf', 'ch2cl2', 'chcl3', 'thf', 'toluene', 'benzene', 'hexane']
 
 function BigChoice({ icon, title, text, active, onClick, disabled }: { icon: ReactNode; title: string; text: string; active: boolean; onClick: () => void; disabled?: boolean }) {
@@ -63,7 +79,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const [taps, setTaps] = useState<number[]>([])
   const [d0, setD0] = useState(3.2)
   const [deg, setDeg] = useState(0)
-  const [end, setEnd] = useState<number | ''>('')
+  const [ends, setEnds] = useState<Record<number, number | ''>>({})
   const [solvent, setSolvent] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [finder, setFinderState] = useState<string | null>(() => localStorage.getItem('ct-ts-finder'))
@@ -75,21 +91,20 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const D = useMemo<Mol | null>(() => (extras >= 2 && gd.xyz ? parseXyzMol(gd.xyz, gd.charge, gd.mult) : null), [extras, gd.xyz, gd.charge, gd.mult])
   const nA = A?.sym.length ?? 0
   const nB = B?.sym.length ?? 0
-  useEffect(() => setTaps([]), [start, approach, ga.xyz, gb.xyz])
-  const needTaps = approach === 'bond' ? 2 : approach === 'direct' ? 2 : 4
+  useEffect(() => { setTaps([]); setEnds({}) }, [start, approach, ga.xyz, gb.xyz])
+  const isPairs = approach !== 'dihedral'
+  const maxPairs = approach === 'direct' ? 1 : MAX_PAIRS
+  const minTaps = approach === 'concerted' || approach === 'dihedral' ? 4 : 2
+  const pairs = useMemo<Pair[]>(() => (isPairs ? Array.from({ length: Math.floor(taps.length / 2) }, (_, k) => [taps[2 * k], taps[2 * k + 1]] as Pair) : []), [taps, isPairs])
 
   // the structure the user taps on
   const structure = useMemo(() => {
     if (!A) return null
     if (start !== 'pair') return { sym: A.sym, pos: transformFragment(A.pos, moves[0]) }
     if (!B) return null
-    let pos: Vec[]
-    if (taps.length >= 2) {
-      const a = taps[0], b = taps[1] - nA
-      pos = approach === 'concerted' && taps.length === 4
-        ? placeConcerted(A, B, a, b, taps[2], taps[3] - nA, d0, (deg * Math.PI) / 180)
-        : placeComplex(A, B, a, b, d0, (deg * Math.PI) / 180)
-    } else {
+    // A and B face each other along the bonds between them (head-on, apex or face to face)
+    let pos = pairs.length ? placeForPairs(A, B, pairs, d0, (deg * Math.PI) / 180) : null
+    if (!pos || pos.some((p) => p.some((x) => !Number.isFinite(x)))) {
       const w = Math.max(...A.pos.map((p) => p[0])) - Math.min(...B.pos.map((p) => p[0])) + 4
       pos = B.pos.map((p) => [p[0] + w, p[1], p[2]] as Vec)
     }
@@ -105,48 +120,60 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       all = [...all, ...placed]
     })
     return { sym, pos: all }
-  }, [A, B, C, D, start, taps, approach, d0, deg, nA, moves])
+  }, [A, B, C, D, start, pairs, d0, deg, moves])
   const xyz = structure ? toXyz(structure.sym, structure.pos, 'reaction complex') : ''
 
+  const fragOf = (i: number) => (i < nA ? 'A' : i < nA + nB ? 'B' : 'extra')
   const onTap = (i: number) => {
-    if (start === 'pair') {
-      const wantA = taps.length % 2 === 0
-      if (i >= nA + nB) { notifyError(new Error('The bond to scan is between A and B: the extra partners are spectators (move them with the arrows).')); return }
-      if (wantA !== i < nA) { notifyError(new Error(`Tap an atom of ${wantA ? 'A (left)' : 'B'} next`)); return }
+    if (!isPairs) {
+      // a dihedral: four different atoms
+      if (taps.length < 4 && taps.includes(i)) { notifyError(new Error('Pick four different atoms for a dihedral.')); return }
+      setTaps(taps.length >= 4 ? [i] : [...taps, i])
+      return
     }
-    setTaps(taps.length >= needTaps ? [i] : [...taps, i])
+    const full = taps.length >= maxPairs * 2
+    const next = full ? [i] : [...taps, i]
+    if (next.length % 2 === 0) {
+      const a = next[next.length - 2]
+      if (a === i) { notifyError(new Error('A bond needs two different atoms. (The same atom can be in several bonds, e.g. a carbene in a [2+1].)')); return }
+      if (pairs.some(([x, y]) => (x === a && y === i) || (x === i && y === a))) { notifyError(new Error('You already picked this bond.')); return }
+      // the first bond in a two-reactant search sets how A and B approach: it has to join them
+      if (start === 'pair' && next.length === 2 && !(fragOf(a) !== fragOf(i) && fragOf(a) !== 'extra' && fragOf(i) !== 'extra')) {
+        notifyError(new Error('Start with a bond between A and B (it sets how they approach); bonds inside a partner, like the C–X of an SN2, come next.'))
+        return
+      }
+    }
+    setTaps(next)
   }
-  // forming or breaking, and sensible distances
-  const coord = useMemo(() => {
-    if (!structure || taps.length < 2 || approach === 'dihedral') return null
-    const [a, b] = taps
-    const now = dist(structure.pos[a], structure.pos[b])
-    const bonded = (RADII[structure.sym[a]] ?? 0.8) + (RADII[structure.sym[b]] ?? 0.8)
-    const breaking = now < 1.3 * bonded
-    return { now: +now.toFixed(2), target: breaking ? +(now + 1.6).toFixed(2) : +(1.05 * bonded).toFixed(2), breaking }
-  }, [structure, taps, approach])
+  // each bond: forming or breaking, and a sensible end distance
+  const changes = useMemo(() => (structure ? pairs.map(([a, b]) => bondChange(structure.sym, structure.pos, a, b, RADII)) : []), [structure, pairs])
+  const coord = changes[0] ?? null
+  const endOf = (k: number) => Number(ends[k] || changes[k]?.target)
   const partners = start === 'pair' ? [ga, gb, ...(C ? [gc] : []), ...(D ? [gd] : [])] : [ga]
   const charge = partners.reduce((q, g) => q + g.charge, 0)
   const mult = partners.reduce((m, g) => m + g.mult - 1, 0) + 1
   const nudge = (k: keyof Move, v: number) => setMoves((ms) => ms.map((m, i) => (i === Number(frag) ? { ...m, [k]: m[k] + v } : m)))
   const label = (i: number) => (structure ? `${structure.sym[i]}${i + 1}` : '')
-  const ready = !!xyz && taps.length === needTaps
+  const ready = !!xyz && taps.length >= minTaps && (isPairs ? taps.length % 2 === 0 : taps.length === 4)
+  const describe = (k: number) => `${label(pairs[k][0])}···${label(pairs[k][1])} ${changes[k]?.breaking ? 'stretched' : 'brought together'} ${changes[k]?.now}→${endOf(k)} Å`
   const plan = !ready ? '' : approach === 'dihedral'
     ? `Rotate ${taps.map(label).join('–')} through 360°, optimise the TS at the top of the barrier, then follow it down to both minima.`
     : approach === 'direct'
       ? `Optimise your guess as a TS following ${label(taps[0])}···${label(taps[1])}, check it has one imaginary mode, then follow it down to both sides.`
-      : `${coord?.breaking ? 'Stretch' : 'Bring together'} ${label(taps[0])}···${label(taps[1])}${approach === 'concerted' ? ` and ${label(taps[2])}···${label(taps[3])}` : ''} from ${coord?.now} to ${end || coord?.target} Å, optimise the TS at the top, check it, then follow it down to the reaction complex and the product.`
+      : `Scan ${pairs.length > 1 ? 'together: ' : ''}${pairs.map((_, k) => describe(k)).join('; ')}. Then optimise the TS at the top, check it, and follow it down to the reaction complex and the product.`
 
   const run = useMutation({
     mutationFn: () => post<{ finder: string }>('/api/chem/ts-finder/', {
       title: title || (start === 'pair' ? `${ga.label} + ${gb.label}` : ga.label || 'Reaction'),
       complex_xyz: xyz,
       reactants: start === 'pair' ? partners.map((g) => ({ xyz: g.xyz, charge: g.charge, multiplicity: g.mult, label: g.label, smiles: g.smiles, keep_conformations: g.keep })) : [],
-      approach,
-      atoms: approach === 'concerted' ? [taps[0], taps[1]] : taps,
-      atoms2: approach === 'concerted' ? [taps[2], taps[3]] : [],
+      approach: approach === 'dihedral' || approach === 'direct' ? approach : pairs.length > 1 ? 'concerted' : 'bond',
+      atoms: isPairs ? pairs[0] : taps,
+      atoms2: approach !== 'direct' && pairs.length > 1 ? pairs[1] : [],
+      pairs: approach !== 'direct' && pairs.length > 1 ? pairs.map((pr, k) => ({ atoms: pr, start: changes[k].now, end: endOf(k) })) : [],
+      bonds: approach === 'direct' ? pairs : undefined,
       scan_start: approach === 'dihedral' ? -180 : coord?.now,
-      scan_end: approach === 'dihedral' ? undefined : Number(end || coord?.target),
+      scan_end: approach === 'dihedral' ? undefined : endOf(0),
       steps: 20, charge, multiplicity: mult, solvent: solvent ?? '',
     }),
     onSuccess: (r) => { setFinder(r.finder); setActive(3); notifyOk('Looking for the TS…'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
@@ -191,8 +218,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
 
         <Stepper.Step label="How to look for it?">
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mt="md">
-            <BigChoice icon={<IconLink />} title="Form or break a bond" text="Tap the two atoms. I'll work out whether it forms or breaks." active={approach === 'bond'} onClick={() => setApproach('bond')} disabled={start === 'guess'} />
-            <BigChoice icon={<IconMathFunction />} title="Two bonds at once" text="Concerted: Diels–Alder, [3+2], ene… tap two pairs of atoms." active={approach === 'concerted'} onClick={() => setApproach('concerted')} disabled={start === 'guess'} />
+            <BigChoice icon={<IconLink />} title="Bonds that form or break" text="Tap pairs of atoms: one bond (Giese, ionisation) or several (SN2, E2, 1,2-shift). I work out which form and which break." active={approach === 'bond'} onClick={() => setApproach('bond')} disabled={start === 'guess'} />
+            <BigChoice icon={<IconMathFunction />} title="Concerted, two or more bonds" text="Cycloadditions [2+1], [2+2], [3+2], [4+2], [3,3] shifts: tap at least two pairs. An atom may be in two bonds (carbenes)." active={approach === 'concerted'} onClick={() => setApproach('concerted')} disabled={start === 'guess'} />
             <BigChoice icon={<IconRotate360 />} title="Rotate around a bond" text="Atropisomers, amide or biaryl rotation: tap four atoms (a dihedral)." active={approach === 'dihedral'} onClick={() => setApproach('dihedral')} disabled={start === 'pair' || start === 'guess'} />
             <BigChoice icon={<IconBolt />} title="Optimise my guess directly" text="Skip the scan. Tap the two atoms of the bond that forms or breaks." active={approach === 'direct'} onClick={() => setApproach('direct')} disabled={start === 'pair'} />
           </SimpleGrid>
@@ -206,12 +233,33 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" mt="md">
             <Box>{xyz ? <Viewer3D xyz={xyz} labels highlight={taps} onPick={onTap} height={420} /> : <Alert>Choose the structure first.</Alert>}</Box>
             <Stack gap="sm">
-              <Text fw={600}>
-                {start === 'pair' ? (taps.length % 2 === 0 ? 'Tap an atom of A (left)…' : '…then the atom of B it bonds to') : `Tap ${needTaps} atoms`}
-                {' '}<Badge variant="light">{taps.length}/{needTaps}</Badge>
+              <Text fw={600} component="div">
+                {!isPairs ? 'Tap the four atoms of the dihedral'
+                  : taps.length % 2 === 1 ? '…then the atom it bonds to (or leaves)'
+                    : start === 'pair' && !taps.length ? 'Tap an atom of A, then the atom of B it bonds to'
+                      : pairs.length >= maxPairs ? 'All bonds picked' : pairs.length ? 'Tap another bond that changes, or go on' : 'Tap the first atom of a bond that forms or breaks'}
+                {' '}<Badge variant="light">{isPairs ? `${pairs.length} bond${pairs.length === 1 ? '' : 's'}` : `${taps.length}/4`}</Badge>
               </Text>
-              <Group gap={6}>{taps.map((t, k) => <Badge key={k} size="lg" variant="filled" style={{ textTransform: 'none' }}>{label(t)}</Badge>)}</Group>
-              <Button size="sm" variant="subtle" leftSection={<IconRefresh size={16} />} w="fit-content" onClick={() => setTaps([])}>Start again</Button>
+              <Group gap={6}>
+                {isPairs
+                  ? [...pairs.map((pr, k) => <Badge key={k} size="lg" variant="filled" color={changes[k]?.breaking ? 'orange' : 'blue'} style={{ textTransform: 'none' }}>{label(pr[0])}···{label(pr[1])} {changes[k]?.breaking ? 'breaks' : 'forms'}</Badge>),
+                    ...(taps.length % 2 ? [<Badge key="open" size="lg" variant="outline" style={{ textTransform: 'none' }}>{label(taps[taps.length - 1])}···?</Badge>] : [])]
+                  : taps.map((t, k) => <Badge key={k} size="lg" variant="filled" style={{ textTransform: 'none' }}>{label(t)}</Badge>)}
+              </Group>
+              <Group gap={4}>
+                <Button size="sm" variant="subtle" leftSection={<IconRefresh size={16} />} onClick={() => { setTaps([]); setEnds({}) }}>Start again</Button>
+                {taps.length > 0 && <Button size="sm" variant="subtle" color="gray" onClick={() => setTaps(taps.slice(0, taps.length % 2 ? -1 : -2))}>Undo last</Button>}
+              </Group>
+              {isPairs && approach !== 'direct' && (
+                <Accordion variant="contained" radius="md">
+                  <Accordion.Item value="guide">
+                    <Accordion.Control><Text size="sm" fw={500}>What to tap for my reaction?</Text></Accordion.Control>
+                    <Accordion.Panel>
+                      <Stack gap={4}>{GUIDE.map((g) => <Text key={g.name} size="xs"><b>{g.name}</b>: {g.how}</Text>)}</Stack>
+                    </Accordion.Panel>
+                  </Accordion.Item>
+                </Accordion>
+              )}
               {start === 'pair' && taps.length >= 2 && (
                 <Card withBorder padding="sm">
                   <Text size="sm" fw={500}>Distance between them: {d0.toFixed(1)} Å</Text>
@@ -245,10 +293,17 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                   </Group>
                 </Card>
               )}
-              {coord && approach !== 'direct' && (
+              {approach !== 'direct' && changes.length > 0 && (
                 <Card withBorder padding="sm">
-                  <Text size="sm">{coord.breaking ? 'Breaking' : 'Forming'} a bond: now {coord.now} Å</Text>
-                  <NumberInput size="md" label="End distance (Å)" step={0.05} decimalScale={2} placeholder={String(coord.target)} value={end} onChange={(x) => setEnd(x === '' ? '' : Number(x))} />
+                  <Text size="sm" fw={500} mb={4}>End distances (all bonds move together)</Text>
+                  <Stack gap={6}>
+                    {changes.map((c, k) => (
+                      <Group key={k} gap="xs" wrap="nowrap">
+                        <Text size="sm" w={150} component="div">{label(pairs[k][0])}···{label(pairs[k][1])} <Text span c="dimmed" size="xs">{c.breaking ? 'breaks' : 'forms'}, now {c.now} Å</Text></Text>
+                        <NumberInput size="sm" step={0.05} decimalScale={2} min={0.5} max={6} placeholder={String(c.target)} value={ends[k] ?? ''} onChange={(x) => setEnds({ ...ends, [k]: x === '' ? '' : Number(x) })} w={110} />
+                      </Group>
+                    ))}
+                  </Stack>
                 </Card>
               )}
               <Text size="sm" c="dimmed">Charge {charge}, multiplicity {mult}{mult > 1 ? ' (open shell, spin-polarised)' : ''}</Text>
@@ -267,7 +322,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 <Text fw={600} mb={4}>The plan</Text>
                 <Text>{plan || 'Go back and tap the atoms.'}</Text>
                 {start === 'pair' && <Text size="sm" c="dimmed" mt={4}>The separated reactants are optimised too, so the profile starts from A + B.</Text>}
-                <Text size="sm" c="dimmed" mt={4}>Every structure is checked: no imaginary mode for minima, exactly one for the TS (with automatic retries).</Text>
+                <Text size="sm" c="dimmed" mt={4}>Every structure is checked: no imaginary mode for minima, exactly one for the TS. If the search fails, it retries by itself once with other settings or slightly moved geometries (up to 10 min).</Text>
               </Paper>
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
                 <Select size="md" label="Solvent" placeholder="gas phase" clearable data={SOLVENTS} value={solvent} onChange={setSolvent} />
@@ -278,7 +333,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 <Button size="lg" radius="xl" leftSection={<IconTarget size={20} />} disabled={!ready} loading={run.isPending} onClick={() => run.mutate()}>Find the TS</Button>
               </Group>
             </Stack>
-          ) : <FinderProgress finder={finder} onNew={() => { setFinder(null); setActive(0); setTaps([]) }} />}
+          ) : <FinderProgress finder={finder} onNew={() => { setFinder(null); setActive(0); setTaps([]); setEnds({}) }} />}
         </Stepper.Step>
       </Stepper>
     </Stack>
@@ -286,7 +341,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
 }
 
 type Brief = { id: string; kind: string; status: string; error: string; imaginary: number | null; imaginary_freqs: number[]; verified: boolean | null; note: string; energy_eh: number | null }
-type Status = { stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null }
+type Status = { stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null; rescue?: { attempts: number; seconds: number; budget: number } }
 
 function FinderProgress({ finder, onNew }: { finder: string; onNew: () => void }) {
   const q = useQuery({ queryKey: ['finder', finder], queryFn: () => api<Status>(`/api/chem/ts-finder/${finder}/`), refetchInterval: (qq) => ((qq.state.data as Status | undefined)?.complete ? false : 5000) })
@@ -305,7 +360,9 @@ function FinderProgress({ finder, onNew }: { finder: string; onNew: () => void }
   ]
   const colour = (b: Brief[] | undefined) => (!b?.length ? 'gray' : b.some((x) => x.status === 'failed') ? 'red' : b.every((x) => x.status === 'done') ? 'teal' : 'blue')
   const sp = energies.data?.species ?? []
-  const tsB = s.ts?.[0]
+  const tsB = s.ts?.[s.ts.length - 1]
+  const rescue = q.data?.rescue
+  const rejected = s.ts_rejected ?? []
   return (
     <Stack gap="md" mt="md">
       <Group gap="xs">
@@ -315,6 +372,12 @@ function FinderProgress({ finder, onNew }: { finder: string; onNew: () => void }
           </Badge>
         ))}
       </Group>
+      {(rejected.length > 0 || !!rescue?.attempts) && (
+        <Text size="sm" c="dimmed">
+          {rejected.length > 0 && `${rejected.length} candidate${rejected.length === 1 ? '' : 's'} rejected (${rejected[rejected.length - 1].note.split('.')[0]}). `}
+          {!!rescue?.attempts && `Automatic rescue: ${rescue.attempts} extra attempt${rescue.attempts === 1 ? '' : 's'} with other settings or slightly moved geometries, ${Math.round(rescue.seconds / 60)} of ${rescue.budget / 60} min used.`}
+        </Text>
+      )}
       {tsB?.status === 'done' && (
         <Alert color={tsB.imaginary === 1 ? 'teal' : 'orange'} radius="lg">
           {tsB.imaginary === 1 ? `Transition state found: one imaginary mode at ${Math.abs(tsB.imaginary_freqs[0] ?? 0).toFixed(0)}i cm⁻¹.` : tsB.note || 'The TS search did not give a clean saddle point.'}

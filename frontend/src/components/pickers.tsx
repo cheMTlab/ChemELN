@@ -184,5 +184,9 @@ export const fmt = (x: number | null | undefined, digits = 3) =>
 export const fmtDate = (s: string | null | undefined) =>
   s ? new Date(s).toLocaleDateString() : ''
 
+/** "Ann Lee" → "AL", "bob@x.org" → "BX". */
+export const initialsOf = (n: string) =>
+  n.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('')
+
 export const fmtDateTime = (s: string | null | undefined) =>
   s ? new Date(s).toLocaleString() : ''

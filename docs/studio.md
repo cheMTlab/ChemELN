@@ -222,8 +222,8 @@ With `stda` and `xtb4stda` installed (official Linux binaries from github.com/gr
 ## Find a TS (step by step)
 **Calculations → Find a TS** finds a transition state in four touch-friendly steps:
 1. **What do you have?** Two reactants (draw, type or pick from your calculations), one molecule (intramolecular), a reaction complex you already computed, or a TS guess.
-2. **How to look for it?** Form or break a bond, two bonds at once (concerted cycloadditions), rotate around a bond (a dihedral), or optimise the guess directly.
-3. **Tap the atoms** in 3D. CheMTlab works out whether the bond forms or breaks and proposes the end distance; for two reactants, sliders set their distance and orientation.
+2. **How to look for it?** Bonds that form or break (one or several, concerted), rotate around a bond (a dihedral), or optimise the guess directly.
+3. **Tap the atoms** in 3D, two per bond, up to four bonds. CheMTlab works out whether each bond forms or breaks and proposes its end distance (editable per bond); for two reactants, sliders set their distance and orientation.
 4. **Find it.** One button runs the whole chain, each step starting by itself:
    - the separated reactants (for the profile);
    - a relaxed scan;
@@ -231,6 +231,33 @@ With `stda` and `xtb4stda` installed (official Linux binaries from github.com/gr
    - a check that this mode really moves the forming or breaking bond(s);
    - a quasi-IRC: the TS displaced along the imaginary mode both ways and optimised;
    - the minima labelled reaction complex and product, and the profile.
+
+### Any kind of reaction: what to tap
+An atom may be in more than one bond, which is what carbenes, nitrenes and other one-atom partners need. The placement of the two reactants follows the bonds you tap: one bond between A and B gives a head-on approach, two bonds sharing an atom an apex approach, two separate bonds a face-to-face approach. Bonds inside one partner (a breaking C–X, a migrating H) are scanned but do not change the placement.
+
+| Reaction | Tap |
+|---|---|
+| SN2 | Nu···C (forms), C···X (breaks) |
+| E2 | base···H (forms), C–H (breaks), C–X (breaks) |
+| E1 / SN1 | C–X (breaks), one molecule |
+| Giese / radical addition | radical C···alkene C |
+| [2+1] carbene or nitrene | carbene C···alkene C1, carbene C···alkene C2 (the same carbene atom twice) |
+| [2+2] | C1···C1′, C2···C2′ |
+| [4+2] Diels–Alder | diene C1···dienophile C1′, diene C4···dienophile C2′ |
+| [3+2] dipolar | dipole end 1···C1′, dipole end 2···C2′ |
+| [3,3] Cope / Claisen | C1···C6 (forms), C3–C4 (breaks), one molecule |
+| Electrocyclisation | the two termini (forms), one molecule |
+| 1,2-shift / rearrangement | migrating atom···new partner (forms), migrating atom–old partner (breaks) |
+| C–H insertion (carbene) | carbene C···C, carbene C···H (the same carbene atom twice) |
+
+### Retries when a search fails
+If the scan or the TS search fails (no maximum, a minimum instead of a TS, a TS whose mode does not move the bonds, a crashed job), CheMTlab tries once more, automatically, with different settings and slightly moved geometries:
+- the guess jittered by about 0.05 Å and followed along its lowest mode, with more P-RFO steps;
+- the forming bonds 0.1 Å shorter, then 0.1 Å longer;
+- an interpolated guess between the two highest scan points;
+- a failed scan re-run from a jittered start with fewer steps.
+
+These retries stop at 10 minutes of calculation in total and run only once per search: a search that has already been rescued does not start another round. The progress card shows each attempt and the time used.
 
 How CheMTlab avoids false TSs:
 - **The TS guess** is the last local maximum before the steepest energy drop, where the bond really forms. An earlier, higher maximum is usually a conformational change (e.g. a chain folding over) and is only a fallback.

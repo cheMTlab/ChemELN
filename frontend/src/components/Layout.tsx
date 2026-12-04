@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Alert,
   AppShell,
   Avatar,
   Badge,
@@ -39,25 +40,34 @@ import {
   IconWorld,
   IconShieldHalfFilled,
   IconHexagons,
+  IconMessages,
+  IconMap2,
+  IconBrush,
+  IconSpeakerphone,
   IconSparkles,
 } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { NavLink as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { logout } from '../api/auth'
 import { api, type InstanceConfig, type Me } from '../api/client'
 import { AssistantFab } from './AssistantCard'
 import NotificationBell from './NotificationBell'
+import { NewcomerPrompt } from '../pages/LabMaps'
 import CommandPalette from './CommandPalette'
 import { askAssistant, looksLikeQuestion, openFinder } from './assistantBus'
 import { looksLikeSmiles } from '../chem/smiles'
 
-type Link = { to: string; label: string; icon: ReactNode; exact?: boolean; match?: string[] }
+type Feature = keyof NonNullable<InstanceConfig['features']>
+type Link = { to: string; label: string; icon: ReactNode; exact?: boolean; match?: string[]; feature?: Feature; show?: 'root' }
 const I = { size: 18, stroke: 1.6 }
 
 const SECTIONS: { title: string; links: Link[] }[] = [
-  { title: '', links: [{ to: '/', label: 'Home', icon: <IconHome {...I} />, exact: true }] },
+  { title: '', links: [
+    { to: '/', label: 'Home', icon: <IconHome {...I} />, exact: true },
+    { to: '/messages', label: 'Messages', icon: <IconMessages {...I} />, feature: 'messages' },
+  ] },
   {
     title: 'Notebook',
     links: [
@@ -71,6 +81,7 @@ const SECTIONS: { title: string; links: Link[] }[] = [
     title: 'Chemistry',
     links: [
       { to: '/studio', label: 'Comp-chem studio', icon: <IconAtom2 {...I} /> },
+      { to: '/search', label: 'Structure search', icon: <IconHexagons {...I} /> },
       { to: '/tools', label: 'Lab tools', icon: <IconTool {...I} /> },
     ],
   },
@@ -94,9 +105,11 @@ const SECTIONS: { title: string; links: Link[] }[] = [
   {
     title: 'Lab',
     links: [
+      { to: '/labs', label: 'Lab maps', icon: <IconMap2 {...I} />, feature: 'lab_maps' },
       { to: '/people', label: 'People & permissions', icon: <IconUsers {...I} /> },
-      { to: '/network', label: 'Partner network', icon: <IconWorld {...I} /> },
+      { to: '/network', label: 'Partner network', icon: <IconWorld {...I} />, feature: 'partner_network' },
       { to: '/safety/cmr', label: 'CMR exposure record', icon: <IconShieldHalfFilled {...I} /> },
+      { to: '/instance', label: 'Instance & branding', icon: <IconBrush {...I} />, show: 'root' },
     ],
   },
 ]
@@ -107,6 +120,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [q, setQ] = useState('')
+  useEffect(() => { document.title = config.instance_name || 'CheMTlab' }, [config.instance_name])
   const me = useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me/') })
   const orders = useQuery({
     queryKey: ['orders', 'summary'],
@@ -159,18 +173,22 @@ export default function Layout({ config }: { config: InstanceConfig }) {
             <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
             <UnstyledButton onClick={() => navigate('/')}>
               <Group gap={8} wrap="nowrap">
-                <Box
-                  w={28}
-                  h={28}
-                  style={{
-                    borderRadius: 8,
-                    background: 'linear-gradient(135deg,#0071e3,#34c759)',
-                    display: 'grid',
-                    placeItems: 'center',
-                  }}
-                >
-                  <IconFlask2 size={17} color="white" stroke={2} />
-                </Box>
+                {config.logo_url ? (
+                  <img src={config.logo_url} alt="" style={{ height: 28, maxWidth: 120, objectFit: 'contain' }} />
+                ) : (
+                  <Box
+                    w={28}
+                    h={28}
+                    style={{
+                      borderRadius: 8,
+                      background: config.accent_color && config.accent_color !== '#0071e3' ? config.accent_color : 'linear-gradient(135deg,#0071e3,#34c759)',
+                      display: 'grid',
+                      placeItems: 'center',
+                    }}
+                  >
+                    <IconFlask2 size={17} color="white" stroke={2} />
+                  </Box>
+                )}
                 <Text fw={600} size="md" visibleFrom="xs">
                   {config.instance_name}
                 </Text>
@@ -270,6 +288,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
         </Group>
       </AppShell.Header>
       <CommandPalette editorKind={config.structure_editor} />
+      <NewcomerPrompt />
       <AppShell.Navbar p="sm" className="ct-navbar">
         <ScrollArea scrollbarSize={6}>
           {SECTIONS.map((s) => (
@@ -279,7 +298,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
                   {s.title}
                 </Text>
               )}
-              {s.links.map((l) => (
+              {s.links.filter((l) => (!l.feature || config.features?.[l.feature] !== false) && (l.show !== 'root' || me.data?.is_staff || me.data?.capabilities?.includes('root'))).map((l) => (
                 <NavLink
                   key={l.to}
                   className="ct-navlink"
@@ -306,6 +325,11 @@ export default function Layout({ config }: { config: InstanceConfig }) {
       </AppShell.Navbar>
       <AppShell.Main bg="white">
         <Box key={pathname.split('/').slice(0, 2).join('/')} className="ct-page" px={{ base: 'md', md: 40 }} py={{ base: 'md', md: 32 }} maw={1440} mx="auto">
+          {config.announcement && (
+            <Alert color={config.announcement_level === 'warning' ? 'orange' : 'blue'} variant="light" mb="md" icon={<IconSpeakerphone size={18} />}>
+              {config.announcement}
+            </Alert>
+          )}
           <Outlet context={{ config, me: me.data }} />
         </Box>
         <AssistantFab isStaff={!!me.data?.is_staff} />

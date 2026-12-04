@@ -6,6 +6,7 @@ from . import views
 router = DefaultRouter()
 router.register("instruments", views.InstrumentViewSet, basename="instrument")
 router.register("instrument-inbox", views.InboxViewSet, basename="instrument-inbox")
+router.register("watch-folders", views.WatchFolderViewSet, basename="watch-folder")
 
 urlpatterns = [
     path("instruments/upload/", views.instrument_upload, name="instrument-upload"),

@@ -23,6 +23,7 @@ urlpatterns = [
     path("chem/studies/<uuid:workflow>/", studio_views.study_results, name="study-results"),
     path("chem/photoredox/", studio_views.start_photoredox, name="photoredox"),
     path("chem/reaction-profile/", studio_views.start_reaction_profile, name="reaction-profile"),
+    path("chem/structure-search/", studio_views.structure_search, name="structure-search"),
     path("chem/ts-finder/", studio_views.start_finder, name="ts-finder"),
     path("chem/ts-finder/<uuid:finder>/", studio_views.finder_status, name="ts-finder-status"),
     path("chem/bde/", studio_views.start_bde, name="bde"),

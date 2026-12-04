@@ -22,6 +22,9 @@ Features that contact outside services are **off by default** and switched on pe
 - The encryption password is shown once at install time. Keep it off the server.
 - `./chemtlab backup --verify` checks repository integrity. Do a full restore test on a spare VM regularly.
 
+### Backups from the web page
+Administrators choose under **Settings → Backups** how often the lab books and the inventory are backed up (every day, week or month; **monthly** when nobody chooses) and how many backups are kept. Each backup is a zip in `CHEMTLAB_BACKUP_DIR`: every lab book in the same format as *Export* (so it can be imported again) and the whole inventory with its history. *Back up now* makes one immediately; old ones can be downloaded from the list. This comes on top of the server backup above.
+
 ## Audit trail
 Every change to compounds, locations and containers is stored as a historical version with the user and time (django-simple-history). Containers also keep a readable activity log (created, moved, used, status changes). Non-admins cannot delete containers; they mark them "disposed", so nothing disappears silently.
 

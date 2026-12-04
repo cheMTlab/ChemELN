@@ -153,6 +153,7 @@ export default function ExperimentPage() {
           <Group gap="xs" mb={4}>
             <Badge size="lg" variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{e.code}</Badge>
             {locked && <Badge size="lg" color="teal" leftSection={<IconLock size={12} />}>{e.witnessed_at ? 'Signed & witnessed' : 'Signed'}</Badge>}
+            {locked && !e.witnessed_at && config.features?.witness_required && <Badge size="lg" color="orange" variant="light">Witness needed</Badge>}
           </Group>
           <EditableTitle value={e.title} disabled={!editable} onSave={(title) => update.mutate({ title })} />
           <Text size="sm" c="dimmed" mt={4}>

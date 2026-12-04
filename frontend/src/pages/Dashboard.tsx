@@ -22,6 +22,7 @@ import { useApp } from '../components/context'
 import { fmtDateTime, StatusBadge } from '../components/pickers'
 import { ReactionScheme } from '../components/SmilesImage'
 import { CampaignPreview, ExperimentPreview } from '../components/Previews'
+import { MyTasks } from './Messages'
 
 type Brief = { id: string; code: string; title: string; status: string; owner: string; updated_at: string; reaction_smiles: string }
 type Dash = {
@@ -71,6 +72,8 @@ export default function Dashboard() {
         <Quick icon={<IconInbox />} label="Instrument inbox" color="cyan" onClick={() => navigate('/instruments')} />
         <Quick icon={<IconAtom2 />} label="Comp-chem studio" color="indigo" onClick={() => navigate('/studio')} />
       </SimpleGrid>
+
+      <MyTasks limit={5} />
 
       <div>
         <Text fz={22} fw={600} mb="md">Waiting for you</Text>

@@ -6,7 +6,8 @@ import { useState } from 'react'
 
 import { api, del, patch, post } from '../api/client'
 import type { StatusOption } from '../api/types'
-import { notifyError, notifyOk } from '../components/pickers'
+import { fmtDateTime, notifyError, notifyOk } from '../components/pickers'
+import { fileSize } from './Instruments'
 
 const MANTINE_COLORS = ['gray', 'red', 'pink', 'grape', 'violet', 'indigo', 'blue', 'cyan', 'teal', 'green', 'lime', 'yellow', 'orange', 'dark']
 
@@ -103,6 +104,50 @@ export function OrderApproval() {
   )
 }
 
+type Backup = { name: string; size: number; created: number }
+
+export function Backups() {
+  const site = useSiteSettings()
+  const save = useSaveSite()
+  const qc = useQueryClient()
+  const list = useQuery({ queryKey: ['backups'], queryFn: () => api<{ backups: Backup[]; folder: string }>('/api/backups/') })
+  const now = useMutation({
+    mutationFn: () => post<{ name: string }>('/api/backups/'),
+    onSuccess: (r) => { notifyOk(`Backup written: ${r.name}`); qc.invalidateQueries({ queryKey: ['backups'] }); qc.invalidateQueries({ queryKey: ['site-settings'] }) },
+    onError: notifyError,
+  })
+  const d = site.data
+  return (
+    <Card withBorder>
+      <Title order={4} mb={4}>Backups of the lab books and the inventory</Title>
+      <Text size="sm" c="dimmed" mb="sm">
+        One zip per backup: every lab book (re-importable, same format as Export) and the whole inventory (compounds, locations, bottles and their history).
+        The full database and files are also covered by the server backup (restic) when it is set up.
+      </Text>
+      <Group align="end" gap="xs">
+        <Select label="How often" w={180} data={[{ value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'monthly', label: 'Every month' }]}
+          value={d?.backup_frequency ?? 'monthly'} onChange={(f) => f && save.mutate({ backup_frequency: f })} />
+        <NumberInput label="Keep the last" suffix=" backups" min={1} max={365} w={170} value={d?.backup_keep ?? 12} onChange={(x) => typeof x === 'number' && x >= 1 && save.mutate({ backup_keep: x })} />
+        <Button variant="light" onClick={() => now.mutate()} loading={now.isPending}>Back up now</Button>
+      </Group>
+      <Text size="xs" mt={6}>Last backup: {d?.last_backup_at ? fmtDateTime(d.last_backup_at) : 'none yet'}{list.data?.folder ? ` · saved in ${list.data.folder}` : ''}</Text>
+      {!!list.data?.backups.length && (
+        <Table mt="sm" fz="sm">
+          <Table.Tbody>
+            {list.data.backups.map((b) => (
+              <Table.Tr key={b.name}>
+                <Table.Td>{fmtDateTime(new Date(b.created * 1000).toISOString())}</Table.Td>
+                <Table.Td>{fileSize(b.size)}</Table.Td>
+                <Table.Td ta="right"><Button size="compact-xs" variant="subtle" component="a" href={`/api/backups/${encodeURIComponent(b.name)}/`}>Download</Button></Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      )}
+    </Card>
+  )
+}
+
 export default function Settings() {
   return (
     <Stack gap="lg">
@@ -111,6 +156,7 @@ export default function Settings() {
         <Text c="dimmed">For administrators of this CheMTlab instance.</Text>
       </div>
       <OrderApproval />
+      <Backups />
       <BottleStatuses />
     </Stack>
   )

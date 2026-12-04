@@ -112,13 +112,6 @@ def depict_indices(mol: Chem.Mol, highlight: list[int] | None = None) -> str:
     return d.GetDrawingText()
 
 
-def _ff(mh, conf_id=-1):
-    if AllChem.MMFFHasAllMoleculeParams(mh):
-        props = AllChem.MMFFGetMoleculeProperties(mh)
-        return lambda: AllChem.MMFFGetMoleculeForceField(mh, props, confId=conf_id), "MMFF94"
-    return lambda: AllChem.UFFGetMoleculeForceField(mh, confId=conf_id), "UFF"
-
-
 def scan(structure: str, atoms: list[int], step: int = 10) -> dict:
     """Relaxed scan over 360° (MMFF94). Energies in kcal/mol relative to the minimum."""
     mol = read_any(structure)[0]

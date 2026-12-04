@@ -8,10 +8,13 @@ New-Item -ItemType Directory -Force -Path (Join-Path $data 'media') | Out-Null
 
 $env:DATABASE_URL = "sqlite:///$((Join-Path $data 'dev.sqlite3') -replace '\\','/')"
 $env:CHEMTLAB_MEDIA_ROOT = Join-Path $data 'media'
+$env:CHEMTLAB_BACKUP_DIR = Join-Path $data 'backups'
 $env:DJANGO_DEBUG = 'true'
 # CAS numbers / names not in your inventory are looked up in PubChem (only that term is sent).
 # Set to 'false' to keep every lookup on this machine.
 if (-not $env:CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS) { $env:CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS = 'true' }
+# local single-user set-up: instrument folders anywhere under your profile may be watched
+if (-not $env:CHEMTLAB_WATCH_ROOTS) { $env:CHEMTLAB_WATCH_ROOTS = $env:USERPROFILE }
 
 # optional programs, picked up when present in %USERPROFILE%\tools
 $tools = Join-Path $env:USERPROFILE 'tools'

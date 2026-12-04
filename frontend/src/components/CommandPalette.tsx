@@ -92,6 +92,7 @@ export default function CommandPalette({ editorKind }: { editorKind: string }) {
     if (looksLikeSmiles(q.trim())) {
       const enc = encodeURIComponent(q.trim())
       const icon = <IconHexagons size={16} />
+      out.push({ key: 'sall', label: 'Search this structure everywhere', hint: 'inventory, lab books, screening, plates, calculations', kind: 'Structure', icon, to: `/search?structure=${enc}&mode=similar` })
       out.push({ key: 'ssub', label: 'Bottles containing this substructure', hint: q.trim(), kind: 'Structure', icon, to: `/inventory?substructure=${enc}` })
       out.push({ key: 'ssim', label: 'Bottles with similar structures', hint: 'Tanimoto similarity', kind: 'Structure', icon, to: `/inventory?similar=${enc}` })
       out.push({ key: 'sexp', label: 'Experiments using this substructure', hint: 'any role in the reaction', kind: 'Structure', icon, to: `/eln?substructure=${enc}` })

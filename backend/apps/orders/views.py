@@ -70,7 +70,6 @@ class SupplierViewSet(viewsets.ModelViewSet):
     queryset = Supplier.objects.all()
     serializer_class = SupplierSerializer
     permission_classes = [InventoryEditorOrReadOnly]
-    pagination_class = None
 
 
 @extend_schema(parameters=[OpenApiParameter("compound", str)])

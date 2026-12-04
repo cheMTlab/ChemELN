@@ -12,6 +12,7 @@ urlpatterns = [
     path("api/", include("apps.orgs.urls")),
     path("api/", include("apps.chemistry.urls")),
     path("api/", include("apps.locations.urls")),
+    path("api/", include("apps.labs.urls")),
     path("api/", include("apps.inventory.urls")),
     path("api/", include("apps.orders.urls")),
     path("api/", include("apps.eln.urls")),

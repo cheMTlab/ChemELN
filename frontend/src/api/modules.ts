@@ -249,7 +249,8 @@ export interface InboxFile {
   id: string
   instrument: string
   instrument_name: string
-  file: string
+  file: string | null
+  link: string
   name: string
   size: number
   sha256: string
@@ -260,7 +261,8 @@ export interface InboxFile {
 }
 export interface Attachment {
   id: string
-  file: string
+  file: string | null
+  link: string
   name: string
   kind: string
   description: string
@@ -886,4 +888,20 @@ export interface PlasmidTracking {
   strains: { id: string; code: string; name: string; organism: string }[]
   enzymes: { id: string; code: string; name: string }[]
   summary: { stocks_available: number; stocks_total: number; verified: boolean; last_event: string }
+}
+
+export interface WatchFolder {
+  id: string
+  name: string
+  path: string
+  pattern: string
+  recursive: boolean
+  is_active: boolean
+  group: string | null
+  group_name: string
+  owner_name: string
+  last_scan: string | null
+  last_error: string
+  reachable: boolean
+  files_taken: number
 }

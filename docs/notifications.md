@@ -32,3 +32,10 @@ The Docker worker runs Celery beat, which sends reminders once a day. Without Ce
 ```
 0 7 * * *  docker compose exec -T backend python manage.py send_reminders
 ```
+
+## Group messages, @mentions and tasks
+Each research group has a message board (**Messages** in the menu).
+- Type **@** to pick someone from the group; **@all** calls in the whole group. The people mentioned get a notification (and an email if they have email notifications on).
+- Tick **This is a task** to make the message a task for the people mentioned, with an optional due date. They (or the author, or the PI) tick it off when done, and the author is told. Open tasks for you are listed on Home and at the top of the board.
+- Replies form a thread under the message; the author of the message is told about replies.
+- Viewers can read the board; members and above write. Only members of the group can be mentioned, and boards are private to their group.

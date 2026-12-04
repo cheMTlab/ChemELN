@@ -1,5 +1,4 @@
 import { Box, Text } from '@mantine/core'
-import { useEffect, useRef, useState } from 'react'
 import { useElementSize } from '@mantine/hooks'
 import { useQuery } from '@tanstack/react-query'
 
@@ -74,40 +73,26 @@ function Arrow({ above, below, caption }: { above?: string; below?: string; capt
 }
 
 const GAP = 12
-const MIN_SCALE = 0.7
 
-/** Structures, plus signs and arrows on one line, scaled together to fit the width
- *  (like a ChemDraw scheme). Only when it would get too small does it wrap instead. */
+/** Structures, plus signs and arrows always on one line (never wrapped onto a second line),
+ *  scaled together so the whole reaction fits the width, like a ChemDraw scheme. */
 export function Scheme({ tokens, bond = 24 }: { tokens: SchemeToken[]; bond?: number }) {
   const mols = tokens.filter((t): t is Extract<SchemeToken, { kind: 'mol' }> => t.kind === 'mol')
   const q = useDepictions(mols.map((m) => m.smiles), bond)
   const outer = useElementSize()
   const inner = useElementSize()
-  // Natural (one-line) width, measured only while laid out on one line, so switching to the
-  // wrapped layout cannot feed back into the decision.
-  const natural = useRef(0)
-  const [wrap, setWrap] = useState(false)
-  if (!wrap && inner.width) natural.current = inner.width
-  const key = tokens.map((t) => (t.kind === 'mol' ? t.smiles : t.kind)).join('|')
-  useEffect(() => setWrap(false), [key])
-  const fit = outer.width && natural.current ? outer.width / natural.current : 1
-  useEffect(() => {
-    if (!outer.width || !natural.current) return
-    setWrap(fit < MIN_SCALE)
-  }, [fit, outer.width])
-  const scale = wrap ? 1 : Math.min(1, fit)
+  const scale = outer.width && inner.width ? Math.min(1, outer.width / inner.width) : 1
   let i = 0
   const row = (
     <Box
       ref={inner.ref}
       style={{
         display: 'flex',
-        flexWrap: wrap ? 'wrap' : 'nowrap',
+        flexWrap: 'nowrap',
         alignItems: 'center',
         justifyContent: 'center',
         columnGap: GAP,
-        rowGap: 16,
-        width: wrap ? '100%' : 'max-content',
+        width: 'max-content',
       }}
     >
       {tokens.map((t, k) => {
@@ -134,10 +119,9 @@ export function Scheme({ tokens, bond = 24 }: { tokens: SchemeToken[]; bond?: nu
     </Box>
   )
   return (
-    <Box ref={outer.ref} style={{ width: '100%', overflow: 'hidden' }}>
-      {/* same element tree in both modes, so the size observers keep watching the right nodes */}
-      <Box style={{ height: !wrap && inner.height ? inner.height * scale : undefined, display: 'flex', justifyContent: 'center' }}>
-        <Box style={{ transform: wrap ? undefined : `scale(${scale})`, transformOrigin: 'top center', flexShrink: wrap ? 1 : 0, width: wrap ? '100%' : undefined }}>
+    <Box ref={outer.ref} style={{ width: '100%', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+      <Box style={{ height: inner.height ? inner.height * scale : undefined, display: 'flex', justifyContent: 'center' }}>
+        <Box style={{ transform: `scale(${scale})`, transformOrigin: 'top center', flexShrink: 0 }}>
           {row}
         </Box>
       </Box>

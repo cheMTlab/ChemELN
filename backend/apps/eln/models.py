@@ -319,7 +319,10 @@ def attachment_upload_to(instance, filename):
 
 class Attachment(BaseModel):
     experiment = models.ForeignKey(Experiment, on_delete=models.CASCADE, related_name="attachments")
-    file = models.FileField(upload_to=attachment_upload_to)
+    file = models.FileField(upload_to=attachment_upload_to, blank=True)
+    link = models.CharField(
+        max_length=1024, blank=True, help_text="A large file left where it is (path or URL)"
+    )
     name = models.CharField(max_length=255)
     kind = models.CharField(
         max_length=20, blank=True, help_text="e.g. NMR, MS, IR, HPLC, photo, other"

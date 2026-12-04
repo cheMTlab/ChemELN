@@ -193,12 +193,42 @@ def check_scan(o: dict, n_atoms: int | None = None) -> None:
             raise ValidationError({"options": "Give the start and end of the scan."}) from e
         if len(atoms) == 2 and not (0.5 <= min(a, b) and max(a, b) <= 6):
             raise ValidationError({"options": "Bond scans run between 0.5 and 6 Å."})
+    if len(atoms) == 2 and int(atoms[0]) == int(atoms[1]):
+        raise ValidationError({"options": "A bond needs two different atoms."})
     second = o.get("atoms2")
     if second:
         if len(atoms) != 2 or not isinstance(second, list) or len(second) != 2:
             raise ValidationError({"options": "A concerted scan pairs two bonds (2 + 2 atoms)."})
         if n_atoms is not None and any(not 0 <= int(x) < n_atoms for x in second):
             raise ValidationError({"options": "Scan atoms are outside the molecule."})
+    pairs = o.get("pairs") or []
+    if pairs:
+        _check_pairs([p.get("atoms") if isinstance(p, dict) else None for p in pairs], n_atoms)
+        for p in pairs:
+            try:
+                a, b = float(p["start"]), float(p["end"])
+            except (KeyError, TypeError, ValueError) as e:
+                raise ValidationError({"options": "Each bond needs a start and an end."}) from e
+            if not (0.5 <= min(a, b) and max(a, b) <= 6):
+                raise ValidationError({"options": "Bond scans run between 0.5 and 6 Å."})
+
+
+def _check_pairs(pairs, n_atoms=None):
+    """Bonds as atom pairs: two different atoms each, no bond twice. An atom may be in
+    several bonds (a carbene in a [2+1], the carbon of an SN2, the H of a proton transfer)."""
+    seen = set()
+    for pr in pairs:
+        if not isinstance(pr, list | tuple) or len(pr) != 2:
+            raise ValidationError({"options": "Each bond is a pair of atoms."})
+        i, j = int(pr[0]), int(pr[1])
+        if i == j:
+            raise ValidationError({"options": "A bond needs two different atoms."})
+        if n_atoms is not None and not (0 <= i < n_atoms and 0 <= j < n_atoms):
+            raise ValidationError({"options": "Scan atoms are outside the molecule."})
+        key = (min(i, j), max(i, j))
+        if key in seen:
+            raise ValidationError({"options": "The same bond is picked twice."})
+        seen.add(key)
 
 
 def _job_thermo(job, temperature, cutoff, concentration):
@@ -1562,6 +1592,17 @@ class FinderSerializer(serializers.Serializer):
     atoms2 = serializers.ListField(
         child=serializers.IntegerField(min_value=0), required=False, default=list, max_length=2
     )
+    # every bond that changes, with its own range (concerted, up to 4): {atoms, start, end}
+    pairs = serializers.ListField(
+        child=serializers.DictField(), required=False, default=list, max_length=4
+    )
+    # bonds to watch when optimising a TS guess directly
+    bonds = serializers.ListField(
+        child=serializers.ListField(child=serializers.IntegerField(min_value=0)),
+        required=False,
+        default=list,
+        max_length=4,
+    )
     scan_start = serializers.FloatField(required=False)
     scan_end = serializers.FloatField(required=False)
     steps = serializers.IntegerField(min_value=8, max_value=60, default=20)
@@ -1593,8 +1634,16 @@ def start_finder(request):
     need = {"bond": 2, "concerted": 2, "dihedral": 4}
     if approach in need and len(atoms) != need[approach]:
         raise ValidationError({"atoms": f"This approach needs {need[approach]} atoms."})
-    if approach == "concerted" and len(d["atoms2"]) != 2:
+    if approach == "concerted" and len(d["atoms2"]) != 2 and len(d["pairs"]) < 2:
         raise ValidationError({"atoms2": "Pick the second forming bond (2 atoms)."})
+    pair_list = [p.get("atoms") for p in d["pairs"]] or (
+        [atoms] + ([d["atoms2"]] if d["atoms2"] else []) if approach != "dihedral" else []
+    )
+    if approach != "dihedral" and pair_list:
+        try:
+            _check_pairs(pair_list + list(d["bonds"]) if approach == "direct" else pair_list, n)
+        except ValidationError as e:
+            raise ValidationError({"atoms": e.detail["options"]}) from e
     finder = str(uuid.uuid4())
     base = {
         "method": d["method"],
@@ -1609,11 +1658,9 @@ def start_finder(request):
     }
     bonds = []
     if approach in ("bond", "concerted"):
-        bonds.append(atoms)
-    if approach == "concerted":
-        bonds.append(d["atoms2"])
-    if approach == "direct" and len(atoms) == 2:
-        bonds.append(atoms)
+        bonds = [list(map(int, pr)) for pr in pair_list]
+    if approach == "direct":
+        bonds = [list(map(int, b)) for b in d["bonds"]] or ([atoms] if len(atoms) == 2 else [])
     specs = []
     for k, r in enumerate(d["reactants"]):
         rx = str(r.get("xyz", ""))
@@ -1673,7 +1720,18 @@ def start_finder(request):
                 "scan_steps": d["steps"],
             }
             if approach == "concerted":
-                scan["atoms2"] = d["atoms2"]
+                if len(d["pairs"]) > 1:
+                    scan["pairs"] = [
+                        {
+                            "atoms": [int(x) for x in p["atoms"]],
+                            "start": p["start"],
+                            "end": p["end"],
+                        }
+                        for p in d["pairs"]
+                    ]
+                    scan["atoms2"] = [int(x) for x in d["pairs"][1]["atoms"]]
+                else:
+                    scan["atoms2"] = d["atoms2"]
         check_scan(scan, n)
         specs.append(
             {
@@ -1702,3 +1760,37 @@ def finder_status(request, finder):
     from . import finder as f
 
     return Response(f.status(str(finder), request.user))
+
+
+@api_view(["GET", "POST"])
+def structure_search(request):
+    """Search a structure everywhere you may look: inventory, lab books, screening, plates
+    and your calculations. `structure` (SMILES, molfile, CAS resolved by the client),
+    `mode` exact | similar | substructure, `threshold` (similar, default 0.6), `areas`."""
+    from . import global_search, rdkit_utils
+
+    p = request.data if request.method == "POST" else request.query_params
+    structure = str(p.get("structure", "")).strip()
+    mode = str(p.get("mode", "similar"))
+    if mode not in ("exact", "similar", "substructure"):
+        raise ValidationError({"mode": "exact, similar or substructure"})
+    try:
+        threshold = min(1.0, max(0.2, float(p.get("threshold", 0.6))))
+    except (TypeError, ValueError):
+        threshold = 0.6
+    areas = [a for a in str(p.get("areas", "")).split(",") if a] or None
+    if not structure:
+        raise ValidationError({"structure": "Draw or paste a structure."})
+    from .resolve import resolve
+
+    try:
+        named = resolve(structure)  # a CAS number or a name → its structure
+        if named:
+            structure = named["structure"]
+        out = global_search.search(structure, mode, request.user, threshold, areas)
+        out["resolved"] = (
+            {"name": named.get("name", ""), "cas": named.get("cas", "")} if named else None
+        )
+        return Response(out)
+    except rdkit_utils.InvalidStructure as e:
+        raise ValidationError({"structure": str(e)}) from e

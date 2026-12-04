@@ -24,3 +24,8 @@ CHEMTLAB_AI_MODEL=qwen2.5:7b-instruct
 - **Privacy**: CheMTlab refuses to send data to a model server outside the local network unless `CHEMTLAB_AI_ALLOW_REMOTE=true`.
 
 **Without Docker** (a workstation or a small lab server): install Ollama from ollama.com, run `ollama pull qwen2.5:7b-instruct`, and set `CHEMTLAB_AI_URL=http://localhost:11434`. For administrators, the ✦ button stays visible when the assistant is off or the model server is not running, and it shows the steps that are still missing.
+
+## If answers look wrong or slow
+- **Wrong numbers** were traced to the amount calculator: models write purity as a fraction (`1`, `0.98`) or a percentage (`100`, `98`), and a fraction used to be read as a percentage, making masses 100× too large. The calculator now reads both and also takes molarity × volume for solutions; its result carries a ready-made `answer` ("7.305 g (125 mmol)") that the model is told to quote, so mg and g are not confused.
+- **The first question after a restart is slow** (about 30–60 s for a 7B model on a CPU): the model is loaded and the prompt cache is filled. The panel warms the model up when it opens; later questions reuse the cache. A GPU makes it a few seconds.
+- **Check the set-up**: administrators and root see the model, whether it is running and whether it is local under *Instance & branding*.

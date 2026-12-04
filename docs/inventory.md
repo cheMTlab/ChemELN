@@ -50,3 +50,10 @@ Enter the **tare** (empty bottle) once. After that, put the closed bottle on the
 ## Searching by structure
 - **Adding a bottle**: type a name, a CAS number or a **SMILES** (a SMILES searches by substructure), or **Draw structure**. A drawn structure that is already in the inventory is picked directly. Otherwise CheMTlab shows similar compounds you already have, so nothing is entered twice, and looks the structure up in PubChem (if external lookups are on) to fill in the name, CAS number, hazards and physical properties.
 - **Top search bar and Ctrl/Cmd+K**: type a SMILES (Enter searches bottles by substructure), or click the hexagon button to draw a molecule. You can then open bottles containing that substructure, bottles with similar structures, or experiments that use it.
+
+## Structure search everywhere
+**Structure search** (in the *Chemistry* menu, or *Search this structure everywhere* in the Ctrl/Cmd+K finder) looks for one structure in the inventory, the lab books, screening campaigns, plates & assays and your own calculations, showing only what you are allowed to see.
+- Type a SMILES, a CAS number or a name, or draw the structure.
+- **Exact**: the same compound (by InChIKey); stereoisomers are listed too, marked "stereo differs".
+- **Similar**: Tanimoto similarity of Morgan fingerprints, above a threshold you choose (60 % by default), best first.
+- **Contains**: everything containing the drawn fragment (SMARTS work too).

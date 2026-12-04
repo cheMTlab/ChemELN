@@ -30,7 +30,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, del, patch, post } from '../../api/client'
 import type { CostCentre, Order, OrderEvent, Supplier } from '../../api/modules'
 import { type Container, type Page, UNITS } from '../../api/types'
-import { can, hasRole, isPiAnywhere, useApp } from '../../components/context'
+import { can, hasRole, isPiAnywhere, useApp, writableGroups } from '../../components/context'
 import {
   CompoundPicker,
   defaultGroup,
@@ -324,6 +324,9 @@ function OrderForm({ onDone, initial, prefill }: { onDone: (id: string) => void;
             onSubmit={(mol: string) => { setByStructure(''); lookup.mutate(mol) }} />
         </Card>
       )}
+      {!initial && !writableGroups(me).length && (
+        <Alert color="orange">You are not in a research group yet, and every order is charged to a group. Ask your PI or an administrator to add you (People &amp; permissions), then order.</Alert>
+      )}
       <GroupPicker value={v.group} onChange={(g) => setV({ ...v, group: g, cost_centre: null })} />
       <SegmentedControl
         value={mode}
@@ -385,10 +388,10 @@ function OrderForm({ onDone, initial, prefill }: { onDone: (id: string) => void;
       <Checkbox label="Urgent" checked={v.urgency === 'urgent'} onChange={(e) => setV({ ...v, urgency: e.currentTarget.checked ? 'urgent' : 'normal' })} />
       <Textarea label="Justification / notes for the approver" autosize minRows={2} value={v.justification} onChange={(e) => setV({ ...v, justification: e.target.value })} />
       <Group>
-        <Button variant="default" onClick={() => save.mutate(false)} loading={save.isPending}>
+        <Button variant="default" onClick={() => save.mutate(false)} loading={save.isPending} disabled={!v.group}>
           Save draft
         </Button>
-        <Button onClick={() => save.mutate(true)} loading={save.isPending}>
+        <Button onClick={() => save.mutate(true)} loading={save.isPending} disabled={!v.group}>
           Submit for approval
         </Button>
       </Group>

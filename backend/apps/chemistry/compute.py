@@ -80,6 +80,32 @@ def scan_atoms(o: dict) -> tuple[str, list[int]]:
     return "dihedral", [int(x) for x in o.get("dihedral") or []]
 
 
+def scan_pairs(o: dict) -> list[tuple[tuple[int, int], float, float]]:
+    """All bonds of a distance scan as ((i, j), start, end): the main one, then "atoms2"
+    (older jobs, same range unless scan_start2/scan_end2) or the general "pairs" list."""
+    atoms = [int(x) for x in o.get("atoms") or []]
+    if len(atoms) != 2:
+        return []
+    start, end = float(o["scan_start"]), float(o["scan_end"])
+    out = [((atoms[0], atoms[1]), start, end)]
+    pairs = o.get("pairs") or []
+    if len(pairs) > 1:
+        for pr in pairs[1:]:
+            i, j = (int(x) for x in pr["atoms"])
+            out.append(((i, j), float(pr["start"]), float(pr["end"])))
+        return out
+    second = [int(x) for x in o.get("atoms2") or []]
+    if len(second) == 2:
+        out.append(
+            (
+                (second[0], second[1]),
+                float(o.get("scan_start2", start)),
+                float(o.get("scan_end2", end)),
+            )
+        )
+    return out
+
+
 def scan_input(o: dict) -> str:
     """xtb detailed input for a relaxed scan of a bond, angle or dihedral (1-based atoms)."""
     kind, atoms = scan_atoms(o)
@@ -90,18 +116,13 @@ def scan_input(o: dict) -> str:
         end = start + 360 if o.get("scan_end") in (None, "") else float(o["scan_end"])
     else:
         start, end = float(o["scan_start"]), float(o["scan_end"])
-    second = [int(x) for x in o.get("atoms2") or []]
-    if len(second) == 2 and kind == "distance":
-        # concerted scan of two bonds (cycloadditions): both distances change together
-        n2 = ",".join(str(x + 1) for x in second)
-        s2 = float(o.get("scan_start2", start))
-        e2 = float(o.get("scan_end2", end))
-        return (
-            "$constrain\n force constant=1.0\n"
-            f" distance: {nums},{start:.4f}\n distance: {n2},{s2:.4f}\n"
-            f"$scan\n mode=concerted\n 1: {start:.4f},{end:.4f},{steps}\n"
-            f" 2: {s2:.4f},{e2:.4f},{steps}\n$end\n"
-        )
+    coords = scan_pairs(o) if kind == "distance" else []
+    if len(coords) > 1:
+        # concerted scan of several bonds (cycloadditions, SN2, E2, [3,3]): each bond goes from
+        # its own start to its own end, all in the same number of steps
+        cons = "".join(f" distance: {i + 1},{j + 1},{a:.4f}\n" for (i, j), a, _ in coords)
+        scans = "".join(f" {k}: {a:.4f},{b:.4f},{steps}\n" for k, (_, a, b) in enumerate(coords, 1))
+        return f"$constrain\n force constant=1.0\n{cons}$scan\n mode=concerted\n{scans}$end\n"
     return (
         "$constrain\n force constant=1.0\n"
         f" {kind}: {nums},{start:.4f}\n"
@@ -770,7 +791,8 @@ def _run_ts_optimisation(job, work: Path) -> None:
 
     o = job.options or {}
     coordinate = [int(a) for a in o.get("ts_coordinate") or []] or None
-    res = tsopt.optimise_ts(job.input_xyz, run_xtb, work, coordinate=coordinate)
+    kw = {"max_iter": int(o["ts_max_iter"])} if o.get("ts_max_iter") else {}
+    res = tsopt.optimise_ts(job.input_xyz, run_xtb, work, coordinate=coordinate, **kw)
     job.input_xyz = res["xyz"]
     (work / "input.xyz").write_text(res["xyz"], encoding="utf-8")
     job.options = {

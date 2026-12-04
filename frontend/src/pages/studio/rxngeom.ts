@@ -81,6 +81,73 @@ export function placeConcerted(A: Mol, B: Mol, a: number, b: number, a2: number,
   })
 }
 
+/** One atom bonding to two atoms of the other partner at once: carbene or nitrene [2+1],
+ * cheletropic additions, a halonium or epoxidation-like approach. The apex sits d above the
+ * middle of the pair, along the pair's π normal, pointing its own substituents away.
+ * `apexInB`: the shared atom belongs to B (pair a, a2 in A); otherwise it is A's atom a and
+ * the pair (b, b2) belongs to B. Returns B's positions, turned by theta about the approach. */
+export function placeApex(A: Mol, B: Mol, apexInB: boolean, i: number, j: number, k: number, d: number, theta = 0): Vec[] {
+  const turn = (v: Vec, axis: Vec) => (theta ? rot(v, axis, theta) : v)
+  const orient = (from: Vec, to: Vec): ((v: Vec) => Vec) => {
+    const axis = cross(from, to)
+    const s = Math.hypot(...axis), c = dot(from, to)
+    if (s < 1e-6) {
+      if (c > 0) return (v) => v
+      const perp: Vec = Math.abs(from[0]) < 0.9 ? norm(cross(from, [1, 0, 0])) : norm(cross(from, [0, 1, 0]))
+      return (v) => rot(v, perp, Math.PI)
+    }
+    const ax = mul(axis, 1 / s), ang = Math.atan2(s, c)
+    return (v) => rot(v, ax, ang)
+  }
+  if (apexInB) {
+    // pair (i, j) in A, apex k in B
+    const mid = mul(add(A.pos[i], A.pos[j]), 0.5)
+    let n = pairNormal(A, i, j)
+    if (dot(sub(centroid(A.pos), mid), n) > 0) n = mul(n, -1)
+    let u = sub(centroid(B.pos), B.pos[k])
+    u = Math.hypot(...u) < 1e-3 ? [0, 0, 1] : norm(u)
+    const R = orient(u, n) // B's body points away from A
+    return B.pos.map((p) => add(add(mid, mul(n, d)), turn(R(sub(p, B.pos[k])), n)))
+  }
+  // apex i in A, pair (j, k) in B
+  let uA = sub(A.pos[i], centroid(A.pos))
+  uA = Math.hypot(...uA) < 1e-3 ? [0, 0, 1] : norm(uA)
+  const midB = mul(add(B.pos[j], B.pos[k]), 0.5)
+  let f = pairNormal(B, j, k)
+  if (dot(sub(centroid(B.pos), midB), f) > 0) f = mul(f, -1) // f points from B's face outwards
+  const R = orient(f, mul(uA, -1)) // the face looks back at the apex
+  return B.pos.map((p) => add(add(A.pos[i], mul(uA, d)), turn(R(sub(p, midB)), uA)))
+}
+
+export type Pair = [number, number]
+
+/** Lay B next to A for any set of bonds that change (atoms numbered A first, then B).
+ * Uses the bonds between A and B: one → head-on approach; two sharing an atom → apex
+ * approach ([2+1]); two separate → face to face ([2+2], [3+2], [4+2]). Bonds inside A or
+ * inside B (the C–X of an SN2, the C–H of an E2) do not move anything. */
+export function placeForPairs(A: Mol, B: Mol, pairs: Pair[], d: number, theta = 0): Vec[] | null {
+  const nA = A.sym.length
+  const inter = pairs
+    .map(([x, y]) => (x < nA && y >= nA ? [x, y - nA] : y < nA && x >= nA ? [y, x - nA] : null))
+    .filter((p): p is Pair => !!p)
+  if (!inter.length) return null
+  const [[a, b], second] = inter
+  if (!second) return placeComplex(A, B, a, b, d, theta)
+  const [a2, b2] = second
+  if (a === a2 && b === b2) return placeComplex(A, B, a, b, d, theta)
+  if (b === b2) return placeApex(A, B, true, a, a2, b, d, theta)
+  if (a === a2) return placeApex(A, B, false, a, b, b2, d, theta)
+  return placeConcerted(A, B, a, b, a2, b2, d, theta)
+}
+
+/** Typical bonded distance of two elements and whether a pair is now bonded (forming vs breaking). */
+export function bondChange(sym: string[], pos: Vec[], i: number, j: number, radii: Record<string, number>) {
+  const now = dist(pos[i], pos[j])
+  const bonded = (radii[sym[i]] ?? 0.8) + (radii[sym[j]] ?? 0.8)
+  const breaking = now < 1.3 * bonded
+  return { now: +now.toFixed(2), target: breaking ? +(now + 1.6).toFixed(2) : +(1.05 * bonded).toFixed(2), breaking }
+}
+
 /** Rotation about the approach axis that brings a second pair of atoms closest (concerted). */
 export function bestTheta(A: Mol, B: Mol, a: number, b: number, d: number, a2: number, b2: number) {
   let best = 0, bd = Infinity

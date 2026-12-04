@@ -23,6 +23,10 @@ import Orders from './pages/orders/Orders'
 import CampaignPage from './pages/screening/CampaignPage'
 import Stocktake from './pages/Stocktake'
 import Studio from './pages/Studio'
+import StructureSearch from './pages/StructureSearch'
+import Messages from './pages/Messages'
+import LabMaps from './pages/LabMaps'
+import Instance from './pages/Instance'
 import Settings from './pages/Settings'
 import Tools from './pages/Tools'
 import Federation from './pages/Federation'
@@ -80,6 +84,10 @@ export default function App() {
         <Route path="stocktake" element={<Stocktake />} />
         <Route path="instruments" element={<Instruments />} />
         <Route path="studio" element={<Studio />} />
+        <Route path="search" element={<StructureSearch />} />
+        <Route path="messages" element={<Messages />} />
+        <Route path="labs" element={<LabMaps />} />
+        <Route path="instance" element={<Instance />} />
         <Route path="tools" element={<Tools />} />
         <Route path="settings" element={<Settings />} />
         <Route path="network" element={<Federation />} />

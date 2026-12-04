@@ -11,8 +11,13 @@
 
    The agent is at `tools/chemtlab-agent.py`. It uploads each file once the file has stopped changing, and remembers what it has sent. The server also skips duplicates by checksum.
 
+## Watched folders (no agent)
+When the server can read the instrument PCs' export folders (a network share, or the same machine), add them under **Instrument inbox → Watched folders**: a path, an optional file pattern (e.g. `*.jdx`) and whether to look in sub-folders. New files are picked up every minute, matched to experiments the same way, and the rest go to the inbox.
+- **Large files** (over 10 MB, e.g. raw LC-MS or crystallography data) are **linked by path**, not copied, so the database stays small. The agent does the same (`--max-upload-mb 10`, `--link-base` for the path other computers see).
+- **Security**: only folders under `CHEMTLAB_WATCH_ROOTS` can be watched (any folder for administrators when it is empty), and never the server's own data, media or backup folders.
+
 ## Where files go
-- If a file name contains a **notebook code**, for example `AB-0042_1H.jdx`, the file is attached to that experiment. The experiment must not be signed and must belong to the instrument's group.
+- If a file name **or a folder name** contains a **notebook code**, for example `AB-0042_1H.jdx` or `AB-0042/fid`, the file is attached to that experiment. The experiment must not be signed and must belong to the instrument's group.
 - Every other file waits in the **inbox**, where anyone in the group can attach it to an experiment or ignore it.
 - Use **New token** to revoke a lost token. The old token stops working immediately.
 

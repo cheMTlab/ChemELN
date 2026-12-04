@@ -1,0 +1,62 @@
+"""Root (the distributor): branding, set-up profile, announcement, numbers-only overview."""
+
+import pytest
+
+from apps.core.models import SiteSettings
+
+pytestmark = pytest.mark.django_db
+
+
+def test_overview_is_numbers_only_and_restricted(api, make_user, member_of, group):
+    root = make_user("root@example.org", capabilities=["root"])
+    member = make_user("m@example.org")
+    member_of(member)
+    api.force_authenticate(member)
+    assert api.get("/api/instance-overview/").status_code == 403
+    api.force_authenticate(root)
+    r = api.get("/api/instance-overview/").json()
+    assert r["counts"]["users"] == 2 and r["counts"]["groups"] == 1
+    # nothing that names people or records
+    flat = str(r)
+    assert "m@example.org" not in flat and "Synthesis Lab" not in flat
+
+
+def test_announcement_and_profile_features(api, make_user):
+    admin = make_user("admin@example.org", is_staff=True)
+    root = make_user("root@example.org", capabilities=["root"])
+    plain = make_user("p@example.org")
+    api.force_authenticate(plain)
+    assert api.patch("/api/site-settings/", {"announcement": "x"}, format="json").status_code == 403
+    api.force_authenticate(admin)
+    r = api.patch(
+        "/api/site-settings/",
+        {"announcement": "Upgrade on Friday 18:00", "announcement_level": "warning"},
+        format="json",
+    )
+    assert r.status_code == 200
+    cfg = api.get("/api/config/").json()
+    assert cfg["announcement"] == "Upgrade on Friday 18:00" and cfg["features"]["messages"]
+    api.force_authenticate(root)
+    api.patch("/api/site-settings/", {"setup_profile": "single_user"}, format="json")
+    f = api.get("/api/config/").json()["features"]
+    assert not f["messages"] and not f["order_approval"] and not f["lab_maps"]
+    assert SiteSettings.get().setup_profile == "single_user"
+
+
+def test_single_user_orders_are_approved_on_submit(api, make_user, member_of, group, compound):
+    SiteSettings.objects.update_or_create(pk=1, defaults={"setup_profile": "single_user"})
+    u = make_user()
+    member_of(u)
+    api.force_authenticate(u)
+    o = api.post(
+        "/api/orders/",
+        {
+            "group": str(group.id),
+            "compound": str(compound("EtOH", "CCO").id),
+            "package_amount": 1,
+            "package_unit": "L",
+        },
+        format="json",
+    ).json()
+    r = api.post(f"/api/orders/{o['id']}/transition/", {"action": "submit"}, format="json")
+    assert r.json()["status"] == "approved"

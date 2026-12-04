@@ -228,6 +228,7 @@ class AttachmentSerializer(serializers.ModelSerializer):
             "id",
             "experiment",
             "file",
+            "link",
             "name",
             "kind",
             "description",
@@ -237,6 +238,11 @@ class AttachmentSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["size", "sha256", "name"]
+
+    def validate(self, data):
+        if not self.instance and not data.get("file") and not data.get("link"):
+            raise serializers.ValidationError({"file": "Upload a file or give a link."})
+        return data
 
 
 class CommentSerializer(serializers.ModelSerializer):

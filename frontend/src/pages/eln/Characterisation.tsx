@@ -429,7 +429,7 @@ export default function Characterisation({ p, editable, onSave, attachments, num
         </Card>
       )}
       <Modal opened={!!viewing} onClose={() => setViewing(null)} size="xl" title={viewing?.name}>
-        {viewing && (isSpectrumFile(viewing.name) ? <SpectrumViewer attachmentId={viewing.id} /> : <Button component="a" href={viewing.file} target="_blank">Download</Button>)}
+        {viewing && (isSpectrumFile(viewing.name) ? <SpectrumViewer attachmentId={viewing.id} /> : (viewing.file ? <Button component="a" href={viewing.file} target="_blank">Download</Button> : <Text size="sm">Large file, kept at: <code>{viewing.link}</code></Text>))}
       </Modal>
     </Stack>
   )

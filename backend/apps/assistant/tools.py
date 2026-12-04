@@ -21,6 +21,7 @@ Rules:
   user to read the SDS. You are an aid, not a substitute for a risk assessment.
 - For prices use compare_prices; never invent prices. For structures use structure_search.
 - Give volumes only for liquids (or solutions); solids are weighed, so give the mass.
+- When a tool returns an "answer" field, quote its number and unit exactly (mg vs g matters).
 - Be concise; use short bullet points and units. If data is missing, say what is missing."""
 
 
@@ -80,14 +81,18 @@ def _defs() -> list[dict]:
         ),
         fn(
             "molar_amounts",
-            "Mass/volume for an amount: give mmol and molar mass (and density for liquids).",
+            "Mass (and volume for liquids) for an amount of substance. Give the molar mass and "
+            "either mmol, or molarity_M with volume_ml for a solution. Density in g/mL for "
+            "neat liquids; purity in % (default 100).",
             {
+                "mw": {"type": "number", "description": "g/mol"},
                 "mmol": {"type": "number"},
-                "mw": {"type": "number"},
-                "density": {"type": "number"},
-                "purity": {"type": "number"},
+                "molarity_M": {"type": "number", "description": "mol/L of the solution"},
+                "volume_ml": {"type": "number", "description": "mL of solution to make"},
+                "density": {"type": "number", "description": "g/mL"},
+                "purity": {"type": "number", "description": "% (e.g. 98)"},
             },
-            ["mmol", "mw"],
+            ["mw"],
         ),
         fn(
             "compare_prices",
@@ -366,13 +371,39 @@ def t_calculate(a, user):
     return {"result": safe_eval(str(a.get("expression", "")))}
 
 
+def _fmt_mass(mg: float) -> str:
+    if mg >= 1000:
+        return f"{mg / 1000:.4g} g"
+    if mg >= 1:
+        return f"{mg:.4g} mg"
+    return f"{mg * 1000:.4g} µg"
+
+
 def t_molar_amounts(a, user):
-    mmol, mw = float(a["mmol"]), float(a["mw"])
-    purity = float(a.get("purity") or 100) / 100
-    mass = mmol * mw / purity
-    out = {"mass_mg": round(mass, 3)}
+    mw = float(a["mw"])
+    if a.get("mmol") not in (None, ""):
+        mmol = float(a["mmol"])
+    elif a.get("molarity_M") and a.get("volume_ml"):
+        mmol = float(a["molarity_M"]) * float(a["volume_ml"])  # mol/L × mL = mmol
+    else:
+        return {"error": "Give mmol, or molarity_M and volume_ml."}
+    p = float(a.get("purity") or 100)
+    # models send purity both as a fraction (0.98, 1) and as a percentage (98, 100)
+    purity = p if p <= 1 else p / 100
+    if not 0 < purity <= 1:
+        return {"error": "Purity must be between 0 and 100 %."}
+    mg = mmol * mw / purity
+    out = {
+        "mmol": round(mmol, 4),
+        "mass_mg": round(mg, 3),
+        "mass_g": round(mg / 1000, 5),
+        "answer": f"{_fmt_mass(mg)} ({mmol:.4g} mmol"
+        + (f", purity {purity * 100:.3g} %" if purity < 1 else "")
+        + ")",
+    }
     if a.get("density"):
-        out["volume_ml"] = round(mass / 1000 / float(a["density"]), 4)
+        out["volume_ml"] = round(mg / 1000 / float(a["density"]), 4)
+        out["answer"] += f" = {out['volume_ml']:.4g} mL of the neat liquid"
     return out
 
 

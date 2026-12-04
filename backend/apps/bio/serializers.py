@@ -3,7 +3,7 @@ from rest_framework import serializers
 from apps.orgs.permissions import writable_group_ids
 
 from . import sequence
-from .models import Assay, BioSample, Measurement, Oligo, Plasmid, Plate, Strain, Well
+from .models import Assay, BioSample, Oligo, Plasmid, Plate, Strain, Well
 
 
 class GroupWritable(serializers.ModelSerializer):
@@ -289,9 +289,3 @@ class PlateSerializer(GroupWritable):
         if self.instance and self.instance.format != v:
             raise serializers.ValidationError("The format of an existing plate cannot change.")
         return v
-
-
-class MeasurementSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Measurement
-        fields = ["id", "well", "channel", "timepoint", "value"]

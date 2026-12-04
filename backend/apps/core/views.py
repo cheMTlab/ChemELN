@@ -10,7 +10,7 @@ from rest_framework.response import Response
 
 import chemtlab
 
-from . import checks
+from . import checks, profiles
 from .settings_model import SetupProfile
 
 
@@ -72,6 +72,10 @@ def instance_config(request):
             "logo_url": site.logo.url if site.logo else "",
             "accent_color": site.accent_color,
             "setup_profile": site.setup_profile,
+            "features": profiles.features(site.setup_profile),
+            "announcement": site.announcement,
+            "announcement_level": site.announcement_level,
+            "support_email": site.support_email,
             "version": chemtlab.__version__,
             "structure_editor": cfg["STRUCTURE_EDITOR"],
             "sso_providers": providers,
@@ -95,6 +99,8 @@ class SiteSettingsSerializer(serializers.Serializer):
     accent_color = serializers.CharField(max_length=20, required=False)
     setup_profile = serializers.ChoiceField(choices=SetupProfile.choices, required=False)
     support_email = serializers.EmailField(required=False, allow_blank=True)
+    announcement = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    announcement_level = serializers.ChoiceField(choices=["info", "warning"], required=False)
 
 
 ADMIN_FIELDS = {"auto_approve_limit", "backup_frequency", "backup_keep"}
@@ -109,6 +115,13 @@ def _site_payload(site, user) -> dict:
         "accent_color": site.accent_color,
         "setup_profile": site.setup_profile,
         "support_email": site.support_email,
+        "announcement": site.announcement,
+        "announcement_level": site.announcement_level,
+        "features": profiles.features(site.setup_profile),
+        "profiles": [
+            {"value": v, "label": label, "summary": profiles.SUMMARY[v]}
+            for v, label in SetupProfile.choices
+        ],
         "can_edit_admin": bool(user.is_staff),
         "can_edit_branding": bool(getattr(user, "is_root", False)),
     }
@@ -157,9 +170,127 @@ def site_settings(request):
     d = s.validated_data
     if set(d) & ADMIN_FIELDS and not user.is_staff:
         raise PermissionDenied("Only administrators can change orders and backups.")
+    if set(d) & {"announcement", "announcement_level"} and not (user.is_staff or user.is_root):
+        raise PermissionDenied("Only administrators or root can post an announcement.")
     if set(d) & ROOT_FIELDS and not user.is_root:
         raise PermissionDenied("Only root (the distributor) can change the branding.")
     for k, v in d.items():
         setattr(site, k, v)
     site.save()
     return Response(_site_payload(site, user))
+
+
+@api_view(["GET", "POST"])
+def backups(request):
+    """Administrators: the list of lab-book and inventory backups (GET) or a backup now (POST)."""
+    from rest_framework.exceptions import PermissionDenied
+
+    from . import backup
+
+    if not request.user.is_staff:
+        raise PermissionDenied("Only administrators see the backups.")
+    if request.method == "POST":
+        p = backup.make_backup()
+        return Response({"name": p.name, "backups": backup.list_backups()}, status=201)
+    return Response({"backups": backup.list_backups(), "folder": str(backup.backup_dir())})
+
+
+@api_view(["GET"])
+def backup_download(request, name: str):
+    from django.http import FileResponse, Http404
+    from rest_framework.exceptions import PermissionDenied
+
+    from . import backup
+
+    if not request.user.is_staff:
+        raise PermissionDenied("Only administrators download backups.")
+    p = backup.backup_dir() / os.path.basename(name)
+    if not p.name.startswith("chemtlab-backup-") or not p.is_file():
+        raise Http404
+    return FileResponse(p.open("rb"), as_attachment=True, filename=p.name)
+
+
+def _folder_size(path, limit=200_000) -> int | None:
+    """Bytes under a folder (stops after `limit` files to stay quick)."""
+    total, n = 0, 0
+    try:
+        for root, _dirs, files in os.walk(path):
+            for f in files:
+                n += 1
+                if n > limit:
+                    return None
+                try:
+                    total += os.path.getsize(os.path.join(root, f))
+                except OSError:
+                    pass
+    except OSError:
+        return None
+    return total
+
+
+@api_view(["GET"])
+def instance_overview(request):
+    """Root (the distributor) and administrators: how the instance is doing, in numbers only.
+    Never names, structures, notebook text or anything else from the labs' records."""
+    import shutil
+    from datetime import timedelta
+
+    from django.contrib.auth import get_user_model
+    from django.utils import timezone
+    from rest_framework.exceptions import PermissionDenied
+
+    from apps.assistant import llm
+    from apps.chemistry.compute import binary
+    from apps.chemistry.models import Compound, ComputeJob
+    from apps.eln.models import Experiment
+    from apps.inventory.models import Container
+    from apps.orgs.models import Department, Institution, ResearchGroup
+
+    from . import backup
+    from .models import SiteSettings
+
+    user = request.user
+    if not (user.is_staff or user.is_root):
+        raise PermissionDenied("Only root or administrators.")
+    User = get_user_model()
+    month = timezone.now() - timedelta(days=30)
+    site = SiteSettings.get()
+    media = settings.MEDIA_ROOT
+    disk = shutil.disk_usage(media) if os.path.isdir(media) else None
+    ai = llm.status()
+    due = backup.is_due(site)
+    return Response(
+        {
+            "version": chemtlab.__version__,
+            "database": checks.check_database().detail,
+            "setup_profile": site.setup_profile,
+            "counts": {
+                "users": User.objects.filter(is_active=True).count(),
+                "active_last_30_days": User.objects.filter(last_login__gte=month).count(),
+                "institutions": Institution.objects.count(),
+                "departments": Department.objects.count(),
+                "groups": ResearchGroup.objects.count(),
+                "experiments": Experiment.objects.count(),
+                "experiments_last_30_days": Experiment.objects.filter(
+                    created_at__gte=month
+                ).count(),
+                "compounds": Compound.objects.count(),
+                "bottles": Container.objects.count(),
+                "calculations": ComputeJob.objects.count(),
+            },
+            "storage": {
+                "files_bytes": _folder_size(media),
+                "disk_free_bytes": disk.free if disk else None,
+                "disk_total_bytes": disk.total if disk else None,
+            },
+            "backups": {
+                "frequency": site.backup_frequency,
+                "last": site.last_backup_at,
+                "overdue": bool(due and site.last_backup_at),
+                "count": len(backup.list_backups()),
+            },
+            "assistant": {k: ai.get(k) for k in ("enabled", "reachable", "model", "local")},
+            "programs": {k: bool(binary(k)) for k in ("xtb", "crest", "orca", "stda")},
+            "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in checks.run_all()],
+        }
+    )

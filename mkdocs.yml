@@ -8,6 +8,7 @@ theme:
 nav:
   - Home: index.md
   - Installation: install.md
+  - "Set-ups: single user to large company": deployment.md
   - Lab books, cloning & screening a reaction: labbooks.md
   - Lab notebook (ELN): eln.md
   - Reaction screening: screening.md
@@ -21,6 +22,7 @@ nav:
   - Scanning & stock-taking: scanning.md
   - Reagent orders: orders.md
   - People & permissions: permissions.md
+  - Lab maps: labs.md
   - CMR exposure record: cmr.md
   - Data safety: data-safety.md
   - Roadmap:

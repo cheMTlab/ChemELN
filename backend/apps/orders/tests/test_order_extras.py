@@ -104,3 +104,10 @@ def test_root_is_not_implied_by_staff(api, make_user):
     )
     assert r.status_code == 200 and r.json()["site_name"] == "LabX"
     assert api.get("/api/config/").json()["site_name"] == "LabX"
+
+
+def test_supplier_list_is_paged_like_every_list(api, make_user):
+    """The order form reads `results`: an unpaged list broke the new-order form."""
+    api.force_authenticate(make_user())
+    body = api.get("/api/suppliers/", {"page_size": 200}).json()
+    assert "results" in body and body["count"] >= 50

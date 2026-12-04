@@ -5,8 +5,10 @@ Runs on the instrument PC (Windows, macOS, Linux) with plain Python 3.9+, no ext
 
     python chemtlab-agent.py --server https://chemtlab.example.edu --token ct_xxx --folder D:\\NMR\\export
 
-Name files with the notebook code (e.g. "AB-0042_1H.jdx") and they are attached to that
-experiment automatically; everything else lands in the instrument inbox in CheMTlab.
+Name files (or their folder) with the notebook code (e.g. "AB-42_1H.jdx" or "AB-42/fid") and
+they are attached to that experiment automatically; everything else lands in the instrument
+inbox in CheMTlab. Files over --max-upload-mb (10 MB by default) are not uploaded: CheMTlab
+gets a link to where they are (use --link-base to give the share path others can open).
 Files are uploaded once they have stopped changing for --settle seconds. Uploaded files are
 remembered in a small state file, so restarts do not upload twice (the server also de-duplicates
 by SHA-256).
@@ -33,6 +35,29 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def link_only(server: str, token: str, path: Path, link: str, rel: str, digest: str, timeout: int = 60) -> dict:
+    """Tell CheMTlab about a large file without uploading it."""
+    fields = {"name": path.name, "link": link, "rel": rel, "size": str(path.stat().st_size), "sha256": digest}
+    boundary = uuid.uuid4().hex
+    crlf = "\r\n"
+    body = "".join(
+        f'--{boundary}{crlf}Content-Disposition: form-data; name="{k}"{crlf}{crlf}{v}{crlf}'
+        for k, v in fields.items()
+    ) + f"--{boundary}--{crlf}"
+    req = urllib.request.Request(
+        server.rstrip("/") + "/api/instruments/upload/",
+        data=body.encode(),
+        method="POST",
+        headers={
+            "Authorization": f"Instrument {token}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "chemtlab-agent/1.1",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - admin-configured URL
+        return json.loads(resp.read().decode())
 
 
 def upload(server: str, token: str, path: Path, timeout: int = 120) -> dict:
@@ -66,6 +91,8 @@ def main() -> int:
     p.add_argument("--interval", type=float, default=10, help="Seconds between scans")
     p.add_argument("--settle", type=float, default=5, help="Seconds a file must be unchanged")
     p.add_argument("--once", action="store_true", help="Scan once and exit")
+    p.add_argument("--max-upload-mb", type=float, default=10, help="Bigger files are linked, not uploaded (default 10)")
+    p.add_argument("--link-base", default="", help=r"Share path of --folder for links, e.g. \\nmr-pc\export")
     args = p.parse_args()
     if not args.token:
         p.error("--token or CHEMTLAB_TOKEN is required")
@@ -85,7 +112,13 @@ def main() -> int:
             if done.get(key, "").startswith(stamp):
                 continue
             try:
-                result = upload(args.server, args.token, path)
+                if st.st_size > args.max_upload_mb * 1024 * 1024:
+                    base = args.link_base.rstrip("\\/") if args.link_base else str(args.folder)
+                    sep = "\\" if "\\" in base else "/"
+                    link = base + sep + key.replace("/", sep).replace("\\", sep)
+                    result = link_only(args.server, args.token, path, link, key, sha256(path))
+                else:
+                    result = upload(args.server, args.token, path)
             except urllib.error.HTTPError as e:
                 print(f"! {key}: HTTP {e.code} {e.read()[:200]!r}", file=sys.stderr)
                 continue

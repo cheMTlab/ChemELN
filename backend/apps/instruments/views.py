@@ -1,7 +1,5 @@
 import hashlib
-import re
 
-from django.core.files.base import ContentFile
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -21,25 +19,8 @@ from apps.orgs.models import Role
 from apps.orgs.permissions import has_group_role, visible_group_ids, writable_group_ids
 
 from . import spectra
-from .models import InboxFile, InboxStatus, Instrument, hash_token
-
-# lab-book codes: NMT-1, AB-0001, MR2-57 (initials up to 8, any number of digits)
-CODE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{0,7}-\d{1,6})(?!\d)")
-
-KIND_BY_EXT = {
-    "jdx": "NMR/IR (JCAMP)",
-    "zip": "Raw data (zip)",
-    "dx": "JCAMP",
-    "fid": "NMR",
-    "mzml": "MS",
-    "mzxml": "MS",
-    "raw": "MS",
-    "cdf": "Chromatogram",
-    "csv": "Data",
-    "pdf": "Report",
-    "png": "Image",
-    "jpg": "Image",
-}
+from .folders import _attachment
+from .models import InboxFile, InboxStatus, Instrument, WatchFolder, hash_token
 
 
 class InstrumentTokenAuth(authentication.BaseAuthentication):
@@ -79,7 +60,7 @@ class InstrumentSerializer(serializers.ModelSerializer):
 
 
 class InboxSerializer(serializers.ModelSerializer):
-    instrument_name = serializers.CharField(source="instrument.name", read_only=True)
+    instrument_name = serializers.SerializerMethodField()
     experiment_code = serializers.CharField(source="experiment.code", read_only=True, default="")
 
     class Meta:
@@ -88,7 +69,9 @@ class InboxSerializer(serializers.ModelSerializer):
             "id",
             "instrument",
             "instrument_name",
+            "folder",
             "file",
+            "link",
             "name",
             "size",
             "sha256",
@@ -98,19 +81,10 @@ class InboxSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
-
-def _attach(experiment: Experiment, name: str, data: bytes, user=None) -> Attachment:
-    ext = name.lower().rsplit(".", 1)[-1] if "." in name else ""
-    att = Attachment(
-        experiment=experiment,
-        name=name,
-        kind=KIND_BY_EXT.get(ext, "Instrument"),
-        description="Uploaded by instrument",
-        uploaded_by=user,
-    )
-    att.file.save(name, ContentFile(data), save=False)
-    att.save()
-    return att
+    def get_instrument_name(self, i) -> str:
+        if i.instrument_id:
+            return i.instrument.name
+        return f"Folder: {i.folder}" if i.folder_id else ""
 
 
 class InstrumentViewSet(viewsets.ModelViewSet):
@@ -178,25 +152,54 @@ def instrument_upload(request):
     inst = getattr(request, "instrument", None)
     if inst is None:
         raise exceptions.NotAuthenticated("Instrument token required.")
+    from .folders import take_in
+    from .models import LINK_ONLY_BYTES
+
     f = request.FILES.get("file")
-    if f is None:
-        raise exceptions.ValidationError({"file": "Missing."})
-    data = f.read()
-    digest = hashlib.sha256(data).hexdigest()
     inst.last_seen = timezone.now()
     inst.save(update_fields=["last_seen"])
-    existing = InboxFile.objects.filter(instrument=inst, sha256=digest).first()
-    if existing:
-        return Response(InboxSerializer(existing).data, status=200)
-
-    item = InboxFile(instrument=inst, name=f.name, size=len(data), sha256=digest)
-    item.file.save(f.name, ContentFile(data), save=False)
-    m = CODE.search(f.name)
-    exp = Experiment.objects.filter(code__iexact=m.group(1)).first() if m else None
-    if exp and not exp.is_locked and (inst.group_id is None or inst.group_id == exp.group_id):
-        item.attachment = _attach(exp, f.name, data)
-        item.experiment, item.status = exp, InboxStatus.ASSIGNED
-    item.save()
+    if f is None:
+        # a large file the agent only links (it stays on the instrument PC or share)
+        link, name = str(request.data.get("link", "")).strip(), str(request.data.get("name", ""))
+        sha = str(request.data.get("sha256", ""))
+        try:
+            size = int(request.data.get("size", 0))
+        except (TypeError, ValueError):
+            size = 0
+        if not (link and name and len(sha) == 64):
+            raise exceptions.ValidationError(
+                {"file": "Missing (or give link, name, size, sha256)."}
+            )
+        before = InboxFile.objects.filter(instrument=inst, sha256=sha).exists()
+        item = take_in(
+            name=name,
+            rel=str(request.data.get("rel") or name),
+            size=size,
+            sha=sha,
+            data=None,
+            link=link,
+            instrument=inst,
+            group_id=inst.group_id,
+        )
+        return Response(InboxSerializer(item).data, status=200 if before else 201)
+    data = f.read()
+    digest = hashlib.sha256(data).hexdigest()
+    if InboxFile.objects.filter(instrument=inst, sha256=digest).exists():
+        return Response(
+            InboxSerializer(InboxFile.objects.filter(instrument=inst, sha256=digest).first()).data,
+            status=200,
+        )
+    big = len(data) > LINK_ONLY_BYTES and request.data.get("link")
+    item = take_in(
+        name=f.name,
+        rel=str(request.data.get("rel") or f.name),
+        size=len(data),
+        sha=digest,
+        data=None if big else data,
+        link=str(request.data.get("link", "")) if big else "",
+        instrument=inst,
+        group_id=inst.group_id,
+    )
     return Response(InboxSerializer(item).data, status=201)
 
 
@@ -209,11 +212,15 @@ class InboxViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         from django.db.models import Q
 
-        qs = InboxFile.objects.select_related("instrument", "experiment")
+        qs = InboxFile.objects.select_related("instrument", "folder", "experiment")
         u = self.request.user
         if not u.is_staff:
+            groups = visible_group_ids(u)
             qs = qs.filter(
-                Q(instrument__group__isnull=True) | Q(instrument__group__in=visible_group_ids(u))
+                Q(instrument__isnull=False, instrument__group__isnull=True)
+                | Q(instrument__group__in=groups)
+                | Q(folder__group__in=groups)
+                | Q(folder__owner=u)
             )
         if s := self.request.query_params.get("status"):
             qs = qs.filter(status=s)
@@ -227,10 +234,20 @@ class InboxViewSet(viewsets.ReadOnlyModelViewSet):
             raise exceptions.PermissionDenied("You cannot add files to this experiment.")
         if exp.is_locked:
             raise exceptions.ValidationError({"detail": "The experiment is signed."})
-        item.file.open("rb")
-        data = item.file.read()
-        item.file.close()
-        item.attachment = _attach(exp, item.name, data, request.user)
+        data = None
+        if item.file:
+            item.file.open("rb")
+            data = item.file.read()
+            item.file.close()
+        item.attachment = _attachment(
+            exp,
+            item.name,
+            data=data,
+            link=item.link,
+            size=item.size,
+            sha=item.sha256,
+            user=request.user,
+        )
         item.experiment, item.status, item.assigned_by = exp, InboxStatus.ASSIGNED, request.user
         item.save()
         return Response(InboxSerializer(item).data)
@@ -258,3 +275,95 @@ def attachment_spectrum(request, pk):
         return Response(spectra.read_spectrum(att.name, data))
     except (spectra.SpectrumError, ValueError, IndexError) as e:
         raise exceptions.ValidationError({"detail": f"Cannot read spectrum: {e}"}) from e
+
+
+class WatchFolderSerializer(serializers.ModelSerializer):
+    group_name = serializers.CharField(source="group.name", read_only=True, default="")
+    owner_name = serializers.CharField(source="owner.display_name", read_only=True)
+    reachable = serializers.SerializerMethodField()
+    files_taken = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = WatchFolder
+        fields = [
+            "id",
+            "name",
+            "path",
+            "pattern",
+            "recursive",
+            "is_active",
+            "group",
+            "group_name",
+            "owner_name",
+            "last_scan",
+            "last_error",
+            "reachable",
+            "files_taken",
+            "created_at",
+        ]
+        read_only_fields = ["last_scan", "last_error"]
+
+    def get_reachable(self, f) -> bool:
+        from .folders import can_read
+
+        return can_read(f.path)
+
+    def validate_group(self, g):
+        if g is not None and g.id not in writable_group_ids(self.context["request"].user):
+            raise serializers.ValidationError("You are not a member of this group.")
+        return g
+
+    def validate_path(self, v):
+        from .folders import check_path
+
+        try:
+            return check_path(v, self.context["request"].user)
+        except ValueError as e:
+            raise serializers.ValidationError(str(e)) from e
+
+
+class WatchFolderViewSet(viewsets.ModelViewSet):
+    """Folders the server watches for instrument files (files over 10 MB are linked, not
+    copied). Everyone sees their own and their groups' folders; owners and staff edit them."""
+
+    serializer_class = WatchFolderSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        from django.db.models import Count, Q
+
+        qs = WatchFolder.objects.select_related("group", "owner").annotate(
+            files_taken=Count("files")
+        )
+        u = self.request.user
+        if not u.is_staff:
+            qs = qs.filter(Q(owner=u) | Q(group__in=visible_group_ids(u)))
+        return qs
+
+    def _own(self, f):
+        u = self.request.user
+        if not (u.is_staff or f.owner_id == u.id):
+            raise exceptions.PermissionDenied(
+                "Only who added the folder (or an administrator) changes it."
+            )
+
+    def perform_create(self, serializer):
+        serializer.save(owner=self.request.user)
+
+    def perform_update(self, serializer):
+        self._own(serializer.instance)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._own(instance)
+        instance.delete()
+
+    @action(detail=True, methods=["post"], url_path="scan-now")
+    def scan_now(self, request, pk=None):
+        from .folders import scan
+
+        f = self.get_object()
+        self._own(f)
+        n = scan(f)
+        f.refresh_from_db()
+        return Response({"taken": n, "last_error": f.last_error})

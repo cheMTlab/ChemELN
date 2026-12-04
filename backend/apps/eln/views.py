@@ -671,8 +671,10 @@ class AttachmentViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("You cannot change this experiment.")
         if exp.is_locked:
             raise ValidationError({"detail": "Signed experiments cannot get new attachments."})
-        f = serializer.validated_data["file"]
-        serializer.save(uploaded_by=self.request.user, name=f.name)
+        f = serializer.validated_data.get("file")
+        link = serializer.validated_data.get("link", "")
+        name = f.name if f else (link.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or link)
+        serializer.save(uploaded_by=self.request.user, name=name[:255])
 
     def perform_destroy(self, att):
         if att.experiment.is_locked:

@@ -44,6 +44,15 @@ export interface InstanceConfig {
   open_signup: boolean
   external_lookups: boolean
   ai_enabled: boolean
+  site_name?: string
+  tagline?: string
+  logo_url?: string
+  accent_color?: string
+  setup_profile?: string
+  support_email?: string
+  announcement?: string
+  announcement_level?: 'info' | 'warning'
+  features?: Partial<Record<'messages' | 'lab_maps' | 'partner_network' | 'order_approval' | 'witness_required' | 'multi_group', boolean>>
 }
 
 export type Role = 'admin' | 'pi' | 'member' | 'viewer'
@@ -55,6 +64,8 @@ export type Capability =
   | 'safety_officer'
   | 'inventory_manager'
   | 'biosafety_officer'
+  | 'lab_manager'
+  | 'root'
 
 export interface Me {
   id: string

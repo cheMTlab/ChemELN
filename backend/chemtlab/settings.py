@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "apps.orgs",
     "apps.chemistry",
     "apps.locations",
+    "apps.labs",
     "apps.inventory",
     "apps.orders",
     "apps.eln",
@@ -206,7 +207,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "notifications.send_reminders",
         "schedule": 60 * 60 * 24,
     },
+    "watched-folders": {"task": "core.scan_folders", "schedule": 60},
+    "backups": {"task": "core.backup_if_due", "schedule": 60 * 60},
 }
+# Lab-book and inventory backups (frequency chosen in Settings) and instrument folders
+CHEMTLAB_BACKUP_DIR = env.path("CHEMTLAB_BACKUP_DIR", default=BASE_DIR / "backups")
+CHEMTLAB_WATCH_ROOTS = env("CHEMTLAB_WATCH_ROOTS", default="")
 CHEMTLAB_COMPUTE = env("CHEMTLAB_COMPUTE", default="thread" if DEBUG else "celery")
 
 # --- CheMTlab instance settings ---

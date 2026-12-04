@@ -104,3 +104,18 @@ def test_ollama_gets_tool_arguments_as_objects():
     out = _ollama_messages(msgs)
     assert out[1]["tool_calls"][0]["function"]["arguments"] == {"query": "THF"}
     assert out[0] == msgs[0]
+
+
+def test_molar_amounts_reads_purity_as_fraction_or_percent():
+    from apps.assistant.tools import t_molar_amounts
+
+    # 250 mL of 0.5 M NaCl = 125 mmol = 7.305 g, whichever way the model writes "pure"
+    for purity in (None, 1, 100):
+        r = t_molar_amounts(
+            {"mw": 58.44, "molarity_M": 0.5, "volume_ml": 250, "purity": purity}, None
+        )
+        assert r["mass_g"] == 7.305 and r["answer"].startswith("7.305 g")
+    assert t_molar_amounts({"mw": 100, "mmol": 10, "purity": 0.98}, None)["mass_mg"] == 1020.408
+    assert t_molar_amounts({"mw": 100, "mmol": 10, "purity": 98}, None)["mass_mg"] == 1020.408
+    assert "volume_ml" in t_molar_amounts({"mw": 92.14, "mmol": 10, "density": 0.867}, None)
+    assert "error" in t_molar_amounts({"mw": 100}, None)
