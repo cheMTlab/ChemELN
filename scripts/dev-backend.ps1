@@ -40,5 +40,21 @@ if (Test-Path $ollama) {
 }
 
 Set-Location (Join-Path $repo 'backend')
-py -m uv run python manage.py migrate --noinput
-py -m uv run python manage.py runserver 127.0.0.1:8765
+$log = Join-Path $data 'backend.log'
+Start-Transcript -Path $log -Append | Out-Null
+try {
+  # run the backend's own environment directly: no uv needed to start
+  $venvPy = Join-Path $repo 'backend\.venv\Scripts\python.exe'
+  if (-not (Test-Path $venvPy)) {
+    throw "backend\.venv is missing. Rebuild it once with: cd backend; py -m uv venv --python $py312; py -m uv sync"
+  }
+  & $venvPy manage.py migrate --noinput
+  if ($LASTEXITCODE) { throw "Database migration failed (exit $LASTEXITCODE)." }
+  & $venvPy manage.py runserver 127.0.0.1:8765
+} catch {
+  Write-Host ''
+  Write-Host "The backend could not start: $_" -ForegroundColor Red
+  Write-Host "Full output in $log"
+} finally {
+  Stop-Transcript | Out-Null
+}
