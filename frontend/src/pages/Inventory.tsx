@@ -5,7 +5,10 @@ import {
   Group,
   Image,
   Menu,
+  Modal,
   Pagination,
+  Paper,
+  Select,
   SegmentedControl,
   Stack,
   Table,
@@ -13,16 +16,77 @@ import {
   TextInput,
   Title,
 } from '@mantine/core'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
-import { api } from '../api/client'
+import { api, post } from '../api/client'
 import type { Container, Page } from '../api/types'
-import { BottleStatusBadge, StatusFilter } from '../components/BottleStatus'
+import { BottleStatusBadge, StatusFilter, useStatusOptions } from '../components/BottleStatus'
 import Hazards from '../components/Hazards'
 import StructureEditorModal from '../components/StructureEditorModal'
 import { formatAmount, useApp } from '../components/context'
+import { LocationPicker, notifyError } from '../components/pickers'
+
+type BulkResult = { done: number; skipped: { id: string; barcode: string; reason: string }[] }
+
+/** Status and/or place for every selected bottle; each one keeps its own history entry. */
+function BulkChange({ ids, what, onClose, onDone }: { ids: string[]; what: 'status' | 'move' | 'both'; onClose: () => void; onDone: (r: BulkResult) => void }) {
+  const opts = useStatusOptions()
+  const [status, setStatus] = useState<string | null>(null)
+  const [location, setLocation] = useState<string | null>(null)
+  const [noPlace, setNoPlace] = useState(false)
+  const [note, setNote] = useState('')
+  const [result, setResult] = useState<BulkResult | null>(null)
+  const withStatus = what !== 'move'
+  const withMove = what !== 'status'
+  const run = useMutation({
+    mutationFn: () => post<BulkResult>('/api/containers/bulk/', {
+      ids,
+      note,
+      ...(withStatus && status ? { status } : {}),
+      ...(withMove && (location || noPlace) ? { location: noPlace ? null : location } : {}),
+    }),
+    onSuccess: (r) => { setResult(r); onDone(r) },
+    onError: notifyError,
+  })
+  const ready = (withStatus && !!status) || (withMove && (!!location || noPlace))
+  return (
+    <Modal opened onClose={onClose} title={`${what === 'move' ? 'Move' : what === 'status' ? 'Change the status of' : 'Change'} ${ids.length} bottle${ids.length === 1 ? '' : 's'}`}>
+      {result ? (
+        <Stack gap="xs">
+          <Text>{result.done} bottle{result.done === 1 ? '' : 's'} changed.</Text>
+          {!!result.skipped.length && (
+            <Paper withBorder p="xs">
+              <Text size="sm" fw={500} c="orange" mb={4}>{result.skipped.length} not changed:</Text>
+              {result.skipped.map((x) => <Text key={x.id} size="xs">{x.barcode || x.id}: {x.reason}</Text>)}
+            </Paper>
+          )}
+          <Group justify="flex-end"><Button onClick={onClose}>Close</Button></Group>
+        </Stack>
+      ) : (
+        <Stack gap="sm">
+          {withStatus && (
+            <Select label="New status" placeholder="Choose a status" data={(opts.data ?? []).filter((o) => o.user_selectable).map((o) => ({ value: o.key, label: o.key === 'in_use' ? 'In use by me' : o.label }))}
+              value={status} onChange={setStatus} />
+          )}
+          {withMove && (
+            <>
+              <LocationPicker label="Move to" value={location} onChange={(v) => { setLocation(v); if (v) setNoPlace(false) }} disabled={noPlace} />
+              <Checkbox size="xs" label="Remove their location (no fixed place)" checked={noPlace} onChange={(e) => { setNoPlace(e.currentTarget.checked); if (e.currentTarget.checked) setLocation(null) }} />
+            </>
+          )}
+          <TextInput label="Note (optional, saved in each bottle's history)" placeholder="e.g. stock-take 2026, moved to the new cabinet" value={note} onChange={(e) => setNote(e.target.value)} />
+          <Text size="xs" c="dimmed">Same rules as on each bottle's page: anyone can set a status; only the owning group's members move a bottle. Bottles that cannot change are listed afterwards.</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={onClose}>Cancel</Button>
+            <Button disabled={!ready} loading={run.isPending} onClick={() => run.mutate()}>Apply to {ids.length}</Button>
+          </Group>
+        </Stack>
+      )}
+    </Modal>
+  )
+}
 
 export default function Inventory() {
   const { config } = useApp()
@@ -32,6 +96,8 @@ export default function Inventory() {
   const [drawing, setDrawing] = useState(false)
   const [mode, setMode] = useState<'substructure' | 'similar'>('substructure')
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [bulk, setBulk] = useState<'status' | 'move' | 'both' | null>(null)
+  const qc = useQueryClient()
 
   const query = new URLSearchParams(params)
   const results = useQuery({
@@ -63,6 +129,15 @@ export default function Inventory() {
     const next = new Set(selected)
     if (next.has(id)) next.delete(id)
     else next.add(id)
+    setSelected(next)
+  }
+
+  const pageIds = results.data?.results.map((c) => c.id) ?? []
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id))
+  const someOnPage = pageIds.some((id) => selected.has(id))
+  function togglePage() {
+    const next = new Set(selected)
+    pageIds.forEach((id) => (allOnPage ? next.delete(id) : next.add(id)))
     setSelected(next)
   }
 
@@ -125,24 +200,47 @@ export default function Inventory() {
           <Text size="sm" c="dimmed">{results.data?.count ?? 0} containers</Text>
           <StatusFilter value={params.get('status')} onChange={(v) => update({ status: v })} />
         </Group>
-        <Menu>
-          <Menu.Target>
-            <Button size="xs" variant="default" disabled={!selected.size}>
-              Print labels ({selected.size})
-            </Button>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Item onClick={() => printLabels('roll-62x29')}>Label printer (62 × 29 mm)</Menu.Item>
-            <Menu.Item onClick={() => printLabels('a4-3x7')}>A4 sheet (3 × 7)</Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
       </Group>
+
+      {selected.size > 0 && (
+        <Paper withBorder radius="md" p="xs" bg="var(--mantine-color-blue-light)" style={{ position: 'sticky', top: 64, zIndex: 5 }}>
+          <Group justify="space-between" gap="xs">
+            <Text size="sm" fw={500}>{selected.size} selected{selected.size > pageIds.filter((id) => selected.has(id)).length ? ' (also on other pages)' : ''}</Text>
+            <Group gap="xs">
+              <Button size="xs" onClick={() => setBulk('status')}>Change status</Button>
+              <Button size="xs" onClick={() => setBulk('move')}>Move</Button>
+              <Button size="xs" variant="light" onClick={() => setBulk('both')}>Status and place</Button>
+              <Menu>
+                <Menu.Target>
+                  <Button size="xs" variant="default">Print labels</Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item onClick={() => printLabels('roll-62x29')}>Label printer (62 × 29 mm)</Menu.Item>
+                  <Menu.Item onClick={() => printLabels('a4-3x7')}>A4 sheet (3 × 7)</Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+              <Button size="xs" variant="subtle" color="gray" onClick={() => setSelected(new Set())}>Clear</Button>
+            </Group>
+          </Group>
+        </Paper>
+      )}
+      {bulk && (
+        <BulkChange ids={[...selected]} what={bulk} onClose={() => setBulk(null)}
+          onDone={(r) => {
+            qc.invalidateQueries({ queryKey: ['containers'] })
+            // keep only the bottles that could not change, so they can be handled next
+            setSelected(new Set(r.skipped.map((x) => x.id)))
+          }} />
+      )}
 
       <Table.ScrollContainer minWidth={800}>
         <Table highlightOnHover verticalSpacing="xs">
           <Table.Thead>
             <Table.Tr>
-              <Table.Th />
+              <Table.Th w={40}>
+                <Checkbox checked={allOnPage} indeterminate={someOnPage && !allOnPage} onChange={togglePage}
+                  aria-label="Select every bottle on this page" disabled={!pageIds.length} />
+              </Table.Th>
               <Table.Th>Structure</Table.Th>
               <Table.Th>Compound</Table.Th>
               <Table.Th>Amount</Table.Th>

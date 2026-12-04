@@ -20,6 +20,7 @@ from . import importer, labels, services
 from .models import Container, ContainerEvent, EventKind, StatusOption
 from .serializers import (
     AdjustSerializer,
+    BulkSerializer,
     ContainerEventSerializer,
     ContainerSerializer,
     MoveSerializer,
@@ -198,6 +199,37 @@ class ContainerViewSet(viewsets.ModelViewSet):
         except services.InventoryError as exc:
             raise ValidationError({"detail": str(exc)}) from exc
         return Response(ContainerSerializer(container, context={"request": request}).data)
+
+    @extend_schema(request=BulkSerializer)
+    @action(detail=False, methods=["post"])
+    def bulk(self, request):
+        """Change the status and/or the place of many bottles at once. Each bottle follows the
+        same rules as on its own page (status: anyone who sees it; place: its group's
+        members) and gets its own history entry; bottles that cannot change are listed."""
+        ser = BulkSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        ids = list(dict.fromkeys(d["ids"]))
+        found = {c.id: c for c in visible_containers(request.user).filter(id__in=ids)}
+        writable = writable_group_ids(request.user)
+        note = d.get("note", "")
+        done, skipped = 0, []
+        for cid in ids:
+            c = found.get(cid)
+            if c is None:
+                skipped.append({"id": str(cid), "barcode": "", "reason": "not found"})
+                continue
+            try:
+                if "location" in d and d["location"] != c.location:
+                    if c.group_id not in writable:
+                        raise services.InventoryError("only its group's members can move it")
+                    c = services.move(c, d["location"], request.user, note)
+                if d.get("status") and d["status"] != c.status:
+                    c = services.set_status(c, d["status"], request.user, note)
+                done += 1
+            except services.InventoryError as exc:
+                skipped.append({"id": str(cid), "barcode": c.barcode, "reason": str(exc)})
+        return Response({"done": done, "skipped": skipped})
 
     @action(detail=True, methods=["post"])
     def restore(self, request, pk=None):

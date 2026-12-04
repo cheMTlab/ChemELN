@@ -169,6 +169,22 @@ class StatusSerializer(serializers.Serializer):
     note = serializers.CharField(required=False, allow_blank=True, max_length=500)
 
 
+class BulkSerializer(serializers.Serializer):
+    """Several bottles at once: a new status, a new place, or both."""
+
+    ids = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=500)
+    status = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    location = serializers.PrimaryKeyRelatedField(
+        queryset=Location.objects.all(), allow_null=True, required=False
+    )
+    note = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+    def validate(self, data):
+        if not data.get("status") and "location" not in data:
+            raise serializers.ValidationError("Choose a status, a location or both.")
+        return data
+
+
 class ContainerEventSerializer(serializers.ModelSerializer):
     user_name = serializers.CharField(source="user.display_name", read_only=True, default="")
     from_path = serializers.CharField(source="from_location.path", read_only=True, default="")

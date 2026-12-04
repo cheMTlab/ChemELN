@@ -57,3 +57,10 @@ Enter the **tare** (empty bottle) once. After that, put the closed bottle on the
 - **Exact**: the same compound (by InChIKey); stereoisomers are listed too, marked "stereo differs".
 - **Similar**: Tanimoto similarity of Morgan fingerprints, above a threshold you choose (60 % by default), best first.
 - **Contains**: everything containing the drawn fragment (SMARTS work too).
+
+## Changing many bottles at once
+Tick bottles in the inventory list (the box in the header selects the whole page; the selection is kept across pages and searches), then use the bar that appears:
+- **Change status**, **Move** or **Status and place**, with an optional note saved in every bottle's history;
+- **Print labels** for the selection.
+
+The same rules apply as on each bottle's page: anyone can set a status, only the owning group's members move a bottle. Bottles that cannot change are listed afterwards and stay selected.
