@@ -614,6 +614,7 @@ export interface PlateAnalysis {
 // --- lab books -----------------------------------------------------------------------------
 export interface Notebook {
   id: string
+  start_number?: number
   group: string
   group_name: string
   owner: string

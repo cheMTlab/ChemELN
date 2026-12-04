@@ -8,8 +8,10 @@ import {
   Card,
   Code,
   CopyButton,
+  FileInput,
   Group,
   Modal,
+  NumberInput,
   Progress,
   SegmentedControl,
   Select,
@@ -47,6 +49,7 @@ export default function LabBooks() {
   const nav = useNavigate()
   const [scope, setScope] = useState('all')
   const [onboarding, setOnboarding] = useState(false)
+  const [importing, setImporting] = useState(false)
   const books = useQuery({
     queryKey: ['notebooks', scope],
     queryFn: () => api<Page<Notebook>>(`/api/notebooks/?page_size=200${scope === 'mine' ? '&mine=1' : ''}`),
@@ -61,6 +64,7 @@ export default function LabBooks() {
         </div>
         <Group>
           <SegmentedControl value={scope} onChange={setScope} data={[{ value: 'all', label: 'All I can see' }, { value: 'mine', label: 'Mine' }]} />
+          <Button variant="default" onClick={() => setImporting(true)}>Import a lab book</Button>
           {manager && (
             <Button leftSection={<IconUserPlus size={16} />} onClick={() => setOnboarding(true)}>
               New lab book / student
@@ -111,7 +115,40 @@ export default function LabBooks() {
         </Card>
       )}
       <Onboard opened={onboarding} onClose={() => setOnboarding(false)} onDone={(id) => nav(`/labbooks/${id}`)} />
+      <ImportBook opened={importing} onClose={() => setImporting(false)} onDone={(id) => nav(`/labbooks/${id}`)} />
     </Stack>
+  )
+}
+
+/** Bring in a lab book exported from CheMTlab (this site or another one). */
+function ImportBook({ opened, onClose, onDone }: { opened: boolean; onClose: () => void; onDone: (id: string) => void }) {
+  const { me } = useApp()
+  const qc = useQueryClient()
+  const groups = (me?.memberships ?? []).filter((m) => m.role !== 'viewer')
+  const [file, setFile] = useState<File | null>(null)
+  const [group, setGroup] = useState<string | null>(groups[0]?.group_id ?? null)
+  const [prefix, setPrefix] = useState('')
+  const run = useMutation({
+    mutationFn: () => {
+      const fd = new FormData()
+      fd.append('file', file!)
+      fd.append('group', group!)
+      if (prefix) fd.append('prefix', prefix)
+      return post<Notebook>('/api/notebooks/import/', fd)
+    },
+    onSuccess: (nb) => { qc.invalidateQueries({ queryKey: ['notebooks'] }); notifyOk(`${nb.title} imported`); onClose(); onDone(nb.id) },
+    onError: notifyError,
+  })
+  return (
+    <Modal opened={opened} onClose={onClose} title="Import a lab book" size="md">
+      <Stack>
+        <Text size="sm" c="dimmed">A file exported with "Export (JSON)" from any CheMTlab. Entries, reactions, amounts, characterisation and comments come in; bottles and attached files do not (they belong to the other site). It becomes your lab book.</Text>
+        <FileInput label="Exported file (.json)" accept="application/json,.json" value={file} onChange={setFile} />
+        <Select label="Group" data={groups.map((g) => ({ value: g.group_id, label: g.group_name }))} value={group} onChange={setGroup} />
+        <TextInput label="Initials" description="Leave empty to keep the original ones (if free here)" maxLength={8} value={prefix} onChange={(e) => setPrefix(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
+        <Button disabled={!file || !group} loading={run.isPending} onClick={() => run.mutate()}>Import</Button>
+      </Stack>
+    </Modal>
   )
 }
 
@@ -119,7 +156,14 @@ function Onboard({ opened, onClose, onDone }: { opened: boolean; onClose: () => 
   const { me } = useApp()
   const qc = useQueryClient()
   const groups = (me?.memberships ?? []).filter((m) => me?.is_staff || can(me, 'user_manager') || m.role === 'pi' || m.role === 'admin')
-  const [v, setV] = useState<{ email: string; first_name: string; last_name: string; initials: string; group: string | null; role: string; notebook_title: string }>({ email: '', first_name: '', last_name: '', initials: '', group: groups[0]?.group_id ?? null, role: 'member', notebook_title: '' })
+  const [v, setV] = useState<{ email: string; first_name: string; last_name: string; initials: string; group: string | null; role: string; notebook_title: string; start_number: number }>({ email: '', first_name: '', last_name: '', initials: '', group: groups[0]?.group_id ?? null, role: 'member', notebook_title: '', start_number: 1 })
+  // initials must be unique: checked while typing
+  const check = useQuery({
+    queryKey: ['check-prefix', v.initials],
+    queryFn: () => api<{ free: boolean; reason: string }>(`/api/notebooks/check-prefix/?prefix=${encodeURIComponent(v.initials)}`),
+    enabled: v.initials.length > 0,
+  })
+  const taken = !!v.initials && check.data && !check.data.free
   const [result, setResult] = useState<Notebook | null>(null)
   const save = useMutation({
     mutationFn: () => post<Notebook>('/api/notebooks/onboard/', v),
@@ -141,7 +185,7 @@ function Onboard({ opened, onClose, onDone }: { opened: boolean; onClose: () => 
       {result ? (
         <Stack>
           <Alert color="teal">
-            <b>{result.title}</b> created for {result.owner_name} ({result.owner_email}). Entries will be numbered <Code>{result.prefix}-0001</Code>, <Code>{result.prefix}-0002</Code>…
+            <b>{result.title}</b> created for {result.owner_name} ({result.owner_email}). Entries will be numbered <Code>{result.prefix}-{result.start_number ?? 1}</Code>, <Code>{result.prefix}-{(result.start_number ?? 1) + 1}</Code>…
           </Alert>
           {result.temporary_password ? (
             <>
@@ -163,14 +207,19 @@ function Onboard({ opened, onClose, onDone }: { opened: boolean; onClose: () => 
           <Group grow>
             <TextInput label="First name" value={v.first_name} onChange={(e) => setV({ ...v, first_name: e.target.value })} />
             <TextInput label="Last name" value={v.last_name} onChange={(e) => setV({ ...v, last_name: e.target.value })} />
-            <TextInput label="Initials" description="Entry code prefix" maxLength={6} value={v.initials} onChange={(e) => setV({ ...v, initials: e.target.value.toUpperCase() })} />
+            <TextInput label="Initials" description="Entry code prefix (unique)" maxLength={8} value={v.initials} onChange={(e) => setV({ ...v, initials: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })}
+              error={taken ? `${v.initials} is already used by someone else` : undefined} />
           </Group>
           <Group grow>
             <Select label="Group" data={groups.map((g) => ({ value: g.group_id, label: g.group_name }))} value={v.group} onChange={(g) => setV({ ...v, group: g })} />
             <Select label="Role in the group" data={[{ value: 'member', label: 'Member (student, postdoc)' }, { value: 'viewer', label: 'Viewer' }, { value: 'pi', label: 'PI' }, { value: 'admin', label: 'Group admin' }]} value={v.role} onChange={(r) => r && setV({ ...v, role: r })} />
           </Group>
-          <TextInput label="Lab book title" placeholder="e.g. PhD 2026–2029, Mario Rossi" value={v.notebook_title} onChange={(e) => setV({ ...v, notebook_title: e.target.value })} />
-          <Button onClick={() => save.mutate()} disabled={!v.email || !v.group} loading={save.isPending}>Create</Button>
+          <Group grow>
+            <TextInput label="Lab book title" placeholder="e.g. PhD 2026–2029, Mario Rossi" value={v.notebook_title} onChange={(e) => setV({ ...v, notebook_title: e.target.value })} />
+            <NumberInput label="First entry number" description="e.g. 51 to continue a paper lab book" min={1} value={v.start_number} onChange={(x) => setV({ ...v, start_number: Number(x) || 1 })} />
+          </Group>
+          <Text size="xs" c="dimmed">Entries are numbered {v.initials || 'XX'}-{v.start_number}, {v.initials || 'XX'}-{v.start_number + 1}, … (no leading zeros).</Text>
+          <Button onClick={() => save.mutate()} disabled={!v.email || !v.group || !!taken} loading={save.isPending}>Create</Button>
         </Stack>
       )}
     </Modal>
@@ -213,8 +262,9 @@ export function LabBookPage() {
         <Group justify="space-between" align="end" mt={4}>
           <div>
             <Title order={1} fz={32}>{b.title}</Title>
-            <Text c="dimmed">{b.owner_name} · {b.group_name} · entries {b.prefix}-0001…</Text>
+            <Text c="dimmed">{b.owner_name} · {b.group_name} · entries {b.prefix}-{b.start_number ?? 1}…</Text>
           </div>
+          <Button variant="default" component="a" href={`/api/notebooks/${b.id}/export/`}>Export (JSON)</Button>
           {canWrite && (
             <Group>
               <TextInput placeholder="Title of the new entry" value={title} onChange={(e) => setTitle(e.target.value)} w={300} onKeyDown={(e) => e.key === 'Enter' && title && create.mutate()} />

@@ -152,10 +152,17 @@ class NotebookViewSet(viewsets.ModelViewSet):
             )
         Membership.objects.get_or_create(user=user, group=group, defaults={"role": d["role"]})
         prefix = (d["initials"] or user.notebook_prefix())[:8].upper()
+        from .models import prefix_taken
+
+        if prefix_taken(prefix, user.id):
+            raise ValidationError(
+                {"initials": f"{prefix} is already used by someone else: choose other initials."}
+            )
         nb = Notebook.objects.create(
             group=group,
             owner=user,
             prefix=prefix,
+            start_number=d.get("start_number") or 1,
             created_by=request.user,
             title=d["notebook_title"] or f"Lab book of {user.display_name}",
         )
@@ -163,6 +170,75 @@ class NotebookViewSet(viewsets.ModelViewSet):
         data["temporary_password"] = temp_password  # shown once, to hand over
         data["created_user"] = created
         return Response(data, status=201)
+
+    @action(detail=False, methods=["get"], url_path="check-prefix")
+    def check_prefix(self, request):
+        """Are these initials free? ?prefix=NMT&owner=<user id> (the owner may reuse their own)."""
+        from .models import prefix_taken
+
+        prefix = (request.query_params.get("prefix") or "").upper().strip()
+        if not prefix.isalnum() or len(prefix) > 8:
+            return Response(
+                {"prefix": prefix, "free": False, "reason": "Letters and digits only, up to 8."}
+            )
+        owner = request.query_params.get("owner") or request.user.id
+        taken = prefix_taken(prefix, owner)
+        return Response(
+            {
+                "prefix": prefix,
+                "free": not taken,
+                "reason": "Already used by someone else." if taken else "",
+            }
+        )
+
+    @action(detail=True, methods=["get"])
+    def export(self, request, pk=None):
+        """The whole lab book as JSON, to import into another CheMTlab (or keep)."""
+        import json
+
+        from django.http import HttpResponse
+
+        from .transfer import export_notebook
+
+        nb = self.get_object()
+        res = HttpResponse(
+            json.dumps(export_notebook(nb), indent=1, default=str), content_type="application/json"
+        )
+        res["Content-Disposition"] = f'attachment; filename="labbook-{nb.prefix}.json"'
+        return res
+
+    @action(detail=False, methods=["post"], url_path="import")
+    def import_book(self, request):
+        """Import a lab book exported from CheMTlab. Form fields: file (or data), group, owner
+        (default: you), prefix (default: the original initials, if free here)."""
+        import json
+
+        from apps.accounts.models import User
+        from apps.orgs.models import ResearchGroup
+
+        from .transfer import ImportError_, import_notebook
+
+        group = get_object_or_404(ResearchGroup, pk=request.data.get("group"))
+        owner = get_object_or_404(User, pk=request.data.get("owner") or request.user.id)
+        if owner.id != request.user.id and not can_manage_notebooks(request.user, group):
+            raise PermissionDenied("Only the PI or a user manager can import for someone else.")
+        if group.id not in writable_group_ids(owner) and not owner.is_staff:
+            raise ValidationError({"group": "The owner must be a member of the group."})
+        f = request.FILES.get("file")
+        try:
+            data = json.loads(f.read().decode("utf-8")) if f else request.data.get("data")
+            if isinstance(data, str):
+                data = json.loads(data)
+            nb = import_notebook(
+                data or {},
+                group=group,
+                owner=owner,
+                user=request.user,
+                prefix=request.data.get("prefix") or None,
+            )
+        except (ValueError, ImportError_) as e:
+            raise ValidationError({"detail": str(e)}) from e
+        return Response(NotebookSerializer(nb).data, status=201)
 
 
 class ProjectViewSet(viewsets.ModelViewSet):

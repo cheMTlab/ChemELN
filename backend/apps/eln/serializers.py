@@ -40,6 +40,7 @@ class NotebookSerializer(serializers.ModelSerializer):
             "owner_email",
             "title",
             "prefix",
+            "start_number",
             "description",
             "visibility",
             "is_active",
@@ -55,12 +56,33 @@ class NotebookSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Letters and digits only, up to 8.")
         return v
 
+    def validate(self, attrs):
+        from .models import prefix_taken
+
+        prefix = attrs.get("prefix")
+        owner = attrs.get("owner") or getattr(self.instance, "owner", None)
+        if prefix and (self.instance is None or prefix != self.instance.prefix):
+            if prefix_taken(prefix, getattr(owner, "id", None)):
+                raise serializers.ValidationError(
+                    {"prefix": f"{prefix} is already used by someone else: choose other initials."}
+                )
+        if (
+            "start_number" in attrs
+            and self.instance is not None
+            and self.instance.experiments.exists()
+        ):
+            raise serializers.ValidationError(
+                {"start_number": "The first number can only be chosen before the first entry."}
+            )
+        return attrs
+
 
 class OnboardSerializer(serializers.Serializer):
     email = serializers.EmailField()
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
-    initials = serializers.CharField(max_length=6, required=False, allow_blank=True, default="")
+    initials = serializers.CharField(max_length=8, required=False, allow_blank=True, default="")
+    start_number = serializers.IntegerField(min_value=1, required=False, default=1)
     group = serializers.UUIDField()
     role = serializers.ChoiceField(choices=["viewer", "member", "pi", "admin"], default="member")
     notebook_title = serializers.CharField(

@@ -131,9 +131,9 @@ export default function Layout({ config }: { config: InstanceConfig }) {
     e.preventDefault()
     const s = q.trim()
     if (!s) return
-    // Notebook codes (AB-0001) go to the ELN, SMILES to a structure search, questions to the
+    // Notebook codes (NMT-1, AB-0001) go to the ELN, SMILES to a structure search, questions to the
     // assistant, everything else to the inventory search.
-    if (/^[A-Za-z]{1,6}-\d{3,}$/.test(s)) navigate(`/eln?q=${encodeURIComponent(s)}`)
+    if (/^[A-Za-z][A-Za-z0-9]{0,7}-\d{1,6}$/.test(s)) navigate(`/eln?q=${encodeURIComponent(s)}`)
     else if (looksLikeSmiles(s)) navigate(`/inventory?substructure=${encodeURIComponent(s)}`)
     else if (looksLikeQuestion(s)) askAssistant(s)
     else navigate(`/inventory?q=${encodeURIComponent(s)}`)

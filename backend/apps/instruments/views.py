@@ -23,7 +23,8 @@ from apps.orgs.permissions import has_group_role, visible_group_ids, writable_gr
 from . import spectra
 from .models import InboxFile, InboxStatus, Instrument, hash_token
 
-CODE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,6}-\d{4,})(?!\d)")
+# lab-book codes: NMT-1, AB-0001, MR2-57 (initials up to 8, any number of digits)
+CODE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{0,7}-\d{1,6})(?!\d)")
 
 KIND_BY_EXT = {
     "jdx": "NMR/IR (JCAMP)",

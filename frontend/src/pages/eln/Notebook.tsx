@@ -5,6 +5,8 @@ import {
   Checkbox,
   Rating,
   SegmentedControl,
+  SimpleGrid,
+  Switch,
   Grid,
   Group,
   Modal,
@@ -29,6 +31,7 @@ import type { Page } from '../../api/types'
 import { useApp } from '../../components/context'
 import { defaultGroup, fmt, fmtDate, GroupPicker, notifyError, StatusBadge } from '../../components/pickers'
 import { ExperimentPreview } from '../../components/Previews'
+import { ReactionScheme } from '../../components/SmilesImage'
 import { REACTION_TYPES } from './Meta'
 
 const KINDS = [
@@ -52,6 +55,8 @@ export default function Notebook() {
   const [dsub] = useDebouncedValue(sub.trim(), 400)
   const [subRole, setSubRole] = useState('any')
   const [picked, setPicked] = useState<string[]>([])
+  // everything at once, each entry with its scheme and numbers (no hovering, no pages)
+  const [showAll, setShowAll] = useState(localStorage.getItem('ct-eln-all') === '1')
   const navigate = useNavigate()
   const [newExp, setNewExp] = useState(params0.get('new') === '1')
   const [newProject, setNewProject] = useState(false)
@@ -66,6 +71,7 @@ export default function Notebook() {
     params.set('substructure', dsub)
     params.set('sub_role', subRole)
   }
+  if (showAll) params.set('page_size', '1000')
   const exps = useQuery({
     queryKey: ['experiments', params.toString()],
     queryFn: () => api<Page<ExperimentSummary>>(`/api/experiments/?${params}`),
@@ -117,6 +123,8 @@ export default function Notebook() {
             <Button variant={mine ? 'filled' : 'default'} onClick={() => setMine(!mine)}>
               Mine
             </Button>
+            <Switch label="Show all, with details" checked={showAll}
+              onChange={(e) => { const v = e.currentTarget.checked; setShowAll(v); localStorage.setItem('ct-eln-all', v ? '1' : '0') }} />
             <Select placeholder="Reaction type" clearable searchable data={REACTION_TYPES} value={rtype} onChange={setRtype} w={220} />
             <Group gap={6}>
               <Text size="xs" c="dimmed">at least</Text>
@@ -143,6 +151,27 @@ export default function Notebook() {
               <Button size="xs" variant="subtle" color="gray" onClick={() => setPicked([])}>Clear</Button>
             </Group>
           )}
+          {showAll ? (
+            <>
+              <Text size="sm" c="dimmed">{exps.data?.count ?? 0} experiments</Text>
+              <SimpleGrid cols={{ base: 1, sm: 2, xl: 3 }} spacing="sm">
+                {exps.data?.results.map((e) => (
+                  <Card key={e.id} withBorder padding="sm" component={Link} to={`/eln/${e.id}`}>
+                    <Group justify="space-between" wrap="nowrap" align="start">
+                      <div style={{ minWidth: 0 }}>
+                        <Group gap={6}><Badge variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{e.code}</Badge><StatusBadge status={e.status} />
+                          {e.signed_at && <Badge size="xs" color={e.witnessed_at ? 'green' : 'teal'} variant="light">{e.witnessed_at ? 'witnessed' : 'signed'}</Badge>}</Group>
+                        <Text fw={600} mt={4} style={{ wordBreak: 'break-word' }}>{e.title}</Text>
+                        <Text size="xs" c="dimmed">{e.owner_name} · {fmtDate(e.created_at)}{e.project_name ? ` · ${e.project_name}` : ''}{e.tags.map((t) => ` #${t}`)}</Text>
+                      </div>
+                      {e.best_yield !== null && <Text fz={22} fw={700} c={e.best_yield >= 70 ? 'teal' : e.best_yield >= 40 ? 'orange' : 'red'}>{Math.round(e.best_yield)}%</Text>}
+                    </Group>
+                    {e.reaction_smiles ? <ReactionScheme smiles={e.reaction_smiles} /> : <Text size="xs" c="dimmed" mt={4}>No reaction drawn</Text>}
+                  </Card>
+                ))}
+              </SimpleGrid>
+            </>
+          ) : (
           <Table striped highlightOnHover>
             <Table.Thead>
               <Table.Tr>
@@ -191,6 +220,7 @@ export default function Notebook() {
               ))}
             </Table.Tbody>
           </Table>
+          )}
           {exps.data?.count === 0 && <Text c="dimmed">No experiments yet.</Text>}
         </Stack>
       </Grid.Col>

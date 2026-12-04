@@ -57,7 +57,10 @@ class Notebook(BaseModel):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="notebooks"
     )
     title = models.CharField(max_length=200)
-    prefix = models.CharField(max_length=8, help_text="Code prefix of entries, e.g. MR → MR-0001")
+    prefix = models.CharField(max_length=8, help_text="Code prefix of entries, e.g. MR → MR-1")
+    start_number = models.PositiveIntegerField(
+        default=1, help_text="Number of the first entry (e.g. 51 to continue a paper lab book)"
+    )
     description = models.TextField(blank=True)
     visibility = models.CharField(
         max_length=8, choices=NotebookVisibility.choices, default=NotebookVisibility.GROUP
@@ -204,15 +207,30 @@ class Experiment(BaseModel):
 
     def save(self, *args, **kwargs):
         if not self.code:
-            self.code = next_code(self.owner, self.notebook.prefix if self.notebook_id else None)
+            nb = self.notebook if self.notebook_id else None
+            self.code = next_code(
+                self.owner, nb.prefix if nb else None, start=nb.start_number if nb else 1
+            )
         super().save(*args, **kwargs)
 
 
-def next_code(user, prefix: str | None = None) -> str:
+def next_code(user, prefix: str | None = None, start: int = 1) -> str:
+    """Sequential, no leading zeros: NMT-1, NMT-2, … (or from `start` for a new lab book)."""
     prefix = (prefix or user.notebook_prefix()).upper() + "-"
     codes = Experiment.objects.filter(code__startswith=prefix).values_list("code", flat=True)
     nums = [int(c[len(prefix) :]) for c in codes if c[len(prefix) :].isdigit()]
-    return f"{prefix}{(max(nums) + 1) if nums else 1:04d}"
+    return f"{prefix}{max(max(nums) + 1, start) if nums else max(start, 1)}"
+
+
+def prefix_taken(prefix: str, owner_id) -> bool:
+    """Lab-book initials must be unique: nobody else may use them (in a lab book, or as the
+    initials their own entries are numbered with)."""
+    from django.db.models import Q
+
+    p = (prefix or "").upper()
+    if Notebook.objects.filter(prefix__iexact=p).exclude(owner_id=owner_id).exists():
+        return True
+    return Experiment.objects.filter(Q(code__istartswith=f"{p}-") & ~Q(owner_id=owner_id)).exists()
 
 
 class ComponentRole(models.TextChoices):

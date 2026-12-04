@@ -68,7 +68,7 @@ def test_only_owner_and_pi_write_in_a_book(api, pi, group, make_user, member_of)
     )
     assert res.status_code == 201, res.json()
     exp = res.json()
-    assert exp["code"] == "MR-0001" and exp["notebook"] == nb["id"]
+    assert exp["code"] == "MR-1" and exp["notebook"] == nb["id"]
 
     colleague = make_user("c@example.org")
     member_of(colleague)
@@ -132,7 +132,7 @@ def reaction(api, pi, group):
 def test_clone_as_is_and_with_changes(api, reaction):
     e, etoh = reaction["exp"], reaction["etoh"]
     same = api.post(f"/api/experiments/{e['id']}/clone/", {}, format="json").json()
-    assert same["code"] == "MR-0002" and same["parent_code"] == "MR-0001"
+    assert same["code"] == "MR-2" and same["parent_code"] == "MR-1"
     assert same["temperature"] == "60 °C"
     rows = {c["name"]: c for c in same["components"]}
     assert rows["Ethanol"]["mmol"] == pytest.approx(20)
@@ -149,7 +149,7 @@ def test_clone_as_is_and_with_changes(api, reaction):
     )
     assert changed.status_code == 201, changed.json()
     c = changed.json()
-    assert c["temperature"] == "80 °C" and "Variant of MR-0001" in c["aim"]
+    assert c["temperature"] == "80 °C" and "Variant of MR-1" in c["aim"]
     rows = {x["name"]: x for x in c["components"]}
     assert rows["Acetic acid"]["mmol"] == pytest.approx(20)  # scaled ×2
     assert rows["Ethanol"]["mmol"] == pytest.approx(100)  # 5 eq of 20 mmol

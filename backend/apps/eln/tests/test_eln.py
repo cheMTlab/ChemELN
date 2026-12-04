@@ -29,8 +29,8 @@ def _exp(api, group, **extra):
 
 
 def test_codes_follow_initials(api, chemist, group):
-    assert _exp(api, group)["code"] == "AB-0001"
-    assert _exp(api, group)["code"] == "AB-0002"
+    assert _exp(api, group)["code"] == "AB-1"
+    assert _exp(api, group)["code"] == "AB-2"
 
 
 def test_reaction_import_and_stoichiometry(api, chemist, group):

@@ -85,14 +85,14 @@ def _upload(client, token, name, content=JCAMP_AFFN):
 
 def test_upload_matching_and_inbox(api, setup):
     exp = setup["exp"]
-    assert exp.code == "AB-0001"
-    r = _upload(api, setup["token"], "AB-0001_1H.jdx")
+    assert exp.code == "AB-1"
+    r = _upload(api, setup["token"], "AB-1_1H.jdx")
     assert r.status_code == 201, r.json()
-    assert r.json()["status"] == "assigned" and r.json()["experiment_code"] == "AB-0001"
+    assert r.json()["status"] == "assigned" and r.json()["experiment_code"] == "AB-1"
     att = exp.attachments.get()
     assert att.kind.startswith("NMR")
     # duplicate content is de-duplicated
-    assert _upload(api, setup["token"], "AB-0001_1H.jdx").status_code == 200
+    assert _upload(api, setup["token"], "AB-1_1H.jdx").status_code == 200
     # unmatched → inbox, then assigned by a user
     r = _upload(api, setup["token"], "sample42.jdx", JCAMP_DIF)
     assert r.json()["status"] == "pending"
@@ -148,15 +148,15 @@ def test_rocrate_and_safety(api, setup, compound):
     assert s["warnings"][0]["level"] == "danger"
     assert "Face shield" in s["ppe"]
 
-    _upload(api, setup["token"], "AB-0001_1H.jdx")
+    _upload(api, setup["token"], "AB-1_1H.jdx")
     r = api.get(f"/api/experiments/{exp.id}/rocrate/")
     assert r.status_code == 200 and r["Content-Type"] == "application/zip"
     z = zipfile.ZipFile(io.BytesIO(r.content))
     names = z.namelist()
-    assert "ro-crate-metadata.json" in names and "data/AB-0001_1H.jdx" in names
+    assert "ro-crate-metadata.json" in names and "data/AB-1_1H.jdx" in names
     meta = json.loads(z.read("ro-crate-metadata.json"))
     ids = {e["@id"] for e in meta["@graph"]}
-    assert "./" in ids and "data/AB-0001_1H.jdx" in ids
+    assert "./" in ids and "data/AB-1_1H.jdx" in ids
     assert any(
         e.get("@type") == "ChemicalSubstance"
         and e.get("name") == "n-Butyllithium"
@@ -178,7 +178,7 @@ def test_lookup_stocktake_and_dashboard(api, setup, group, compound, lab):
         compound=compound("D", "CCC"), group=group, amount=1, unit="g", location=lab["flam"]
     )
     assert api.get("/api/lookup/", {"code": c1.barcode}).json()["type"] == "container"
-    assert api.get("/api/lookup/", {"code": "AB-0001"}).json()["url"].startswith("/eln/")
+    assert api.get("/api/lookup/", {"code": "AB-1"}).json()["url"].startswith("/eln/")
     r = api.post(
         "/api/stocktake/",
         {"location": str(lab["shelf"].id), "barcodes": [c1.barcode, c3.barcode.lower(), "NOPE"]},
