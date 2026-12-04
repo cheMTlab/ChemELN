@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { post } from '../../api/client'
 import type { ScanResult } from '../../api/modules'
 import { notifyError, notifyOk } from '../../components/pickers'
+import { responsiveSvg } from '../../components/svg'
 
 type Dihedral = { atoms: number[]; bond: number[]; label: string; kind: string }
 
@@ -159,7 +160,7 @@ export default function RotationBarrier({ molfile, xtbAvailable, external }: { m
   return (
     <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
       <Stack gap="xs">
-        {svg && <Box style={{ maxWidth: 420 }} dangerouslySetInnerHTML={{ __html: svg }} />}
+        {svg && <Box style={{ maxWidth: 420, overflow: 'hidden' }} dangerouslySetInnerHTML={{ __html: responsiveSvg(svg) }} />}
         {choices.isSuccess && !list.length && <Alert color="gray">No freely rotating bond in this structure.</Alert>}
         <Select
           label="Bond to rotate"

@@ -844,7 +844,54 @@ def excited_results(request, workflow):
         window = [x for x in out["absorption"] if x["nm"] >= 200] or out["absorption"]
         out["lambda_max_nm"] = max(window, key=lambda x: x["f"])["nm"]
     out["stda_available"] = bool(compute.binary("stda") and compute.binary("xtb4stda"))
+    # S1: the first singlet excitation (vertical, sTDA at the S0 geometry) and the singlet-
+    # triplet gap; which orbitals make S1 and T1, and their character
+    if out.get("absorption"):
+        out["s1_vertical_ev"] = out["absorption"][0]["ev"]
+        out["s1_vertical_nm"] = out["absorption"][0]["nm"]
+        out["s1_f"] = out["absorption"][0]["f"]
+        if out.get("vertical_s0_t1_ev") is not None:
+            out["delta_est_ev"] = round(out["s1_vertical_ev"] - out["vertical_s0_t1_ev"], 2)
+    out.update(_excited_analysis(jobs))
+    out["t1_job"] = str(jobs["t1"].id) if "t1" in jobs and jobs["t1"].status == "done" else None
+    out["s0_job"] = str(jobs["s0"].id) if "s0" in jobs and jobs["s0"].status == "done" else None
     return Response(out)
+
+
+def _excited_analysis(jobs: dict) -> dict:
+    """S1 orbitals and character (sTDA amplitudes + S0 orbitals) and T1 character (triplet
+    orbitals); worked out once and kept in the jobs' results."""
+    from . import excited
+
+    out: dict = {}
+    uv, s0, t1 = jobs.get("uv_s0"), jobs.get("s0"), jobs.get("t1")
+    if uv and uv.status == "done" and s0 and s0.status == "done":
+        cached = (uv.results or {}).get("s1_analysis")
+        if cached is None:
+            amps = excited.parse_amplitudes(uv.log or "")
+            nel = excited.parse_electrons(uv.log or "")
+            homo = excited.parse_active_occupied(uv.log or "") or (nel // 2 if nel else None)
+            cached = {}
+            if amps.get(1) and nel and homo:
+                try:
+                    mol = molden_for(s0) if compute.binary("xtb") else None
+                except ValidationError:
+                    mol = None
+                cached = excited.state_character(amps[1], homo, mol, offset=nel // 2 - homo)
+            uv.results = {**(uv.results or {}), "s1_analysis": cached}
+            uv.save(update_fields=["results"])
+        out["s1_analysis"] = cached
+    if t1 and t1.status == "done":
+        cached = (t1.results or {}).get("t1_analysis")
+        if cached is None:
+            try:
+                cached = excited.triplet_character(molden_for(t1)) if compute.binary("xtb") else {}
+            except ValidationError:
+                cached = {}
+            t1.results = {**(t1.results or {}), "t1_analysis": cached}
+            t1.save(update_fields=["results"])
+        out["t1_analysis"] = cached
+    return out
 
 
 SCE_ABS = 4.44 + 0.241  # absolute SHE potential (IUPAC) + SCE vs SHE, in V
@@ -1031,8 +1078,10 @@ class ComputeJobSerializer(serializers.ModelSerializer):
             "created_at",
             "started_at",
             "finished_at",
+            "deleted_at",
         ]
         read_only_fields = [
+            "deleted_at",
             "experiment",
             "smiles",
             "status",
@@ -1127,6 +1176,22 @@ def _can_read_experiment(user, exp_id) -> bool:
         return False
 
 
+BIN_HOURS = 48
+
+
+def purge_bin() -> int:
+    """Calculations deleted more than 48 hours ago are removed for good."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    old = ComputeJob.objects.filter(deleted_at__lt=timezone.now() - timedelta(hours=BIN_HOURS))
+    n = old.count()
+    if n:
+        old.delete()
+    return n
+
+
 class ComputeJobViewSet(
     mixins.CreateModelMixin,
     mixins.ListModelMixin,
@@ -1144,7 +1209,11 @@ class ComputeJobViewSet(
         return ComputeJobSerializer
 
     def get_queryset(self):
+        purge_bin()
         qs = ComputeJob.objects.select_related("experiment")
+        in_bin = self.request.query_params.get("bin") in ("1", "true")
+        if self.action == "list":
+            qs = qs.filter(deleted_at__isnull=not in_bin)
         if self.action == "list" and self.request.query_params.get("full") not in ("1", "true"):
             qs = qs.defer("log", "files")  # ensemble is still read for n_frames
         exp = self.request.query_params.get("experiment")
@@ -1154,6 +1223,27 @@ class ComputeJobViewSet(
                 return qs.none()
             return qs.filter(experiment=exp).order_by("created_at")
         return qs if self.request.user.is_staff else qs.filter(user=self.request.user)
+
+    def perform_destroy(self, instance):
+        """Into the bin (with the rest of its workflow); gone for good after 48 hours."""
+        from django.utils import timezone
+
+        if instance.status in ("running", "queued"):
+            raise ValidationError("Wait until it finishes (or fails) before deleting it.")
+        group = ComputeJob.objects.filter(pk=instance.pk)
+        if instance.workflow:
+            group = ComputeJob.objects.filter(workflow=instance.workflow, user=instance.user)
+        group.exclude(status__in=["running", "queued"]).update(deleted_at=timezone.now())
+
+    @action(detail=True, methods=["post"])
+    def restore(self, request, pk=None):
+        """Out of the bin (with its workflow)."""
+        job = self.get_object()
+        group = ComputeJob.objects.filter(pk=job.pk)
+        if job.workflow:
+            group = ComputeJob.objects.filter(workflow=job.workflow, user=job.user)
+        group.update(deleted_at=None)
+        return Response({"restored": group.count()})
 
     @action(detail=True, methods=["post"])
     def link(self, request, pk=None):
@@ -1295,6 +1385,55 @@ class MechanismViewSet(viewsets.ModelViewSet):
             for key, rel in (("g_eh", "g"), ("h_eh", "h"), ("e_eh", "e")):
                 x[rel] = round((x[key] - ref[key]) * k, 2) if ref and x["ok"] else None
         return Response({"temperature": t, "cutoff": cutoff, "concentration": conc, "species": out})
+
+
+def molden_for(job) -> dict:
+    """Orbitals (parsed Molden) of a finished job's geometry: a quick xtb single point with the
+    job's charge, spin, method and solvent; the Molden text is cached for an hour."""
+    import subprocess  # noqa: S404 - fixed argument list
+    import tempfile
+    from pathlib import Path
+
+    from django.core.cache import cache
+
+    from . import cubes
+
+    key = f"molden:{job.id}"
+    text = cache.get(key)
+    if text is None:
+        xyz = job.result_xyz or job.input_xyz
+        o = job.options or {}
+        method = o.get("method", "gfn2") if o.get("method") in ("gfn1", "gfn2") else "gfn2"
+        args = [
+            compute.binary("xtb"),
+            "m.xyz",
+            "--gfn",
+            method[-1],
+            "--chrg",
+            str(int(o.get("charge", 0))),
+            "--uhf",
+            str(max(0, int(o.get("multiplicity", 1)) - 1)),
+            "--molden",
+        ]
+        if o.get("solvent"):
+            args += ["--alpb", str(o["solvent"])]
+        work = Path(tempfile.mkdtemp(prefix="chemtlab-molden-"))
+        (work / "m.xyz").write_text(xyz, encoding="utf-8")
+        proc = subprocess.run(  # noqa: S603 - fixed argument list
+            args,
+            cwd=work,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+        )
+        f = work / "molden.input"
+        if proc.returncode or not f.exists():
+            raise ValidationError("xtb could not compute the orbitals for this geometry.")
+        text = f.read_text(encoding="utf-8", errors="replace")
+        cache.set(key, text, 3600)
+    return cubes.parse_molden(text)
 
 
 @api_view(["GET"])

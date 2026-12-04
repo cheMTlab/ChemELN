@@ -237,7 +237,7 @@ def picture(mol: Chem.Mol, highlight: list[int] | None = None) -> str:
         note = str(a.GetIdx() + 1)
         if a.HasProp("_CIPCode"):
             note += f" ({a.GetProp('_CIPCode')})"
-        a.SetProp("atomNote", note)  # radicals: RDKit draws the dot(s) itself
+        a.SetProp("atomNote", note)
     for b in m.GetBonds():
         if b.HasProp("_CIPCode"):
             b.SetProp("bondNote", b.GetProp("_CIPCode"))
@@ -245,9 +245,23 @@ def picture(mol: Chem.Mol, highlight: list[int] | None = None) -> str:
     o = d.drawOptions()
     o.annotationFontScale = 0.65
     o.clearBackground = False
+    # RDKit's radical dots are tiny: draw our own, large and purple, next to the atom label
+    o.includeRadicals = False
     d.DrawMolecule(m, highlightAtoms=highlight or [])
+    dots = []
+    for a in m.GetAtoms():
+        n = a.GetNumRadicalElectrons()
+        if not n:
+            continue
+        p = d.GetDrawCoords(a.GetIdx())
+        for k in range(n):  # above the atom (clear of H labels), side by side for a carbene
+            dots.append(
+                f'<circle cx="{p.x + 11 * (k - (n - 1) / 2):.1f}" cy="{p.y - 17:.1f}" r="5" '
+                'fill="#8e44ad"><title>unpaired electron</title></circle>'
+            )
     d.FinishDrawing()
-    return d.GetDrawingText()
+    svg = d.GetDrawingText()
+    return svg.replace("</svg>", "".join(dots) + "</svg>") if dots else svg
 
 
 def edit(

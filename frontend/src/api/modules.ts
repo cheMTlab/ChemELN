@@ -764,6 +764,7 @@ export interface ComputeJob {
   parent: string | null
   start_from: string
   experiment: string | null
+  deleted_at?: string | null
   n_frames?: number
   experiment_code?: string | null
   experiment_title?: string | null

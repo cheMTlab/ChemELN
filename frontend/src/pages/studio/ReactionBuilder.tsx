@@ -7,12 +7,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 
 import { api, post } from '../../api/client'
-import type { ComputeJob, StudioResult } from '../../api/modules'
+import type { ComputeJob, StereoReport, StudioResult } from '../../api/modules'
 import type { Page } from '../../api/types'
 import { useApp } from '../../components/context'
 import { notifyError, notifyOk } from '../../components/pickers'
 import StructureEditorModal from '../../components/StructureEditorModal'
 import type { Locked } from './locked'
+import StereoPanel from './StereoPanel'
 import { energeticSpan, Profile } from './Mechanism'
 import { ExcitedResults } from './Properties'
 import { PhotoredoxResults } from './Photoredox'
@@ -48,7 +49,7 @@ export function useGeometry(r: Reactant, jobs: ComputeJob[], locked?: Locked | n
     staleTime: Infinity,
     retry: false,
   })
-  const none = { xyz: '', charge: 0, mult: 1, label: '', smiles: '', error: false, molfile: '', keep: [] as Locked['keep'] }
+  const none = { xyz: '', charge: 0, mult: 1, label: '', smiles: '', error: false, molfile: '', keep: [] as Locked['keep'], stereo: null as StereoReport | null, stereoSvg: '', formalCharge: 0 }
   if (r.source === 'studio') {
     if (!locked) return none
     return { ...none, xyz: locked.xyz, charge: r.charge ?? locked.charge, mult: r.mult ?? locked.mult, label: locked.label, smiles: locked.smiles, keep: locked.keep }
@@ -63,13 +64,16 @@ export function useGeometry(r: Reactant, jobs: ComputeJob[], locked?: Locked | n
     xyz: q.data?.xyz ?? '', charge: r.charge ?? q.data?.charge ?? 0, mult: r.mult ?? q.data?.multiplicity ?? 1,
     label: q.data?.resolved?.name ?? (r.molfile ? (m?.smiles ?? 'drawing') : r.smiles), smiles: m?.isomeric_smiles ?? m?.smiles ?? r.smiles,
     error: q.isError, molfile: m?.molfile ?? '', keep: (q.data?.keep_conformations ?? []) as Locked['keep'],
+    stereo: q.data?.stereo ?? null, stereoSvg: q.data?.stereo_svg ?? '', formalCharge: m?.charge ?? 0,
   }
 }
 
-export function ReactantCard({ name, r, set, geom, jobs, editorKind, locked }: {
-  name: 'A' | 'B'; r: Reactant; set: (r: Reactant) => void; geom: ReturnType<typeof useGeometry>; jobs: ComputeJob[]; editorKind: string; locked?: Locked | null
+export function ReactantCard({ name, r, set, geom, jobs, editorKind, locked, onRemove }: {
+  name: string; r: Reactant; set: (r: Reactant) => void; geom: ReturnType<typeof useGeometry>; jobs: ComputeJob[]; editorKind: string; locked?: Locked | null
+  onRemove?: () => void
 }) {
   const [drawing, setDrawing] = useState(false)
+  const [stereoOpen, setStereoOpen] = useState(false)
   const done = jobs.filter((j) => j.status === 'done' && (j.result_xyz || j.input_xyz) && j.kind !== 'xtb_scan')
   const sources = [
     ...(locked ? [{ value: 'studio', label: 'Structure above' }] : []),
@@ -79,7 +83,10 @@ export function ReactantCard({ name, r, set, geom, jobs, editorKind, locked }: {
   return (
     <Card withBorder padding="xs">
       <Group justify="space-between" mb={4}>
-        <Text fw={700}>Reactant {name}</Text>
+        <Group gap={6}>
+          <Text fw={700}>Reactant {name}</Text>
+          {onRemove && <Button size="compact-xs" variant="subtle" color="gray" onClick={onRemove}>Remove</Button>}
+        </Group>
         <SegmentedControl size="xs" value={r.source} onChange={(v) => set({ ...r, source: v as Reactant['source'], charge: null, mult: null })} data={sources} />
       </Group>
       {r.source === 'studio' ? (
@@ -98,7 +105,20 @@ export function ReactantCard({ name, r, set, geom, jobs, editorKind, locked }: {
         <NumberInput size="xs" w={90} label="Charge" value={geom.charge} onChange={(x) => set({ ...r, charge: Number(x) || 0 })} />
         <NumberInput size="xs" w={110} label="Multiplicity" min={1} value={geom.mult} onChange={(x) => set({ ...r, mult: Number(x) || 1 })} />
         {geom.mult > 1 && <Badge mt={18} color="grape" variant="light">open shell</Badge>}
+        {r.source === 'smiles' && geom.stereo && (
+          <Button mt={18} size="xs" variant={stereoOpen ? 'filled' : 'light'} color="grape" onClick={() => setStereoOpen((x) => !x)}>
+            Stereo, radicals, charges{geom.stereo.undefined ? ` (${geom.stereo.undefined} undefined)` : ''}
+          </Button>
+        )}
       </Group>
+      {stereoOpen && r.source === 'smiles' && geom.stereo && geom.molfile && (
+        <Card withBorder padding="xs" mt={6}>
+          <StereoPanel molfile={geom.molfile} report={geom.stereo} svg={geom.stereoSvg}
+            onChange={(mol) => set({ ...r, source: 'smiles', molfile: mol })}
+            formalCharge={geom.formalCharge} electrons={{ charge: r.charge ?? '', mult: r.mult ?? '' }}
+            onElectrons={(e) => set({ ...r, charge: e.charge === '' ? null : Number(e.charge), mult: e.mult === '' ? null : Number(e.mult) })} />
+        </Card>
+      )}
       <StructureEditorModal opened={drawing} onClose={() => setDrawing(false)} editorKind={editorKind} initialMolfile={geom.molfile || undefined} title={`Draw reactant ${name}`}
         onSubmit={async (mol) => {
           try {

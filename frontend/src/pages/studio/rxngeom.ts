@@ -92,3 +92,35 @@ export function bestTheta(A: Mol, B: Mol, a: number, b: number, d: number, a2: n
   return best
 }
 
+
+
+/** A hand placement of one fragment: rotation about its own centre (degrees, about x then y
+ * then z) and a shift (Å). */
+export type Move = { dx: number; dy: number; dz: number; rx: number; ry: number; rz: number }
+export const NO_MOVE: Move = { dx: 0, dy: 0, dz: 0, rx: 0, ry: 0, rz: 0 }
+
+export function transformFragment(pos: Vec[], m: Move): Vec[] {
+  if (!pos.length) return pos
+  const c = centroid(pos)
+  const t = (deg: number) => (deg * Math.PI) / 180
+  return pos.map((p) => {
+    let v = sub(p, c)
+    if (m.rx) v = rot(v, [1, 0, 0], t(m.rx))
+    if (m.ry) v = rot(v, [0, 1, 0], t(m.ry))
+    if (m.rz) v = rot(v, [0, 0, 1], t(m.rz))
+    return add(add(v, c), [m.dx, m.dy, m.dz])
+  })
+}
+
+/** Put an extra partner (catalyst, base, second substrate) next to an existing complex, clear of
+ * it: along +y for the first extra, −y for the second, then ±z; move it by hand afterwards. */
+export function placeBeside(existing: Vec[], frag: Vec[], k: number): Vec[] {
+  if (!frag.length) return frag
+  const c0 = existing.length ? centroid(existing) : ([0, 0, 0] as Vec)
+  const r0 = existing.length ? Math.max(...existing.map((p) => dist(p, c0))) : 0
+  const c1 = centroid(frag)
+  const r1 = Math.max(...frag.map((p) => dist(p, c1)))
+  const dirs: Vec[] = [[0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+  const target = add(c0, mul(dirs[k % dirs.length], r0 + r1 + 2.5))
+  return frag.map((p) => add(sub(p, c1), target))
+}

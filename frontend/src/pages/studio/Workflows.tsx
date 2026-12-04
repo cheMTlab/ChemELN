@@ -190,7 +190,12 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
     queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'),
     refetchInterval: (q) => ((q.state.data as Page<ComputeJob> | undefined)?.results.some((j) => ['queued', 'running', 'waiting'].includes(j.status)) ? 4000 : false),
   })
-  const remove = useMutation({ mutationFn: (id: string) => del(`/api/compute-jobs/${id}/`), onSuccess: () => qc.invalidateQueries({ queryKey: ['compute-jobs'] }), onError: notifyError })
+  const remove = useMutation({
+    mutationFn: (id: string) => del(`/api/compute-jobs/${id}/`),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['compute-jobs'] }); notifyOk('Moved to the bin: it stays there 48 hours') },
+    onError: notifyError,
+  })
+  const [showBin, setShowBin] = useState(false)
   const all = jobs.data?.results ?? []
   const groups = new Map<string, ComputeJob[]>()
   for (const j of all) {
@@ -203,7 +208,13 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
   const setStudyId = (wf: string | null) => setPanel(wf ? { kind: 'study', wf } : null)
   return (
     <Stack gap="xs">
-      <Text fw={600}>Your calculations</Text>
+      <Group justify="space-between">
+        <Text fw={600}>Your calculations</Text>
+        <Button size="compact-xs" variant={showBin ? 'filled' : 'subtle'} color="gray" leftSection={<IconTrash size={12} />} onClick={() => setShowBin((x) => !x)}>
+          {showBin ? 'Close the bin' : 'Bin'}
+        </Button>
+      </Group>
+      {showBin && <CalculationBin />}
       {!all.length && <Text size="sm" c="dimmed">No calculations yet. Build a workflow on the left, or use a template.</Text>}
       {[...groups.entries()].map(([key, list]) => {
         if (key.startsWith('rxn:')) {
@@ -258,6 +269,38 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
         {panel?.kind === 'excited' && <ExcitedResults workflow={panel.wf} />}
       </Drawer>
     </Stack>
+  )
+}
+
+/** Deleted calculations: kept 48 hours, restorable, then removed for good. */
+function CalculationBin() {
+  const qc = useQueryClient()
+  const bin = useQuery({ queryKey: ['compute-jobs', 'bin'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?bin=1&page_size=200') })
+  const restore = useMutation({
+    mutationFn: (id: string) => post(`/api/compute-jobs/${id}/restore/`, {}),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['compute-jobs'] }); notifyOk('Restored') },
+    onError: notifyError,
+  })
+  const items = bin.data?.results ?? []
+  const left = (d: string | null | undefined) => {
+    if (!d) return ''
+    const h = 48 - (Date.now() - new Date(d).getTime()) / 3_600_000
+    return h > 1 ? `${Math.floor(h)} h left` : 'less than an hour left'
+  }
+  return (
+    <Card withBorder padding="xs" bg="#fafafa">
+      <Alert color="gray" p="xs" mb="xs">Deleted calculations stay in the bin for 48 hours, then they are removed for good. Restore one to bring back its whole workflow.</Alert>
+      {!items.length && <Text size="sm" c="dimmed">The bin is empty.</Text>}
+      {items.map((j) => (
+        <Group key={j.id} justify="space-between" wrap="nowrap" py={2}>
+          <Text size="sm" style={{ minWidth: 0 }} truncate>{j.title || j.smiles || 'structure'} · {KIND_LABEL[j.kind] ?? j.kind}</Text>
+          <Group gap={6} wrap="nowrap">
+            <Text size="xs" c="dimmed" className="ct-nowrap">{left(j.deleted_at)}</Text>
+            <Button size="compact-xs" variant="light" onClick={() => restore.mutate(j.id)}>Restore</Button>
+          </Group>
+        </Group>
+      ))}
+    </Card>
   )
 }
 

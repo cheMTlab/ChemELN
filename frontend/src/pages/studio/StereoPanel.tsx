@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { post } from '../../api/client'
 import type { StereoReport } from '../../api/modules'
 import { notifyError } from '../../components/pickers'
+import { responsiveSvg } from '../../components/svg'
 
 type Edit = { radicals?: Record<number, number>; charges?: Record<number, number>; set_atoms?: Record<number, string>; set_bonds?: Record<number, string>; set_conformations?: Record<number, string> }
 type EditResult = { molfile: string; smiles: string; stereo: StereoReport; stereo_svg: string }
@@ -40,7 +41,7 @@ export default function StereoPanel({ molfile, report, svg, onChange, formalChar
           ? <Badge color="orange" variant="light">{report.undefined} undefined</Badge>
           : nStereo > 0 ? <Badge color="teal" variant="light">all defined</Badge> : null}
       </Group>
-      {svg && <Box style={{ background: '#fff', borderRadius: 8 }} dangerouslySetInnerHTML={{ __html: svg }} />}
+      {svg && <Box style={{ background: '#fff', borderRadius: 8, overflow: 'hidden' }} dangerouslySetInnerHTML={{ __html: responsiveSvg(svg) }} />}
       {report.undefined > 0 && (
         <Alert color="orange" p="xs">
           {report.undefined} stereo element{report.undefined > 1 ? 's are' : ' is'} undefined: the 3D geometry would pick one at random, and the energies would belong to that isomer. Set each one below (or draw wedges / a defined alkene).

@@ -1,9 +1,9 @@
 /** One-click molecular properties: bond dissociation energies, excited states (triplet energy,
  * phosphorescence, UV-Vis and fluorescence with sTDA-xTB), redox potentials. */
-import { Alert, Badge, Box, Button, Card, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text } from '@mantine/core'
+import { Alert, Badge, Box, Button, Card, Group, Loader, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text } from '@mantine/core'
 import { IconBolt, IconPlayerPlay, IconScissors, IconSun } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { api, post } from '../../api/client'
 import { notifyError, notifyOk } from '../../components/pickers'
@@ -105,11 +105,16 @@ function BdePanel({ molfile, xyz, locked }: { molfile?: string; xyz?: string; lo
   )
 }
 
+type Transition = { from: string; to: string; weight: number; from_type?: string; to_type?: string }
 type Excited = {
   states: { role: string; status: string; error: string }[]; complete: boolean; stda_available: boolean
   e_t_adiabatic_ev?: number; e_t_free_ev?: number; e_00_ev?: number; vertical_s0_t1_ev?: number; phosphorescence_ev?: number; phosphorescence_nm?: number | null
   absorption?: { state: number; ev: number; nm: number; f: number }[]; emission?: { state: number; ev: number; nm: number; f: number }[]
   fluorescence_ev?: number; fluorescence_nm?: number; lambda_max_nm?: number
+  s1_vertical_ev?: number; s1_vertical_nm?: number; s1_f?: number; delta_est_ev?: number
+  s1_analysis?: { transitions?: Transition[]; character?: string }
+  t1_analysis?: { character?: string; somo_low?: { type: string; atoms: string[] }; somo_high?: { type: string; atoms: string[] } }
+  t1_job?: string | null; s0_job?: string | null
 }
 
 /** Gaussian-broadened spectrum (σ in eV) on a wavelength axis. */
@@ -136,34 +141,88 @@ export function Spectrum({ lines, sigma = 0.25, emission }: { lines: { ev: numbe
   )
 }
 
+/** S<sub>0</sub>, T<sub>1</sub>… with real subscripts. */
+const St = ({ s, n }: { s: string; n: string | number }) => <>{s}<sub>{n}</sub></>
+
+function Value({ label, ev, extra, kcal }: { label: ReactNode; ev?: number | null; extra?: ReactNode; kcal?: boolean }) {
+  if (ev == null) return null
+  return (
+    <Paper p={8} radius="md" bg="#f5f5f7">
+      <Text size="10px" c="dimmed">{label}</Text>
+      <Text size="sm" fw={700} ff={MONO}>{ev.toFixed(2)} eV <Text span size="xs" c="dimmed">{extra}</Text></Text>
+      {kcal && <Text size="10px" c="dimmed" ff={MONO}>{(ev * 23.06).toFixed(1)} kcal/mol</Text>}
+    </Paper>
+  )
+}
+
+function SpinDensity({ jobId }: { jobId: string }) {
+  const q = useQuery({
+    queryKey: ['cube', jobId, 'spin'],
+    queryFn: () => api<{ cube: string; signed: boolean }>(`/api/compute-jobs/${jobId}/cube/?what=spin`),
+    staleTime: Infinity,
+  })
+  const job = useQuery({ queryKey: ['compute-job', jobId, 'geom'], queryFn: () => api<{ result_xyz: string; input_xyz: string }>(`/api/compute-jobs/${jobId}/`), staleTime: Infinity })
+  const xyz = job.data?.result_xyz || job.data?.input_xyz
+  if (q.isError) return <Text size="xs" c="dimmed">Spin density not available for this geometry.</Text>
+  if (!q.data || !xyz) return <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">Computing the T<sub>1</sub> spin density…</Text></Group>
+  return <Viewer3D xyz={xyz} volume={{ cube: q.data.cube, iso: 0.004, signed: q.data.signed }} height={260} />
+}
+
 export function ExcitedResults({ workflow }: { workflow: string }) {
   const q = useQuery({ queryKey: ['excited', workflow], queryFn: () => api<Excited>(`/api/chem/excited/${workflow}/`), refetchInterval: (qq) => ((qq.state.data as Excited | undefined)?.complete ? false : 5000) })
   const d = q.data
   if (!d) return null
   const nm = (ev?: number | null) => (ev && ev > 0.1 ? `${Math.round(1239.84 / ev)} nm` : '—')
+  const s1 = d.s1_analysis
+  const t1 = d.t1_analysis
   return (
     <Stack gap="xs">
       <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
-        {([
-          ['Triplet energy E_T (adiabatic)', d.e_t_adiabatic_ev, 'ΔE'],
-          ['E_0-0 (with ZPE)', d.e_00_ev, ''],
-          ['Vertical S₀→T₁', d.vertical_s0_t1_ev, nm(d.vertical_s0_t1_ev)],
-          ['Phosphorescence (vertical T₁→S₀)', d.phosphorescence_ev, d.phosphorescence_nm ? `${d.phosphorescence_nm} nm` : '—'],
-          ['Absorption λmax (sTDA)', d.lambda_max_nm ? 1239.84 / d.lambda_max_nm : undefined, d.lambda_max_nm ? `${Math.round(d.lambda_max_nm)} nm` : ''],
-          ['Fluorescence estimate (sTDA)', d.fluorescence_ev, d.fluorescence_nm ? `${Math.round(d.fluorescence_nm)} nm` : ''],
-        ] as const).filter(([, v]) => v != null).map(([k, v, extra]) => (
-          <Paper key={k} p={8} radius="md" bg="#f5f5f7">
-            <Text size="10px" c="dimmed">{k}</Text>
-            <Text size="sm" fw={700} ff={MONO}>{(v as number).toFixed(2)} eV <Text span size="xs" c="dimmed">{extra}</Text></Text>
-            {k.startsWith('Triplet') && <Text size="10px" c="dimmed" ff={MONO}>{((v as number) * 23.06).toFixed(1)} kcal/mol</Text>}
-          </Paper>
-        ))}
+        <Value label={<>Triplet energy E<sub>T</sub> (adiabatic)</>} ev={d.e_t_adiabatic_ev} extra="ΔE" kcal />
+        <Value label={<>E<sub>0-0</sub> (T<sub>1</sub>, with ZPE)</>} ev={d.e_00_ev} />
+        <Value label={<>S<sub>1</sub> (vertical, sTDA)</>} ev={d.s1_vertical_ev} extra={d.s1_vertical_nm ? `${Math.round(d.s1_vertical_nm)} nm · f ${d.s1_f?.toFixed(3)}` : ''} kcal />
+        <Value label={<>Vertical <St s="S" n={0} />→<St s="T" n={1} /></>} ev={d.vertical_s0_t1_ev} extra={nm(d.vertical_s0_t1_ev)} />
+        <Value label={<>ΔE<sub>ST</sub> (S<sub>1</sub> − T<sub>1</sub>, vertical)</>} ev={d.delta_est_ev} extra={d.delta_est_ev != null && d.delta_est_ev < 0.3 ? 'small: TADF / fast ISC possible' : ''} />
+        <Value label={<>Phosphorescence (vertical <St s="T" n={1} />→<St s="S" n={0} />)</>} ev={d.phosphorescence_ev} extra={d.phosphorescence_nm ? `${d.phosphorescence_nm} nm` : '—'} />
+        <Value label="Absorption λmax (sTDA)" ev={d.lambda_max_nm ? 1239.84 / d.lambda_max_nm : undefined} extra={d.lambda_max_nm ? `${Math.round(d.lambda_max_nm)} nm` : ''} />
+        <Value label={<>Fluorescence estimate (S<sub>1</sub> at the T<sub>1</sub> geometry)</>} ev={d.fluorescence_ev} extra={d.fluorescence_nm ? `${Math.round(d.fluorescence_nm)} nm` : ''} />
       </SimpleGrid>
-      {!d.complete && <Alert color="gray" p="xs">Running: S₀ and T₁ optimisations with frequencies, then the vertical single points{d.stda_available ? ' and the sTDA-xTB spectra' : ''}.</Alert>}
+      {(s1?.transitions?.length || t1?.character) && (
+        <Card withBorder padding="sm">
+          <Text fw={600} size="sm" mb={4}>Which orbitals, what character</Text>
+          {s1?.transitions?.length ? (
+            <Group gap={6} align="center" mb={4} wrap="wrap">
+              <Text size="sm"><St s="S" n={0} />→<St s="S" n={1} /></Text>
+              {s1.character && <Badge color={s1.character.includes('n,') ? 'grape' : 'blue'} variant="filled" style={{ textTransform: 'none' }}>{s1.character}</Badge>}
+              {s1.transitions.slice(0, 3).map((t, i) => (
+                <Badge key={i} variant="light" color="gray" style={{ textTransform: 'none' }}>
+                  {t.from}{t.from_type ? ` (${t.from_type})` : ''} → {t.to}{t.to_type ? ` (${t.to_type})` : ''} · {t.weight}%
+                </Badge>
+              ))}
+            </Group>
+          ) : null}
+          {t1?.character && (
+            <Group gap={6} align="center" wrap="wrap">
+              <Text size="sm"><St s="T" n={1} /></Text>
+              <Badge color={t1.character.includes('n,') ? 'grape' : 'blue'} variant="filled" style={{ textTransform: 'none' }}>{t1.character}</Badge>
+              {t1.somo_low && <Text size="xs" c="dimmed">singly occupied orbitals on {[...new Set([...(t1.somo_low.atoms ?? []), ...(t1.somo_high?.atoms ?? [])])].join(', ')}</Text>}
+            </Group>
+          )}
+          <Text size="10px" c="dimmed" mt={4}>(n,π*) states (carbonyls, aza-arenes) cross to triplets fast (El-Sayed) and do HAT; (π,π*) states fluoresce and do energy transfer. Character from the orbitals' out-of-plane π weight and in-plane lone-pair weight.</Text>
+        </Card>
+      )}
+      {d.t1_job && (
+        <Card withBorder padding="sm">
+          <Text fw={600} size="sm" mb={4}>Spin density of T<sub>1</sub> (blue α, red β)</Text>
+          <SpinDensity jobId={d.t1_job} />
+          <Text size="10px" c="dimmed" mt={4}>Where the two unpaired electrons sit in the relaxed triplet: the reactive sites for HAT and radical addition.</Text>
+        </Card>
+      )}
+      {!d.complete && <Alert color="gray" p="xs">Running: <St s="S" n={0} /> and <St s="T" n={1} /> optimisations with frequencies, then the vertical single points{d.stda_available ? ' and the sTDA-xTB spectra' : ''}.</Alert>}
       {d.absorption && d.absorption.length > 0 && <Spectrum lines={d.absorption} emission={d.fluorescence_nm} />}
-      {!d.stda_available && <Text size="xs" c="dimmed">UV-Vis and fluorescence need sTDA-xTB (stda + xtb4stda) on the server; the triplet energy and phosphorescence come from xtb alone.</Text>}
+      {!d.stda_available && <Text size="xs" c="dimmed">UV-Vis, S<sub>1</sub> and fluorescence need sTDA-xTB (stda + xtb4stda) on the server; the triplet energy and phosphorescence come from xtb alone.</Text>}
       {d.states.filter((s) => s.status === 'failed').map((s) => <Alert key={s.role} color="red" p="xs">{s.role}: {s.error}</Alert>)}
-      <Text size="10px" c="dimmed">ΔSCF with spin-polarised GFN2-xTB. Phosphorescence = vertical T₁→S₀ gap at the T₁ geometry; the sTDA fluorescence estimate uses the T₁ geometry as a stand-in for the relaxed S₁. Good for ranking and screening; refine with TD-DFT (ORCA input from any geometry).</Text>
+      <Text size="10px" c="dimmed">ΔSCF with spin-polarised GFN2-xTB for T<sub>1</sub>; S<sub>1</sub> from sTDA-xTB (vertical). Phosphorescence = vertical T<sub>1</sub>→S<sub>0</sub> gap at the T<sub>1</sub> geometry; the fluorescence estimate uses the T<sub>1</sub> geometry as a stand-in for the relaxed S<sub>1</sub>. Good for ranking and screening; refine with TD-DFT (DFT input from any geometry).</Text>
     </Stack>
   )
 }

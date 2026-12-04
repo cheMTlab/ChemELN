@@ -1,7 +1,7 @@
 /** "Find the TS": a four-step, touch-friendly guide. What you have → how to look for the TS →
  * tap the atoms → find it. The server scans, optimises and verifies the TS, follows it down to
  * the reaction complex and the product (quasi-IRC) and draws the profile. */
-import { Alert, Badge, Box, Button, Card, Group, NumberInput, Paper, Select, SimpleGrid, Slider, Stack, Stepper, Text, ThemeIcon, UnstyledButton } from '@mantine/core'
+import { Alert, Badge, Box, Button, Card, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Slider, Stack, Stepper, Text, ThemeIcon, UnstyledButton } from '@mantine/core'
 import { IconArrowsJoin, IconAtom2, IconBolt, IconBox, IconFlask, IconLink, IconMathFunction, IconRefresh, IconRotate360, IconTarget } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
@@ -13,7 +13,7 @@ import { useApp } from '../../components/context'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { energeticSpan, Profile } from './Mechanism'
 import { type Reactant, ReactantCard, useGeometry } from './ReactionBuilder'
-import { type Mol, parseXyzMol, placeComplex, placeConcerted, RADII, toXyz, type Vec } from './rxngeom'
+import { type Mol, type Move, NO_MOVE, parseXyzMol, placeBeside, placeComplex, placeConcerted, RADII, toXyz, transformFragment, type Vec } from './rxngeom'
 import Viewer3D, { ModeViewer } from './Viewer3D'
 import type { Locked } from './locked'
 
@@ -49,8 +49,17 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const [approach, setApproach] = useState<Approach>('bond')
   const [ra, setRa] = useState<Reactant>(() => (locked ? { source: 'studio', smiles: '', jobId: null, charge: null, mult: null } : { source: 'smiles', smiles: 'CBr', jobId: null, charge: null, mult: null }))
   const [rb, setRb] = useState<Reactant>({ source: 'smiles', smiles: '[Cl-]', jobId: null, charge: null, mult: null })
-  const ga = useGeometry(ra, jobs)
-  const gb = useGeometry(rb, jobs)
+  // extra partners (catalyst, base, second substrate): placed beside the complex, moved by hand
+  const blank: Reactant = { source: 'smiles', smiles: '', jobId: null, charge: null, mult: null }
+  const [rc, setRc] = useState<Reactant>(blank)
+  const [rd, setRd] = useState<Reactant>(blank)
+  const [extras, setExtras] = useState(0)
+  const ga = useGeometry(ra, jobs, locked)
+  const gb = useGeometry(rb, jobs, locked)
+  const gc = useGeometry(rc, jobs, locked)
+  const gd = useGeometry(rd, jobs, locked)
+  const [moves, setMoves] = useState<Move[]>([NO_MOVE, NO_MOVE, NO_MOVE, NO_MOVE])
+  const [frag, setFrag] = useState('0')
   const [taps, setTaps] = useState<number[]>([])
   const [d0, setD0] = useState(3.2)
   const [deg, setDeg] = useState(0)
@@ -62,14 +71,17 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
 
   const A = useMemo<Mol | null>(() => (ga.xyz ? parseXyzMol(ga.xyz, ga.charge, ga.mult) : null), [ga.xyz, ga.charge, ga.mult])
   const B = useMemo<Mol | null>(() => (gb.xyz ? parseXyzMol(gb.xyz, gb.charge, gb.mult) : null), [gb.xyz, gb.charge, gb.mult])
+  const C = useMemo<Mol | null>(() => (extras >= 1 && gc.xyz ? parseXyzMol(gc.xyz, gc.charge, gc.mult) : null), [extras, gc.xyz, gc.charge, gc.mult])
+  const D = useMemo<Mol | null>(() => (extras >= 2 && gd.xyz ? parseXyzMol(gd.xyz, gd.charge, gd.mult) : null), [extras, gd.xyz, gd.charge, gd.mult])
   const nA = A?.sym.length ?? 0
+  const nB = B?.sym.length ?? 0
   useEffect(() => setTaps([]), [start, approach, ga.xyz, gb.xyz])
   const needTaps = approach === 'bond' ? 2 : approach === 'direct' ? 2 : 4
 
   // the structure the user taps on
   const structure = useMemo(() => {
     if (!A) return null
-    if (start !== 'pair') return { sym: A.sym, pos: A.pos }
+    if (start !== 'pair') return { sym: A.sym, pos: transformFragment(A.pos, moves[0]) }
     if (!B) return null
     let pos: Vec[]
     if (taps.length >= 2) {
@@ -81,13 +93,25 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       const w = Math.max(...A.pos.map((p) => p[0])) - Math.min(...B.pos.map((p) => p[0])) + 4
       pos = B.pos.map((p) => [p[0] + w, p[1], p[2]] as Vec)
     }
-    return { sym: [...A.sym, ...B.sym], pos: [...A.pos, ...pos] }
-  }, [A, B, start, taps, approach, d0, deg, nA])
+    // each fragment as placed, then as you moved it
+    const posA = transformFragment(A.pos, moves[0])
+    const posB = transformFragment(pos, moves[1])
+    let sym = [...A.sym, ...B.sym]
+    let all = [...posA, ...posB]
+    ;[C, D].forEach((M, k) => {
+      if (!M) return
+      const placed = transformFragment(placeBeside([...A.pos, ...pos], M.pos, k), moves[2 + k])
+      sym = [...sym, ...M.sym]
+      all = [...all, ...placed]
+    })
+    return { sym, pos: all }
+  }, [A, B, C, D, start, taps, approach, d0, deg, nA, moves])
   const xyz = structure ? toXyz(structure.sym, structure.pos, 'reaction complex') : ''
 
   const onTap = (i: number) => {
     if (start === 'pair') {
       const wantA = taps.length % 2 === 0
+      if (i >= nA + nB) { notifyError(new Error('The bond to scan is between A and B: the extra partners are spectators (move them with the arrows).')); return }
       if (wantA !== i < nA) { notifyError(new Error(`Tap an atom of ${wantA ? 'A (left)' : 'B'} next`)); return }
     }
     setTaps(taps.length >= needTaps ? [i] : [...taps, i])
@@ -101,8 +125,10 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
     const breaking = now < 1.3 * bonded
     return { now: +now.toFixed(2), target: breaking ? +(now + 1.6).toFixed(2) : +(1.05 * bonded).toFixed(2), breaking }
   }, [structure, taps, approach])
-  const charge = start === 'pair' ? ga.charge + gb.charge : ga.charge
-  const mult = start === 'pair' ? ga.mult + gb.mult - 1 : ga.mult
+  const partners = start === 'pair' ? [ga, gb, ...(C ? [gc] : []), ...(D ? [gd] : [])] : [ga]
+  const charge = partners.reduce((q, g) => q + g.charge, 0)
+  const mult = partners.reduce((m, g) => m + g.mult - 1, 0) + 1
+  const nudge = (k: keyof Move, v: number) => setMoves((ms) => ms.map((m, i) => (i === Number(frag) ? { ...m, [k]: m[k] + v } : m)))
   const label = (i: number) => (structure ? `${structure.sym[i]}${i + 1}` : '')
   const ready = !!xyz && taps.length === needTaps
   const plan = !ready ? '' : approach === 'dihedral'
@@ -115,7 +141,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
     mutationFn: () => post<{ finder: string }>('/api/chem/ts-finder/', {
       title: title || (start === 'pair' ? `${ga.label} + ${gb.label}` : ga.label || 'Reaction'),
       complex_xyz: xyz,
-      reactants: start === 'pair' ? [ga, gb].map((g) => ({ xyz: g.xyz, charge: g.charge, multiplicity: g.mult, label: g.label, smiles: g.smiles, keep_conformations: g.keep })) : [],
+      reactants: start === 'pair' ? partners.map((g) => ({ xyz: g.xyz, charge: g.charge, multiplicity: g.mult, label: g.label, smiles: g.smiles, keep_conformations: g.keep })) : [],
       approach,
       atoms: approach === 'concerted' ? [taps[0], taps[1]] : taps,
       atoms2: approach === 'concerted' ? [taps[2], taps[3]] : [],
@@ -145,6 +171,13 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
               <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
                 <ReactantCard name="A" r={ra} set={setRa} geom={ga} jobs={jobs} editorKind={config.structure_editor} locked={locked} />
                 <ReactantCard name="B" r={rb} set={setRb} geom={gb} jobs={jobs} editorKind={config.structure_editor} locked={locked} />
+                {extras >= 1 && <ReactantCard name="C (extra partner)" r={rc} set={setRc} geom={gc} jobs={jobs} editorKind={config.structure_editor} locked={locked} onRemove={() => { setExtras(extras - 1); if (extras === 1) setRc(blank) }} />}
+                {extras >= 2 && <ReactantCard name="D (extra partner)" r={rd} set={setRd} geom={gd} jobs={jobs} editorKind={config.structure_editor} locked={locked} onRemove={() => { setExtras(1); setRd(blank) }} />}
+                {extras < 2 && (
+                  <Button variant="light" onClick={() => setExtras(extras + 1)} style={{ alignSelf: 'center' }}>
+                    + Add a partner (catalyst, base, second substrate)
+                  </Button>
+                )}
               </SimpleGrid>
             ) : fromJob ? (
               <Select size="md" label={start === 'guess' ? 'Your TS guess' : 'Your reaction complex'} placeholder="tap to choose" searchable value={ra.jobId} onChange={(v) => setRa({ ...ra, source: 'job', jobId: v, charge: null, mult: null })}
@@ -185,6 +218,31 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                   <Slider size="lg" min={2.2} max={4.5} step={0.1} value={d0} onChange={setD0} mb="md" />
                   <Text size="sm" fw={500}>Turn B: {deg}°</Text>
                   <Slider size="lg" min={0} max={357} step={3} value={deg} onChange={setDeg} />
+                </Card>
+              )}
+              {xyz && (
+                <Card withBorder padding="sm">
+                  <Text size="sm" fw={500} mb={4}>Move a fragment by hand</Text>
+                  <SegmentedControl size="sm" fullWidth value={frag} onChange={setFrag}
+                    data={(start === 'pair' ? ['A', 'B', ...(C ? ['C'] : []), ...(D ? ['D'] : [])] : ['Molecule']).map((l, i) => ({ value: String(i), label: l }))} />
+                  <SimpleGrid cols={3} spacing={6} mt="xs">
+                    {([['dx', 'x'], ['dy', 'y'], ['dz', 'z']] as const).map(([k, l]) => (
+                      <Group key={k} gap={4} justify="center" wrap="nowrap">
+                        <Button size="compact-sm" variant="default" onClick={() => nudge(k, -0.25)}>−{l}</Button>
+                        <Button size="compact-sm" variant="default" onClick={() => nudge(k, 0.25)}>+{l}</Button>
+                      </Group>
+                    ))}
+                    {([['rx', 'x'], ['ry', 'y'], ['rz', 'z']] as const).map(([k, l]) => (
+                      <Group key={k} gap={4} justify="center" wrap="nowrap">
+                        <Button size="compact-sm" variant="light" onClick={() => nudge(k, -15)}>⟲{l}</Button>
+                        <Button size="compact-sm" variant="light" onClick={() => nudge(k, 15)}>⟳{l}</Button>
+                      </Group>
+                    ))}
+                  </SimpleGrid>
+                  <Group justify="space-between" mt={6}>
+                    <Text size="xs" c="dimmed">Shift 0.25 Å, turn 15° per tap{taps.length >= 2 && structure ? ` · ${label(taps[0])}···${label(taps[1])} now ${dist(structure.pos[taps[0]], structure.pos[taps[1]]).toFixed(2)} Å` : ''}</Text>
+                    <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setMoves((ms) => ms.map((m, i) => (i === Number(frag) ? NO_MOVE : m)))}>Reset</Button>
+                  </Group>
                 </Card>
               )}
               {coord && approach !== 'direct' && (
