@@ -243,3 +243,78 @@ a.mantine-Card-root:hover,
 .ct-hover:hover {
   background: var(--mantine-color-gray-0);
 }
+
+/* Lab maps in 3D: a bright, airy stage like a modern campus atrium */
+.ct-iso-stage {
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 90% at 50% 0%, #f0f9ff 0%, #f8fafc 55%, #eef2f7 100%);
+  border: 1px solid var(--ct-line);
+  overflow: hidden;
+  animation: ct-iso-enter 420ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.ct-iso-svg {
+  display: block;
+  width: 100%;
+  height: min(68vh, 720px);
+  user-select: none;
+  touch-action: manipulation;
+  font-family: inherit;
+}
+.ct-iso-item,
+.ct-iso-floor {
+  transition: opacity 220ms ease, transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  outline: none;
+}
+.ct-iso-item:hover polygon,
+.ct-iso-floor:hover > polygon {
+  filter: brightness(1.04);
+}
+.ct-iso-item:focus-visible polygon,
+.ct-iso-floor:focus-visible > polygon {
+  stroke: #2563eb;
+  stroke-width: 2.5px;
+}
+.ct-iso-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ct-iso-pulse 1.6s ease-out infinite;
+}
+.ct-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  flex: none;
+}
+@keyframes ct-iso-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ct-iso-pulse {
+  0% {
+    transform: scale(0.6);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ct-iso-stage,
+  .ct-iso-pulse {
+    animation: none;
+  }
+  .ct-iso-item,
+  .ct-iso-floor {
+    transition: none;
+  }
+}

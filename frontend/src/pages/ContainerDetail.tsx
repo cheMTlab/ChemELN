@@ -1,5 +1,6 @@
 import {
   Alert,
+  Anchor,
   Button,
   Card,
   Grid,
@@ -15,7 +16,7 @@ import {
 } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 
 import { ApiError, api } from '../api/client'
 import { type Container, type ContainerEvent, type Location, type Page, UNITS } from '../api/types'
@@ -102,7 +103,12 @@ export default function ContainerDetail() {
                 <Table.Tbody>
                   <Row label="Amount" value={`${formatAmount(c.amount, c.unit)} of ${formatAmount(c.initial_amount, c.unit)}`} />
                   <Row label="Status" value={<BottleStatusBadge c={c} withNotes />} />
-                  <Row label="Location" value={[c.location_path, c.compartment].filter(Boolean).join(' · ') || '—'} />
+                  <Row label="Location" value={
+                    <Group gap="xs" wrap="nowrap">
+                      <span>{[c.location_path, c.compartment].filter(Boolean).join(' · ') || '—'}</span>
+                      {c.location && <Anchor component={Link} to={`/labs?find=${c.location}`} size="xs" style={{ whiteSpace: 'nowrap' }}>Show on map</Anchor>}
+                    </Group>
+                  } />
                   <Row label="Group / owner" value={`${c.group_name} / ${c.owner_name || '—'}`} />
                   <Row label="Supplier" value={[c.supplier, c.catalog_number].filter(Boolean).join(' · ') || '—'} />
                   <Row label="Lot" value={c.lot_number || '—'} />

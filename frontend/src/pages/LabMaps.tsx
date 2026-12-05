@@ -1,8 +1,11 @@
 /** Lab maps: buildings and labs drawn to scale, what is where and who works where.
- * Lab managers draw and move things (drag to move, corner to resize); everyone reads the maps,
- * reports problems and, the first time, picks their own lab and place. */
-import { ActionIcon, Alert, Anchor, Badge, Button, Card, Grid, Group, Modal, NavLink, NumberInput, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core'
-import { IconArrowBackUp, IconMapPin, IconPlus, IconRotate, IconTrash } from '@tabler/icons-react'
+ * The 3D view stacks a building's floors as glass slabs and stands labs up in isometric 3D,
+ * coloured by hazard class, fill or what needs checking, and lights up where a chemical is.
+ * Lab managers draw and move things on the plan (drag to move, corner to resize); everyone reads
+ * the maps, reports problems and, the first time, picks their own lab and place. */
+import { ActionIcon, Alert, Anchor, Badge, Breadcrumbs, Button, Card, Grid, Group, Modal, NavLink, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core'
+import { useDebouncedValue, useMediaQuery } from '@mantine/hooks'
+import { IconArrowBackUp, IconMapPin, IconPlus, IconRotate, IconRotateClockwise, IconRotate2, IconSearch, IconTrash, IconX } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -10,12 +13,15 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, del, patch, post } from '../api/client'
 import { can, useApp } from '../components/context'
 import { initialsOf as initials, LocationPicker, notifyError, notifyOk } from '../components/pickers'
+import type { ColorMode } from './labmap/iso'
+import Scene3D, { type Scene } from './labmap/Scene3D'
+import { Legend, StockSummary } from './labmap/StockPanel'
 
 type Person = { id: string; name: string }
 export type LabMap = {
   id: string; parent: string | null; kind: 'site' | 'building' | 'floor' | 'lab'; name: string
   location: string | null; location_path: string; group: string | null; group_name: string
-  width: number; height: number; notes: string; item_count: number; people_count: number
+  width: number; height: number; level: number; notes: string; item_count: number; people_count: number
 }
 type Item = {
   id: string; map: string; kind: string; label: string; x: number; y: number; w: number; h: number; capacity: number
@@ -26,6 +32,7 @@ type Item = {
 type MapDetail = LabMap & { items: Item[]; unplaced: Person[]; children: LabMap[] }
 type Seat = { id: string; user: string; user_name: string; map: string | null; map_name: string; item: string | null; item_label: string }
 type Mine = { seat: Seat | null; maps_exist: boolean; can_change: boolean }
+type Way = { trail: { map: string; name: string; item: string | null }[]; rest: string; path: string }
 
 export const KINDS: Record<string, { label: string; color: string; w: number; h: number; seat?: boolean }> = {
   fume_hood: { label: 'Fume hood', color: '#4dabf7', w: 1.8, h: 0.9, seat: true },
@@ -64,7 +71,7 @@ export function mapTree(maps: LabMap[]): { map: LabMap; depth: number }[] {
   const ids = new Set(maps.map((m) => m.id))
   const walk = (parent: string | null, depth: number) => {
     maps.filter((m) => (parent ? m.parent === parent : !m.parent || !ids.has(m.parent)))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => (a.level ?? 0) - (b.level ?? 0) || a.name.localeCompare(b.name))
       .forEach((m) => { out.push({ map: m, depth }); if (depth < 6) walk(m.id, depth + 1) })
   }
   walk(null, 0)
@@ -83,7 +90,7 @@ function MapCanvas({ map, editing, selected, onSelect, onOpenMap }: { map: MapDe
   const [drag, setDrag] = useState<Drag | null>(null)
   const save = useMutation({
     mutationFn: (b: Partial<Item> & { id: string }) => patch<Item>(`/api/lab-map-items/${b.id}/`, b),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['lab-map', map.id] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['lab-map', map.id] }); qc.invalidateQueries({ queryKey: ['lab-scene'] }) },
     onError: notifyError,
   })
   const point = (e: { clientX: number; clientY: number }) => {
@@ -166,12 +173,12 @@ function MapCanvas({ map, editing, selected, onSelect, onOpenMap }: { map: MapDe
   )
 }
 
-function ItemPanel({ map, item, manager, maps, onOpenMap }: { map: MapDetail; item: Item; manager: boolean; maps: LabMap[]; onOpenMap: (id: string) => void }) {
+function ItemPanel({ map, item, manager, maps, onOpenMap, scene }: { map: MapDetail; item: Item; manager: boolean; maps: LabMap[]; onOpenMap: (id: string) => void; scene?: Scene }) {
   const qc = useQueryClient()
   const [f, setF] = useState(item)
   const [note, setNote] = useState('')
   useEffect(() => setF(item), [item])
-  const refresh = () => qc.invalidateQueries({ queryKey: ['lab-map', map.id] })
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['lab-map', map.id] }); qc.invalidateQueries({ queryKey: ['lab-scene'] }) }
   const instruments = useQuery({ queryKey: ['instruments-all'], queryFn: () => api<{ results?: { id: string; name: string }[] } | { id: string; name: string }[]>('/api/instruments/'), enabled: manager })
   const instList = Array.isArray(instruments.data) ? instruments.data : instruments.data?.results ?? []
   const save = useMutation({
@@ -202,7 +209,13 @@ function ItemPanel({ map, item, manager, maps, onOpenMap }: { map: MapDetail; it
       {k.seat && <Text size="sm">Working here ({item.people.length}/{item.capacity}): {item.people.map((p) => p.name).join(', ') || 'nobody'}</Text>}
       {item.instrument_name && <Text size="sm">Instrument: <Anchor component={Link} to="/instruments">{item.instrument_name}</Anchor></Text>}
       {item.storage_path && <Text size="sm">Storage: <Anchor component={Link} to={`/inventory?q=${encodeURIComponent(item.storage_path)}`}>{item.storage_path}</Anchor></Text>}
-      {item.link_map && <Button size="xs" variant="light" onClick={() => onOpenMap(item.link_map!)}>Open {item.link_map_name}</Button>}
+      {item.link_map && <Button size="xs" variant="light" onClick={() => onOpenMap(item.link_map!)}>Go inside {item.link_map_name}</Button>}
+      {scene?.stats[item.id] && (
+        <Card withBorder padding="xs">
+          <StockSummary stats={scene.stats[item.id]} capacity={item.kind === 'storage' ? item.capacity : 0} storage={item.kind === 'room' ? null : item.storage} q={scene.q} />
+        </Card>
+      )}
+      {(item.kind === 'storage' || item.kind === 'consumables') && !item.storage && <Text size="xs" c="dimmed">Not linked to an inventory location yet{manager ? ': pick one under Edit to see what is inside.' : '.'}</Text>}
       {item.inspection_due && <Text size="sm" c={item.inspection_due === 'now' || item.inspection_due < new Date().toISOString().slice(0, 10) ? 'red' : undefined}>Next inspection: {item.inspection_due === 'now' ? 'due now' : item.inspection_due}</Text>}
       {item.notes && <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{item.notes}</Text>}
 
@@ -227,6 +240,7 @@ function ItemPanel({ map, item, manager, maps, onOpenMap }: { map: MapDetail; it
             <NumberInput size="xs" label="Width (m)" min={0.2} step={0.1} decimalScale={2} value={f.w} onChange={(v) => setF({ ...f, w: Number(v) || f.w })} />
             <NumberInput size="xs" label="Depth (m)" min={0.2} step={0.1} decimalScale={2} value={f.h} onChange={(v) => setF({ ...f, h: Number(v) || f.h })} />
             {KINDS[f.kind]?.seat && <NumberInput size="xs" label="People" min={0} max={50} value={f.capacity} onChange={(v) => setF({ ...f, capacity: Number(v) || 0 })} />}
+            {f.kind === 'storage' && <NumberInput size="xs" label="Holds (bottles)" description="For the fill colours" min={0} max={5000} value={f.capacity} onChange={(v) => setF({ ...f, capacity: Number(v) || 0 })} />}
             <NumberInput size="xs" label="Inspect every (days)" min={1} value={f.inspect_every_days ?? ''} onChange={(v) => setF({ ...f, inspect_every_days: v === '' ? null : Number(v) })} />
           </SimpleGrid>
           {f.kind === 'instrument' && <Select size="xs" mt={6} label="Instrument" clearable data={instList.map((i) => ({ value: i.id, label: i.name }))} value={f.instrument} onChange={(v) => setF({ ...f, instrument: v })} />}
@@ -252,7 +266,7 @@ function People({ map }: { map: MapDetail }) {
   const unplaced = useQuery({ queryKey: ['lab-unplaced'], queryFn: () => api<(Person & { email: string })[]>('/api/lab-seats/unplaced/') })
   const [who, setWho] = useState<string | null>(null)
   const places = map.items.filter((i) => KINDS[i.kind]?.seat).map((i) => ({ value: i.id, label: `${i.label || KINDS[i.kind].label} (${i.people.length}/${i.capacity})` }))
-  const refresh = () => { qc.invalidateQueries({ queryKey: ['lab-seats'] }); qc.invalidateQueries({ queryKey: ['lab-unplaced'] }); qc.invalidateQueries({ queryKey: ['lab-map', map.id] }) }
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['lab-seats'] }); qc.invalidateQueries({ queryKey: ['lab-unplaced'] }); qc.invalidateQueries({ queryKey: ['lab-map', map.id] }); qc.invalidateQueries({ queryKey: ['lab-scene'] }) }
   const add = useMutation({ mutationFn: () => post('/api/lab-seats/', { user: who, map: map.id }), onSuccess: () => { setWho(null); refresh() }, onError: notifyError })
   const move = useMutation({ mutationFn: (b: { id: string; item: string | null; map?: string }) => patch(`/api/lab-seats/${b.id}/`, b), onSuccess: refresh, onError: notifyError })
   const remove = useMutation({ mutationFn: (id: string) => del(`/api/lab-seats/${id}/`), onSuccess: refresh, onError: notifyError })
@@ -335,9 +349,67 @@ export default function LabMaps() {
   const detail = useQuery({ queryKey: ['lab-map', current], queryFn: () => api<MapDetail>(`/api/lab-maps/${current}/`), enabled: !!current })
   const mine = useQuery({ queryKey: ['lab-seat-mine'], queryFn: () => api<Mine>('/api/lab-seats/mine/') })
   const attention = useQuery({ queryKey: ['lab-attention'], queryFn: () => api<Item[]>('/api/lab-map-items/?attention=1'), enabled: manager })
-  const open = (id: string) => { setParams({ map: id }); setSelected(null) }
+  const findLoc = params.get('find')
+  // keep the way-there (?find=) while moving around the maps
+  const open = (id: string, itemId: string | null = null) => {
+    setParams(findLoc ? { map: id, find: findLoc } : { map: id })
+    setSelected(itemId)
+  }
   const m = detail.data
   const item = m?.items.find((i) => i.id === selected) ?? null
+
+  // 3D or plan: plan on small screens and while editing (dragging happens on the plan)
+  const small = useMediaQuery('(max-width: 48em)') ?? false
+  const [view, setView] = useState<'3d' | 'plan' | null>(null)
+  const shown = editing ? 'plan' : view ?? (small ? 'plan' : '3d')
+  const [mode, setMode] = useState<ColorMode>('look')
+  const [turns, setTurns] = useState(0)
+  const [search, setSearch] = useState('')
+  const [q] = useDebouncedValue(search.trim(), 350)
+  const scene = useQuery({
+    queryKey: ['lab-scene', current, q],
+    queryFn: () => api<Scene>(`/api/lab-maps/${current}/scene/${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+    enabled: !!current,
+    placeholderData: (prev) => (prev?.id === current ? prev : undefined),
+  })
+  const sc = scene.data?.id === current ? scene.data : undefined
+
+  // where is it: walk the trail building › floor › lab › cabinet, one step at a time
+  const way = useQuery({ queryKey: ['lab-way', findLoc], queryFn: () => api<Way>(`/api/lab-maps/find/?location=${findLoc}`), enabled: !!findLoc })
+  const trail = useMemo(() => new Set((way.data?.trail ?? []).flatMap((t) => [t.map, t.item ?? '']).filter(Boolean)), [way.data])
+  const playing = useRef<number[]>([])
+  const walk = (w: Way) => {
+    playing.current.forEach(clearTimeout)
+    const steps = w.trail
+    if (!steps.length) return
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const go = (i: number) => {
+      const last = i === steps.length - 1
+      setParams({ map: steps[i].map, find: findLoc! })
+      setSelected(last ? steps[i].item : null)
+    }
+    if (reduced) return go(steps.length - 1)
+    playing.current = steps.map((_, i) => window.setTimeout(() => go(i), i * 1400))
+  }
+  useEffect(() => {
+    if (way.data) walk(way.data)
+    return () => playing.current.forEach(clearTimeout)
+  }, [way.data]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // where a search lit up, across this map and its floors
+  const hits = useMemo(() => {
+    if (!sc || !q) return []
+    const all = [...sc.items, ...sc.floors.flatMap((f) => f.items)]
+    const floorName = Object.fromEntries(sc.floors.map((f) => [f.id, f.name]))
+    return all.filter((i) => sc.stats[i.id]?.hits).map((i) => ({ item: i, n: sc.stats[i.id].hits, where: floorName[i.map] ?? '' }))
+  }, [sc, q])
+  const crumbs = useMemo(() => {
+    const byId = new Map((maps.data ?? []).map((x) => [x.id, x]))
+    const out: LabMap[] = []
+    let node = m?.parent ? byId.get(m.parent) : undefined
+    while (node && out.length < 8) { out.unshift(node); node = node.parent ? byId.get(node.parent) : undefined }
+    return out
+  }, [maps.data, m])
 
   const createMap = useMutation({
     mutationFn: () => post<LabMap>('/api/lab-maps/', newMap),
@@ -346,7 +418,7 @@ export default function LabMaps() {
   })
   const saveMap = useMutation({
     mutationFn: (b: Partial<LabMap>) => patch<LabMap>(`/api/lab-maps/${current}/`, b),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['lab-maps'] }); qc.invalidateQueries({ queryKey: ['lab-map', current] }) },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['lab-maps'] }); qc.invalidateQueries({ queryKey: ['lab-map', current] }); qc.invalidateQueries({ queryKey: ['lab-scene'] }) },
     onError: notifyError,
   })
   const deleteMap = useMutation({
@@ -359,7 +431,7 @@ export default function LabMaps() {
       const k = KINDS[kind]
       return post<Item>('/api/lab-map-items/', { map: current, kind, label: '', w: k.w, h: k.h, x: snap(Math.max(0, (m!.width - k.w) / 2)), y: snap(Math.max(0, (m!.height - k.h) / 2)), capacity: k.seat ? 1 : 0 })
     },
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['lab-map', current] }); setSelected(r.id) },
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['lab-map', current] }); qc.invalidateQueries({ queryKey: ['lab-scene'] }); setSelected(r.id) },
     onError: notifyError,
   })
   const seat = mine.data?.seat
@@ -369,7 +441,7 @@ export default function LabMaps() {
       <Group justify="space-between" align="flex-end">
         <div>
           <Title order={1} fz={32}>Lab maps</Title>
-          <Text c="dimmed">Buildings and labs to scale: instruments, fume hoods, benches, storage, safety equipment, and who works where. {manager ? 'You are a lab manager: you can draw and move things.' : 'Click anything to see details or report a problem.'}</Text>
+          <Text c="dimmed">Your buildings in 3D: find a chemical, see what is in each cabinet and what needs checking. {manager ? 'You are a lab manager: draw and move things on the plan.' : 'Click anything to see details or report a problem.'}</Text>
         </div>
         <Group gap="xs">
           <Badge size="lg" variant="light" leftSection={<IconMapPin size={14} />}>
@@ -386,6 +458,37 @@ export default function LabMaps() {
               {a.label || KINDS[a.kind]?.label}: {STATUS[a.status].label.toLowerCase()}
             </Anchor>
           ))}
+        </Alert>
+      )}
+      {!!tree.length && (
+        <Group gap="sm" align="center">
+          <TextInput className="ct-map-search" w={360} leftSection={<IconSearch size={16} />} placeholder="Find a chemical on the map: name, CAS or formula"
+            aria-label="Find a chemical on the map" value={search} onChange={(e) => setSearch(e.target.value)}
+            rightSection={search ? <ActionIcon variant="subtle" color="gray" size="sm" onClick={() => setSearch('')} aria-label="Clear search"><IconX size={14} /></ActionIcon> : null} />
+          {q && sc && (hits.length
+            ? <Group gap={6}>
+                <Text size="sm" c="dimmed">Found in</Text>
+                {hits.slice(0, 8).map((h) => (
+                  <Button key={h.item.id} size="compact-sm" variant="light" color="cyan"
+                    onClick={() => (h.item.map === current ? setSelected(h.item.id) : open(h.item.map, h.item.id))}>
+                    {[h.where, h.item.label || h.item.link_map_name || KINDS[h.item.kind]?.label].filter(Boolean).join(' › ')} · {h.n}
+                  </Button>
+                ))}
+              </Group>
+            : <Text size="sm" c="dimmed">No bottles matching “{q}” here.</Text>)}
+        </Group>
+      )}
+      {findLoc && way.data && (
+        <Alert color="blue" variant="light" withCloseButton onClose={() => { playing.current.forEach(clearTimeout); setParams(current ? { map: current } : {}) }} title="The way there" icon={<IconMapPin size={18} />}>
+          {way.data.trail.length ? (
+            <Group gap="sm">
+              <Breadcrumbs separator="›">
+                {way.data.trail.map((t) => <Anchor key={t.map} component="button" size="sm" fw={t.map === current ? 700 : 400} onClick={() => open(t.map, t.map === way.data.trail.at(-1)?.map ? t.item : null)}>{t.name}</Anchor>)}
+                {way.data.rest && <Text size="sm">{way.data.rest}</Text>}
+              </Breadcrumbs>
+              <Button size="compact-xs" variant="subtle" onClick={() => walk(way.data)}>Show me again</Button>
+            </Group>
+          ) : <Text size="sm">{way.data.path} is not drawn on any map yet.</Text>}
         </Alert>
       )}
       {!tree.length && !maps.isLoading && (
@@ -406,6 +509,11 @@ export default function LabMaps() {
               <Card withBorder padding="sm">
                 <Group justify="space-between" mb="xs">
                   <div>
+                    {!!crumbs.length && (
+                      <Breadcrumbs separator="›" mb={2}>
+                        {crumbs.map((c) => <Anchor key={c.id} component="button" size="xs" c="dimmed" onClick={() => open(c.id)}>{c.name}</Anchor>)}
+                      </Breadcrumbs>
+                    )}
                     <Group gap={6}>
                       {m.parent && <Tooltip label="Up"><ActionIcon variant="subtle" onClick={() => open(m.parent!)} aria-label="Up one level"><IconArrowBackUp size={16} /></ActionIcon></Tooltip>}
                       <Text fw={600}>{m.name}</Text>
@@ -413,12 +521,23 @@ export default function LabMaps() {
                     </Group>
                     {m.location_path && <Text size="xs" c="dimmed">Inventory location: {m.location_path}</Text>}
                   </div>
-                  {manager && (
-                    <Group gap="xs">
-                      <Button size="xs" variant={editing ? 'filled' : 'default'} onClick={() => setEditing(!editing)}>{editing ? 'Done editing' : 'Edit map'}</Button>
-                    </Group>
-                  )}
+                  <Group gap="xs">
+                    {!editing && (
+                      <SegmentedControl size="xs" value={shown} onChange={(v) => setView(v as '3d' | 'plan')} data={[{ value: '3d', label: '3D' }, { value: 'plan', label: 'Plan' }]} aria-label="View" />
+                    )}
+                    {manager && <Button size="xs" variant={editing ? 'filled' : 'default'} onClick={() => setEditing(!editing)}>{editing ? 'Done editing' : 'Edit map'}</Button>}
+                  </Group>
                 </Group>
+                {shown === '3d' && (
+                  <Group justify="space-between" mb={6} gap="xs">
+                    <SegmentedControl size="xs" value={mode} onChange={(v) => setMode(v as ColorMode)} aria-label="Colour by"
+                      data={[{ value: 'look', label: 'As it looks' }, { value: 'hazard', label: 'Hazard class' }, { value: 'fill', label: 'How full' }, { value: 'attention', label: 'To check' }]} />
+                    <Group gap={4}>
+                      <Tooltip label="Turn left"><ActionIcon variant="default" onClick={() => setTurns((t) => (t + 3) % 4)} aria-label="Turn the view left"><IconRotate2 size={16} /></ActionIcon></Tooltip>
+                      <Tooltip label="Turn right"><ActionIcon variant="default" onClick={() => setTurns((t) => (t + 1) % 4)} aria-label="Turn the view right"><IconRotateClockwise size={16} /></ActionIcon></Tooltip>
+                    </Group>
+                  </Group>
+                )}
                 {editing && (
                   <Stack gap={6} mb="xs">
                     <Group gap={4}>
@@ -433,14 +552,24 @@ export default function LabMaps() {
                       <NumberInput size="xs" w={100} label="Width (m)" min={1} max={1000} defaultValue={m.width} key={`w${m.id}`} onBlur={(e) => Number(e.target.value) && saveMap.mutate({ width: Number(e.target.value) })} />
                       <NumberInput size="xs" w={100} label="Depth (m)" min={1} max={1000} defaultValue={m.height} key={`h${m.id}`} onBlur={(e) => Number(e.target.value) && saveMap.mutate({ height: Number(e.target.value) })} />
                       <Select size="xs" w={110} label="Kind" data={MAP_KINDS} value={m.kind} onChange={(v) => v && saveMap.mutate({ kind: v as LabMap['kind'] })} allowDeselect={false} />
+                      <NumberInput size="xs" w={90} label="Floor no." description="" min={-10} max={200} defaultValue={m.level} key={`l${m.id}`} onBlur={(e) => e.target.value !== '' && Number(e.target.value) !== m.level && saveMap.mutate({ level: Number(e.target.value) })} />
                       <Select size="xs" w={180} label="Inside" clearable data={(maps.data ?? []).filter((x) => x.id !== m.id).map((x) => ({ value: x.id, label: x.name }))} value={m.parent} onChange={(v) => saveMap.mutate({ parent: v })} />
                       <Select size="xs" w={180} label="Group" clearable data={(me?.memberships ?? []).map((g) => ({ value: g.group_id, label: g.group_name }))} value={m.group} onChange={(v) => saveMap.mutate({ group: v })} placeholder={m.group_name || 'Shared'} />
                       <Button size="xs" color="red" variant="subtle" onClick={() => { if (confirm(`Delete the map "${m.name}" and everything drawn on it?`)) deleteMap.mutate() }}>Delete map</Button>
                     </Group>
-                    <Text size="xs" c="dimmed">Add things with the buttons above, then drag them; the blue corner resizes. Positions snap to 10 cm. Rooms on a building map open their own map (double-click).</Text>
+                    <Text size="xs" c="dimmed">Add things with the buttons above, then drag them; the blue corner resizes. Positions snap to 10 cm. Rooms on a building map open their own map (double-click). In 3D, floors stack by floor number; maps on the same number sit side by side.</Text>
                   </Stack>
                 )}
-                <MapCanvas map={m} editing={editing} selected={selected} onSelect={setSelected} onOpenMap={open} />
+                {shown === '3d' && sc
+                  ? <>
+                      <Scene3D scene={sc} mode={mode} turns={turns} selected={selected} trail={findLoc ? trail : undefined}
+                        onSelect={setSelected} onOpen={(id, it) => open(id, it ?? null)} />
+                      <Group justify="space-between" mt={6} gap="xs">
+                        <Legend mode={mode} />
+                        <Text size="xs" c="dimmed">{sc.floors.length ? 'Click a floor to go in.' : 'Click to see what is inside; double-click a room to go in.'}</Text>
+                      </Group>
+                    </>
+                  : <MapCanvas map={m} editing={editing} selected={selected} onSelect={setSelected} onOpenMap={open} />}
                 {!!m.unplaced.length && <Text size="xs" c="dimmed" mt={4}>In this lab without a fixed place: {m.unplaced.map((p) => p.name).join(', ')}</Text>}
                 {!!m.children.length && (
                   <Group gap={6} mt="xs">
@@ -454,7 +583,7 @@ export default function LabMaps() {
           </Grid.Col>
           {item && m && (
             <Grid.Col span={{ base: 12, md: 3 }}>
-              <Card withBorder padding="sm"><ItemPanel map={m} item={item} manager={manager} maps={maps.data ?? []} onOpenMap={open} /></Card>
+              <Card withBorder padding="sm"><ItemPanel map={m} item={item} manager={manager} maps={maps.data ?? []} onOpenMap={open} scene={sc} /></Card>
             </Grid.Col>
           )}
         </Grid>
@@ -466,6 +595,7 @@ export default function LabMaps() {
             <TextInput label="Name" placeholder="e.g. Chemistry building, Lab 2.14" value={newMap.name} onChange={(e) => setNewMap({ ...newMap, name: e.target.value })} data-autofocus />
             <Select label="Kind" data={MAP_KINDS} value={newMap.kind} onChange={(v) => v && setNewMap({ ...newMap, kind: v as LabMap['kind'] })} allowDeselect={false} />
             <Select label="Inside" clearable data={(maps.data ?? []).map((x) => ({ value: x.id, label: x.name }))} value={newMap.parent ?? null} onChange={(v) => setNewMap({ ...newMap, parent: v })} />
+            {newMap.kind === 'floor' && <NumberInput label="Floor number" description="0 is the ground floor, -1 the basement; floors stack in this order in 3D" min={-10} max={200} value={newMap.level ?? 0} onChange={(v) => setNewMap({ ...newMap, level: Number(v) || 0 })} />}
             <Group grow>
               <NumberInput label="Width (m)" min={1} max={1000} value={newMap.width} onChange={(v) => setNewMap({ ...newMap, width: Number(v) || 1 })} />
               <NumberInput label="Depth (m)" min={1} max={1000} value={newMap.height} onChange={(v) => setNewMap({ ...newMap, height: Number(v) || 1 })} />

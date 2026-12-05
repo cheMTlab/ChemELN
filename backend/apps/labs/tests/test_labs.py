@@ -88,3 +88,88 @@ def test_lab_managers_edit_lab_tools(api, make_user):
     api.force_authenticate(member)
     assert len(api.get("/api/lab-tools/").json()) == 2
     assert api.post("/api/lab-tools/", calc, format="json").status_code == 403
+
+
+def test_scene_counts_what_is_stored_and_finds_the_way(api, make_user, group, compound, lab):
+    """The 3D view: bottles per cabinet and room, alerts, clashes, search hits, where-is-it."""
+    from datetime import date, timedelta
+    from decimal import Decimal
+
+    from apps.inventory.models import Container
+    from apps.labs.stock import clashes
+
+    boss = make_user("lm2@example.org", capabilities=["lab_manager"], is_staff=True)
+    api.force_authenticate(boss)
+    building = api.post("/api/lab-maps/", {"name": "Chem", "kind": "building"}).json()
+    api.post(
+        "/api/lab-maps/",
+        {"name": "First floor", "kind": "floor", "parent": building["id"], "level": 1},
+    ).json()
+    ground = api.post(
+        "/api/lab-maps/",
+        {"name": "Ground floor", "kind": "floor", "parent": building["id"], "level": 0},
+    ).json()
+    lab101 = api.post(
+        "/api/lab-maps/", {"name": "Lab 101", "kind": "lab", "location": str(lab["room"].id)}
+    ).json()
+    room = api.post(
+        "/api/lab-map-items/",
+        {"map": ground["id"], "kind": "room", "label": "101", "link_map": lab101["id"]},
+    ).json()
+    cab = api.post(
+        "/api/lab-map-items/",
+        {
+            "map": lab101["id"],
+            "kind": "storage",
+            "label": "Flammables",
+            "storage": str(lab["flam"].id),
+            "capacity": 40,
+        },
+    ).json()
+
+    acetone = compound("Acetone", storage_class="flam_liquid")
+    ether = compound("Diethyl ether", storage_class="flam_liquid", is_peroxide_former=True)
+    nitric = compound("Nitric acid", storage_class="oxidizer")
+    old = date.today() - timedelta(days=400)
+    Container.objects.create(
+        compound=acetone, group=group, amount=1, unit="L", location=lab["flam"]
+    )
+    Container.objects.create(
+        compound=ether,
+        group=group,
+        amount=Decimal("0.05"),
+        initial_amount=1,
+        unit="L",
+        location=lab["flam"],
+        opened_date=old,
+        expiry_date=old,
+    )
+    Container.objects.create(compound=nitric, group=group, amount=1, unit="L", location=lab["flam"])
+    Container.objects.create(
+        compound=acetone, group=group, amount=1, unit="L", location=lab["shelf"]
+    )
+    Container.objects.create(
+        compound=acetone, group=group, amount=1, unit="L", location=lab["flam"], status="disposed"
+    )
+
+    scene = api.get(f"/api/lab-maps/{building['id']}/scene/", {"q": "acetone"}).json()
+    assert [f["name"] for f in scene["floors"]] == ["Ground floor", "First floor"]
+    s = scene["stats"][room["id"]]  # the room counts the whole lab (cabinet and shelf)
+    assert s["bottles"] == 4 and s["hits"] == 2
+    assert s["classes"] == {"flam_liquid": 3, "oxidizer": 1}
+    assert s["clashes"] == [["flam_liquid", "oxidizer"]]
+
+    c = api.get(f"/api/lab-maps/{lab101['id']}/scene/").json()["stats"][cab["id"]]
+    assert c["bottles"] == 3 and c["hits"] == 0
+    assert (c["expired"], c["low"], c["peroxide"], c["conflicts"]) == (1, 1, 1, 1)
+
+    # where is it: a bottle on a shelf inside the drawn cabinet leads to the cabinet
+    shelf3 = lab["flam"].children.create(name="Shelf 3", kind="shelf", group=group)
+    way = api.get("/api/lab-maps/find/", {"location": str(shelf3.id)}).json()
+    assert [t["name"] for t in way["trail"]] == ["Chem", "Ground floor", "Lab 101"]
+    assert way["trail"][1]["item"] == room["id"] and way["trail"][2]["item"] == cab["id"]
+    assert way["rest"] == "Shelf 3"
+    assert api.get("/api/lab-maps/find/", {"location": "nope"}).status_code == 400
+
+    assert clashes(["explosive", "general"]) == [["explosive", "general"]]
+    assert clashes(["flam_liquid", "toxic"]) == []

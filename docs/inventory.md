@@ -21,6 +21,7 @@
 - **Find:** type a name, CAS number, formula or synonym. You can also *scan a barcode* (USB scanners act as a keyboard) to jump straight to that container. *Draw structure* runs a substructure or similarity search.
 - **Add:** *Add container* → find the compound here, look it up in PubChem (if your admin enabled it), or draw it. Then fill in the amount, location and supplier details. Labels print straight away.
 - **Use:** on the container page, enter the amount used in any compatible unit (e.g. 250 mg from a 1 g bottle). Empty containers are marked automatically.
+- **Find it:** on the container page, *Show on map* walks you through the [lab maps](labs.md) to the building, floor, lab and cabinet where the bottle is.
 - **Labels:** select containers and choose *Print labels*: a 62 × 29 mm label printer roll, or A4 sheets of 3 × 7 (Avery L7160-compatible).
 - **Import:** CSV or SDF. *Check file* first: nothing is saved, and every problem row is listed. The import is all-or-nothing.
 

@@ -42,6 +42,9 @@ class LabMap(BaseModel):
     )
     width = models.FloatField(default=12, help_text="metres")
     height = models.FloatField(default=8, help_text="metres")
+    level = models.SmallIntegerField(
+        default=0, help_text="Floor number, for stacking in the 3D view (0 ground, -1 basement)"
+    )
     background = models.FileField(upload_to="labmaps/", blank=True, help_text="Floor plan image")
     notes = models.TextField(blank=True)
 
@@ -87,7 +90,9 @@ class MapItem(BaseModel):
     w = models.FloatField(default=1.5)
     h = models.FloatField(default=0.8)
     capacity = models.PositiveSmallIntegerField(
-        default=1, help_text="People who can work here (fume hoods, benches, desks)"
+        default=1,
+        help_text="People who can work here (fume hoods, benches, desks); "
+        "for storage, how many bottles it holds (0: not set)",
     )
     instrument = models.ForeignKey(
         "instruments.Instrument", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"

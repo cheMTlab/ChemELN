@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Count
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -116,6 +117,7 @@ class LabMapSerializer(serializers.ModelSerializer):
             "group_name",
             "width",
             "height",
+            "level",
             "background",
             "notes",
             "item_count",
@@ -159,6 +161,62 @@ class LabMapViewSet(ManagerWrites, viewsets.ModelViewSet):
                 "children": LabMapSerializer(m.children.all(), many=True).data,
             }
         )
+
+    @action(detail=True, methods=["get"])
+    def scene(self, request, pk=None):
+        """Everything the 3D view draws in one go: the map, its floors (child maps, lowest
+        first) with their items, and what is stored in each cabinet and room. ?q= lights up
+        the places holding a chemical (name, CAS, formula, synonym)."""
+        from apps.inventory.views import visible_containers
+
+        from . import stock
+
+        m = self.get_object()
+        floors = list(
+            self.get_queryset()
+            .filter(parent=m)
+            .order_by("level", "name")
+            .prefetch_related(
+                "items__seats__user", "items__instrument", "items__storage", "items__link_map"
+            )
+        )
+        own = list(
+            m.items.select_related("instrument", "storage", "link_map").prefetch_related(
+                "seats__user"
+            )
+        )
+        every = own + [it for f in floors for it in f.items.all()]
+        q = request.query_params.get("q", "")
+        return Response(
+            {
+                **self.get_serializer(m).data,
+                "items": MapItemSerializer(own, many=True).data,
+                "floors": [
+                    {
+                        **LabMapSerializer(f).data,
+                        "items": MapItemSerializer(f.items.all(), many=True).data,
+                    }
+                    for f in floors
+                ],
+                "stats": stock.item_stats(every, visible_containers(request.user), q),
+                "q": q,
+            }
+        )
+
+    @action(detail=False, methods=["get"])
+    def find(self, request):
+        """Where is it? ?location=<inventory location id> gives the way there on the maps."""
+        from apps.locations.models import Location
+
+        from . import stock
+
+        try:
+            loc = Location.objects.filter(pk=request.query_params.get("location") or None).first()
+        except (ValueError, DjangoValidationError):
+            loc = None
+        if loc is None:
+            raise ValidationError({"location": "Unknown location."})
+        return Response(stock.where_is(loc) or {"trail": [], "rest": loc.path, "path": loc.path})
 
 
 class MapItemViewSet(ManagerWrites, viewsets.ModelViewSet):
