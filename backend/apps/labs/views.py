@@ -40,6 +40,7 @@ class MapItemSerializer(serializers.ModelSerializer):
     people = serializers.SerializerMethodField()
     instrument_name = serializers.CharField(source="instrument.name", read_only=True, default="")
     storage_path = serializers.CharField(source="storage.path", read_only=True, default="")
+    storage_kind = serializers.CharField(source="storage.kind", read_only=True, default="")
     link_map_name = serializers.CharField(source="link_map.name", read_only=True, default="")
     inspection_due = serializers.SerializerMethodField()
 
@@ -59,6 +60,7 @@ class MapItemSerializer(serializers.ModelSerializer):
             "instrument_name",
             "storage",
             "storage_path",
+            "storage_kind",
             "link_map",
             "link_map_name",
             "status",

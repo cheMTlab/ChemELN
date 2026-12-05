@@ -14,7 +14,9 @@ import { api, del, patch, post } from '../api/client'
 import { can, useApp } from '../components/context'
 import { initialsOf as initials, LocationPicker, notifyError, notifyOk } from '../components/pickers'
 import type { ColorMode } from './labmap/iso'
+import { DRAG_TYPE, itemForLocation, PlacesPanel } from './labmap/Places'
 import Scene3D, { type Scene } from './labmap/Scene3D'
+import type { Location } from '../api/types'
 import { Legend, StockSummary } from './labmap/StockPanel'
 
 type Person = { id: string; name: string }
@@ -25,7 +27,7 @@ export type LabMap = {
 }
 type Item = {
   id: string; map: string; kind: string; label: string; x: number; y: number; w: number; h: number; capacity: number
-  instrument: string | null; instrument_name: string; storage: string | null; storage_path: string
+  instrument: string | null; instrument_name: string; storage: string | null; storage_path: string; storage_kind?: string
   link_map: string | null; link_map_name: string; status: 'ok' | 'low' | 'attention' | 'out'; status_note: string
   inspected_on: string | null; inspect_every_days: number | null; inspection_due: string | null; notes: string; people: Person[]
 }
@@ -84,7 +86,11 @@ function useMaps() {
 
 type Drag = { id: string; mode: 'move' | 'size'; dx: number; dy: number; x: number; y: number; w: number; h: number }
 
-function MapCanvas({ map, editing, selected, onSelect, onOpenMap }: { map: MapDetail; editing: boolean; selected: string | null; onSelect: (id: string | null) => void; onOpenMap: (id: string) => void }) {
+function MapCanvas({ map, editing, selected, onSelect, onOpenMap, placing, onPlace }: {
+  map: MapDetail; editing: boolean; selected: string | null; onSelect: (id: string | null) => void; onOpenMap: (id: string) => void
+  /** an inventory place waiting to be dropped: the next click on the plan puts it there */
+  placing?: Location | null; onPlace?: (loc: Location, x: number, y: number) => void
+}) {
   const qc = useQueryClient()
   const svg = useRef<SVGSVGElement>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
@@ -136,7 +142,18 @@ function MapCanvas({ map, editing, selected, onSelect, onOpenMap }: { map: MapDe
   }, [W, H])
   return (
     <svg ref={svg} viewBox={`-0.4 -0.4 ${W + 0.8} ${H + 1.2}`} style={{ width: '100%', maxHeight: '70vh', background: 'var(--mantine-color-body)', touchAction: 'none', userSelect: 'none' }}
-      onPointerMove={move} onPointerUp={end} onPointerLeave={end} onPointerDown={() => onSelect(null)} role="img" aria-label={`Map of ${map.name}`}>
+      onPointerMove={move} onPointerUp={end} onPointerLeave={end}
+      onPointerDown={(e) => { if (placing && onPlace) { const p = point(e); onPlace(placing, p.x, p.y) } else onSelect(null) }}
+      onDragOver={(e) => { if (onPlace && e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
+      onDrop={(e) => {
+        const raw = e.dataTransfer.getData(DRAG_TYPE)
+        if (!raw || !onPlace) return
+        e.preventDefault()
+        const p = point(e)
+        onPlace(JSON.parse(raw) as Location, p.x, p.y)
+      }}
+      className={placing ? 'ct-placing' : undefined}
+      role="img" aria-label={`Map of ${map.name}`}>
       <rect x={0} y={0} width={W} height={H} fill="var(--mantine-color-gray-0)" stroke="var(--mantine-color-gray-6)" strokeWidth={0.06} />
       <g stroke="var(--mantine-color-gray-3)" strokeWidth={0.015}>{grid.lines}</g>
       <T x={0} y={H + 0.6} size={0.32} fill="var(--mantine-color-dimmed)" anchor="start">{W} m × {H} m · grid {grid.step} m</T>
@@ -195,6 +212,11 @@ function ItemPanel({ map, item, manager, maps, onOpenMap, scene }: { map: MapDet
     onError: notifyError,
   })
   const remove = useMutation({ mutationFn: () => del(`/api/lab-map-items/${item.id}/`), onSuccess: refresh, onError: notifyError })
+  const unlink = useMutation({
+    mutationFn: () => patch<Item>(`/api/lab-map-items/${item.id}/`, { storage: null }),
+    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ['locations'] }); notifyOk('Unlinked: the drawing stays, the inventory place is free to place again') },
+    onError: notifyError,
+  })
   const k = KINDS[item.kind] ?? KINDS.other
   return (
     <Stack gap="xs">
@@ -208,7 +230,12 @@ function ItemPanel({ map, item, manager, maps, onOpenMap, scene }: { map: MapDet
       {item.status_note && <Text size="sm" c="dimmed">“{item.status_note}”</Text>}
       {k.seat && <Text size="sm">Working here ({item.people.length}/{item.capacity}): {item.people.map((p) => p.name).join(', ') || 'nobody'}</Text>}
       {item.instrument_name && <Text size="sm">Instrument: <Anchor component={Link} to="/instruments">{item.instrument_name}</Anchor></Text>}
-      {item.storage_path && <Text size="sm">Storage: <Anchor component={Link} to={`/inventory?q=${encodeURIComponent(item.storage_path)}`}>{item.storage_path}</Anchor></Text>}
+      {item.storage_path && (
+        <Group gap={6} wrap="nowrap" align="baseline">
+          <Text size="sm">Inventory place: <Anchor component={Link} to={`/inventory?location=${item.storage}`}>{item.storage_path}</Anchor></Text>
+          {manager && <Button size="compact-xs" variant="subtle" color="gray" onClick={() => unlink.mutate()}>Unlink</Button>}
+        </Group>
+      )}
       {item.link_map && <Button size="xs" variant="light" onClick={() => onOpenMap(item.link_map!)}>Go inside {item.link_map_name}</Button>}
       {scene?.stats[item.id] && (
         <Card withBorder padding="xs">
@@ -244,7 +271,7 @@ function ItemPanel({ map, item, manager, maps, onOpenMap, scene }: { map: MapDet
             <NumberInput size="xs" label="Inspect every (days)" min={1} value={f.inspect_every_days ?? ''} onChange={(v) => setF({ ...f, inspect_every_days: v === '' ? null : Number(v) })} />
           </SimpleGrid>
           {f.kind === 'instrument' && <Select size="xs" mt={6} label="Instrument" clearable data={instList.map((i) => ({ value: i.id, label: i.name }))} value={f.instrument} onChange={(v) => setF({ ...f, instrument: v })} />}
-          {(f.kind === 'storage' || f.kind === 'consumables') && <LocationPicker size="xs" mt={6} label={`Inventory location${item.storage_path ? ` (now ${item.storage_path})` : ''}`} value={f.storage} onChange={(v) => setF({ ...f, storage: v })} />}
+          {(f.kind === 'storage' || f.kind === 'consumables' || f.kind === 'room' || f.kind === 'glovebox' || !!f.storage) && <LocationPicker size="xs" mt={6} label={`Inventory location${item.storage_path ? ` (now ${item.storage_path})` : ''}`} value={f.storage} onChange={(v) => setF({ ...f, storage: v })} />}
           {f.kind === 'room' && <Select size="xs" mt={6} label="Opens the map" clearable data={maps.filter((m) => m.id !== map.id).map((m) => ({ value: m.id, label: m.name }))} value={f.link_map} onChange={(v) => setF({ ...f, link_map: v })} />}
           <Textarea size="xs" mt={6} label="Notes" autosize minRows={1} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
           <Group mt={6} justify="space-between">
@@ -434,6 +461,43 @@ export default function LabMaps() {
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['lab-map', current] }); qc.invalidateQueries({ queryKey: ['lab-scene'] }); setSelected(r.id) },
     onError: notifyError,
   })
+  // placing inventory places on the plan (lab managers, while editing)
+  const [armed, setArmed] = useState<Location | null>(null)
+  const placeLoc = useMutation({
+    mutationFn: ({ loc, x, y }: { loc: Location; x: number; y: number }) => {
+      const k = itemForLocation(loc.kind)
+      const w = Math.min(k.w, m!.width), h = Math.min(k.h, m!.height)
+      const ownMap = k.kind === 'room' ? (maps.data ?? []).find((x) => x.location === loc.id && x.id !== current) : undefined
+      return post<Item>('/api/lab-map-items/', {
+        map: current, kind: k.kind, label: loc.name, w, h, capacity: 0, storage: loc.id, link_map: ownMap?.id ?? null,
+        x: snap(Math.min(Math.max(x - w / 2, 0), m!.width - w)), y: snap(Math.min(Math.max(y - h / 2, 0), m!.height - h)),
+      })
+    },
+    onSuccess: (r) => {
+      setArmed(null)
+      qc.invalidateQueries({ queryKey: ['lab-map', current] }); qc.invalidateQueries({ queryKey: ['lab-scene'] }); qc.invalidateQueries({ queryKey: ['locations'] })
+      setSelected(r.id)
+      notifyOk(`${r.label} is on the map: drag it into place`)
+    },
+    onError: notifyError,
+  })
+  // ?place=<location>: open the map it belongs on, in edit mode, with the place ready to drop
+  const placeId = params.get('place')
+  const placeTarget = useQuery({
+    queryKey: ['lab-place', placeId],
+    queryFn: async () => {
+      const [loc, w] = await Promise.all([api<Location>(`/api/locations/${placeId}/`), api<Way>(`/api/lab-maps/find/?location=${placeId}`)])
+      return { loc, map: w.trail.at(-1)?.map ?? null }
+    },
+    enabled: !!placeId && manager,
+  })
+  useEffect(() => {
+    const t = placeTarget.data
+    if (!t) return
+    setEditing(true)
+    setArmed(t.loc)
+    setParams(t.map ? { map: t.map } : current ? { map: current } : {})
+  }, [placeTarget.data]) // eslint-disable-line react-hooks/exhaustive-deps
   const seat = mine.data?.seat
 
   return (
@@ -540,6 +604,12 @@ export default function LabMaps() {
                 )}
                 {editing && (
                   <Stack gap={6} mb="xs">
+                    <PlacesPanel under={m.location} armed={armed} onArm={setArmed} />
+                    {armed && (
+                      <Alert color="teal" p={6} withCloseButton onClose={() => setArmed(null)}>
+                        <Text size="xs">Click on the plan where <b>{armed.name}</b> goes (or drag it there). It is drawn as {({ room: 'a room', glovebox: 'a glovebox' } as Record<string, string>)[itemForLocation(armed.kind).kind] ?? 'storage'}; drag or resize it afterwards.</Text>
+                      </Alert>
+                    )}
                     <Group gap={4}>
                       {Object.entries(KINDS).map(([kind, k]) => (
                         <Button key={kind} size="compact-xs" variant="light" color="gray" leftSection={<span style={{ width: 10, height: 10, background: k.color, borderRadius: 2, display: 'inline-block', border: '1px solid #868e96' }} />} onClick={() => addItem.mutate(kind)}>
@@ -554,6 +624,7 @@ export default function LabMaps() {
                       <Select size="xs" w={110} label="Kind" data={MAP_KINDS} value={m.kind} onChange={(v) => v && saveMap.mutate({ kind: v as LabMap['kind'] })} allowDeselect={false} />
                       <NumberInput size="xs" w={90} label="Floor no." description="" min={-10} max={200} defaultValue={m.level} key={`l${m.id}`} onBlur={(e) => e.target.value !== '' && Number(e.target.value) !== m.level && saveMap.mutate({ level: Number(e.target.value) })} />
                       <Select size="xs" w={180} label="Inside" clearable data={(maps.data ?? []).filter((x) => x.id !== m.id).map((x) => ({ value: x.id, label: x.name }))} value={m.parent} onChange={(v) => saveMap.mutate({ parent: v })} />
+                      <LocationPicker size="xs" w={220} label="Inventory location" placeholder={m.location_path || 'None'} value={m.location} onChange={(v) => saveMap.mutate({ location: v })} />
                       <Select size="xs" w={180} label="Group" clearable data={(me?.memberships ?? []).map((g) => ({ value: g.group_id, label: g.group_name }))} value={m.group} onChange={(v) => saveMap.mutate({ group: v })} placeholder={m.group_name || 'Shared'} />
                       <Button size="xs" color="red" variant="subtle" onClick={() => { if (confirm(`Delete the map "${m.name}" and everything drawn on it?`)) deleteMap.mutate() }}>Delete map</Button>
                     </Group>
@@ -569,7 +640,8 @@ export default function LabMaps() {
                         <Text size="xs" c="dimmed">{sc.floors.length ? 'Click a floor to go in.' : 'Click to see what is inside; double-click a room to go in.'}</Text>
                       </Group>
                     </>
-                  : <MapCanvas map={m} editing={editing} selected={selected} onSelect={setSelected} onOpenMap={open} />}
+                  : <MapCanvas map={m} editing={editing} selected={selected} onSelect={setSelected} onOpenMap={open}
+                      placing={editing ? armed : null} onPlace={editing ? (loc, x, y) => placeLoc.mutate({ loc, x, y }) : undefined} />}
                 {!!m.unplaced.length && <Text size="xs" c="dimmed" mt={4}>In this lab without a fixed place: {m.unplaced.map((p) => p.name).join(', ')}</Text>}
                 {!!m.children.length && (
                   <Group gap={6} mt="xs">

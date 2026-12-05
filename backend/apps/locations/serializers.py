@@ -6,6 +6,9 @@ from .models import Location
 
 class LocationSerializer(serializers.ModelSerializer):
     container_count = serializers.IntegerField(read_only=True, required=False)
+    child_count = serializers.IntegerField(read_only=True, required=False)
+    can_edit = serializers.SerializerMethodField()
+    placements = serializers.SerializerMethodField()
 
     class Meta:
         model = Location
@@ -22,8 +25,21 @@ class LocationSerializer(serializers.ModelSerializer):
             "path",
             "depth",
             "container_count",
+            "child_count",
+            "can_edit",
+            "placements",
         ]
         read_only_fields = ["path", "depth"]
+
+    def get_can_edit(self, obj) -> bool:
+        from .views import can_manage
+
+        request = self.context.get("request")
+        return bool(request and can_manage(request.user, obj.group))
+
+    def get_placements(self, obj) -> list:
+        view = self.context.get("view")
+        return view.placements().get(obj.id, []) if hasattr(view, "placements") else []
 
     def validate(self, attrs):
         instance = Location(**{**self._current(), **attrs})

@@ -318,3 +318,16 @@ a.mantine-Card-root:hover,
     transition: none;
   }
 }
+
+/* Placing inventory places on a lab map */
+.ct-places {
+  padding: 6px 8px;
+  border: 1px dashed var(--mantine-color-teal-4);
+  border-radius: 10px;
+  background: var(--mantine-color-teal-0);
+}
+.ct-placing {
+  cursor: crosshair;
+  outline: 2px dashed var(--mantine-color-teal-5);
+  outline-offset: -2px;
+}

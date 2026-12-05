@@ -110,6 +110,12 @@ export interface Location {
   depth: number
   container_count: number
   allowed_storage_classes: string[]
+  temperature?: string
+  notes?: string
+  child_count?: number
+  can_edit?: boolean
+  /** where it is drawn on the lab maps: a map item (cabinet, room) or a whole lab map */
+  placements?: { item: string | null; map: string; map_name: string }[]
 }
 
 export interface PubChemResult {

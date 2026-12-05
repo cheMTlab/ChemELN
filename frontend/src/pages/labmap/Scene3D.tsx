@@ -11,7 +11,7 @@ import {
 
 export type SceneItem = {
   id: string; map: string; kind: string; label: string; x: number; y: number; w: number; h: number; capacity: number
-  storage: string | null; storage_path: string; link_map: string | null; link_map_name: string
+  storage: string | null; storage_path: string; storage_kind?: string; link_map: string | null; link_map_name: string
   status: 'ok' | 'low' | 'attention' | 'out'; people: { id: string; name: string }[]
 }
 export type SceneMap = { id: string; name: string; kind: string; width: number; height: number; level: number; items: SceneItem[] }
@@ -192,7 +192,7 @@ function useBoxes(items: SceneItem[], turns: number, W: number, H: number, mode:
       .map((it): Box => ({
         it,
         r: rotate({ x: it.x + ox, y: it.y, w: it.w, h: it.h }, turns, W, H),
-        color: itemColor(it.kind, it.label, it.storage_path, mode, stats[it.id], it.kind === 'storage' ? it.capacity : 0, maxInView),
+        color: itemColor(it.kind, it.label, `${it.storage_path} ${it.storage_kind ?? ''}`, mode, stats[it.id], it.kind === 'storage' ? it.capacity : 0, maxInView),
         height: it.kind === 'room' && roomHeight ? roomHeight : HEIGHTS[it.kind] ?? 1,
         stats: stats[it.id],
       }))

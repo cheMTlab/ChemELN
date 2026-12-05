@@ -13,9 +13,8 @@ from apps.chemistry.models import Compound
 from apps.inventory.services import ACTIVE, LOW_STOCK_FRACTION, PEROXIDE_RETEST_DAYS
 from apps.locations.models import PATH_SEPARATOR, Location
 
-from .models import ItemKind, LabMap, MapItem
+from .models import LabMap, MapItem
 
-STORAGE_KINDS = {ItemKind.STORAGE, ItemKind.CONSUMABLES}
 EXPIRING_DAYS = 30
 
 # Storage classes that should not share a cabinet (simplified TRGS 510 / NFPA segregation).
@@ -68,9 +67,9 @@ def _map_locations(m: LabMap, locs: _Locations, items_by_map, children, seen) ->
     seen.add(m.id)
     out = locs.below(m.location_id) if m.location_id else set()
     for it in items_by_map.get(m.id, []):
-        if it.kind in STORAGE_KINDS and it.storage_id:
+        if it.storage_id:
             out |= locs.below(it.storage_id)
-        elif it.link_map_id and it.link_map_id in children["all"]:
+        if it.link_map_id and it.link_map_id in children["all"]:
             out |= _map_locations(
                 children["all"][it.link_map_id], locs, items_by_map, children, seen
             )
@@ -111,10 +110,13 @@ def item_stats(items: list[MapItem], containers, q: str = "") -> dict:
 
     cover: dict = {}
     for it in items:
-        if it.kind in STORAGE_KINDS and it.storage_id:
+        # a cabinet or room linked to an inventory place, and/or a room that opens a lab map
+        if it.storage_id:
             cover[it.id] = locs.below(it.storage_id)
-        elif it.link_map_id and it.link_map_id in maps:
-            cover[it.id] = _map_locations(maps[it.link_map_id], locs, items_by_map, children, set())
+        if it.link_map_id and it.link_map_id in maps:
+            cover[it.id] = cover.get(it.id, set()) | _map_locations(
+                maps[it.link_map_id], locs, items_by_map, children, set()
+            )
     wanted = set().union(*cover.values()) if cover else set()
     if not wanted:
         return {}
@@ -189,9 +191,7 @@ def where_is(location: Location) -> dict | None:
     """
     path = location.path
     best = None
-    for it in MapItem.objects.filter(kind__in=STORAGE_KINDS, storage__isnull=False).select_related(
-        "storage", "map"
-    ):
+    for it in MapItem.objects.filter(storage__isnull=False).select_related("storage", "map"):
         sp = it.storage.path
         if (path == sp or path.startswith(sp + PATH_SEPARATOR)) and (
             best is None or len(sp) > len(best.storage.path)

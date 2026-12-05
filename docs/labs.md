@@ -26,6 +26,9 @@ People with the **Lab manager** permission (given under *People & permissions*; 
 - A **room** on a building map opens that room's own map (double-click), so a site → building → floor → lab hierarchy is one click per level.
 - Link an instrument item to the instrument in the inbox, and a storage item to its inventory location: that is what fills the 3D view with bottles, hazard colours and alerts. Set *Holds (bottles)* for the fill colours.
 - Give floors a **floor number** so they stack in the right order.
+- **Placing inventory places**: while editing, the *Inventory places* strip lists the rooms, cabinets, fridges and shelves inside the map's inventory location that are not drawn yet (a shelf inside a drawn cabinet is left out). Drag one onto the plan, or click it and then click the plan; any other place can be picked from the search box. Rooms become rooms (opening their own lab map if there is one), gloveboxes gloveboxes, everything else a storage block linked to that place. Set or change the map's own inventory location under *Edit map*.
+- From **Locations**, *Place on a map* opens the lab map the place belongs to (the one whose inventory location holds it) in edit mode, with the place ready to drop.
+- **Unlink** a drawn item from its inventory place in the item's panel (or from Locations): the drawing stays, and the place can be placed again. Places with no map keep working as before.
 - Set how many people can work at a fume hood, bench or desk, and how often an item must be inspected (e.g. a yearly fume-hood airflow test, an eyewash every 6 months). Overdue inspections are shown in red.
 
 ## People
