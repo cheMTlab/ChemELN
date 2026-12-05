@@ -100,6 +100,18 @@ class ContainerViewSet(viewsets.ModelViewSet):
         ctx.update(getattr(self, "_search_context", {}))
         return ctx
 
+    def list(self, request, *args, **kwargs):
+        qs = self.filter_queryset(self.get_queryset())
+        scores = self._search_context.get("similarity")
+        if not scores:
+            return super().list(request, *args, **kwargs)
+        # a structure search: closest compounds first, each bottle with its score (capped list)
+        items = sorted(qs[:200], key=lambda c: -scores.get(c.compound_id, 0))
+        data = self.get_serializer(items, many=True).data
+        for row, c in zip(data, items, strict=True):
+            row["similarity"] = round(scores.get(c.compound_id, 0), 3)
+        return Response({"count": len(data), "next": None, "previous": None, "results": data})
+
     def _check_write(self, container: Container):
         if container.group_id not in writable_group_ids(self.request.user):
             raise PermissionDenied("Only members of the owning group can change this container.")
@@ -251,7 +263,7 @@ class ContainerViewSet(viewsets.ModelViewSet):
     @extend_schema(
         parameters=[
             OpenApiParameter("ids", str, required=True, description="Comma-separated ids"),
-            OpenApiParameter("layout", str, enum=list(labels.LAYOUTS)),
+            OpenApiParameter("layout", str, enum=[*labels.LAYOUTS]),
         ],
         responses={(200, "application/pdf"): bytes},
     )

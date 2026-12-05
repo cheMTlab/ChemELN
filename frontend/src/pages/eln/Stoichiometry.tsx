@@ -1,14 +1,15 @@
 /** Reagent table of one reaction step: every amount is editable, the rest follows. */
 import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, NumberInput, Popover, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
-import { IconAdjustmentsHorizontal, IconFlask, IconPlus, IconTrash } from '@tabler/icons-react'
+import { IconAdjustmentsHorizontal, IconBox, IconFlask, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useElementSize } from '@mantine/hooks'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { del, patch } from '../../api/client'
 import type { Component, ComponentRole, Experiment } from '../../api/modules'
-import { ContainerPicker, notifyError } from '../../components/pickers'
+import { notifyError } from '../../components/pickers'
 import { SmilesImage } from '../../components/SmilesImage'
+import InventoryPicker from './InventoryPicker'
 import { AddComponent } from './parts'
 
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace'
@@ -114,7 +115,7 @@ function TareHelper({ onUse }: { onUse: (mg: number) => void }) {
   )
 }
 
-function Details({ c, editable, save, remove }: { c: Component; editable: boolean; save: (b: Partial<Component>) => void; remove: () => void }) {
+function Details({ c, editable, save, remove, find }: { c: Component; editable: boolean; save: (b: Partial<Component>) => void; remove: () => void; find: () => void }) {
   return (
     <Popover position="bottom-end" shadow="lg" width={320} withinPortal>
       <Popover.Target>
@@ -144,7 +145,7 @@ function Details({ c, editable, save, remove }: { c: Component; editable: boolea
               {editable && !c.consumed && <Anchor size="xs" onClick={() => save({ container: null })}>unlink</Anchor>}
             </Group>
           ) : (
-            editable && <ContainerPicker size="xs" label="Bottle from the inventory" placeholder="Search barcode or name" value={null} onChange={(container) => container && save({ container })} />
+            editable && <Button size="xs" variant="light" leftSection={<IconBox size={14} />} onClick={find}>Pick a bottle from the inventory</Button>
           )}
           {editable && !c.consumed && (
             <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={remove}>Remove from reaction</Button>
@@ -169,6 +170,7 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
   })
   const remove = useMutation({ mutationFn: (id: string) => del(`/api/reaction-components/${id}/`), onSuccess: onChange, onError: notifyError })
   const [adding, setAdding] = useState<ComponentRole | null>(null)
+  const [picking, setPicking] = useState<{ role: ComponentRole; link?: Component } | null>(null)
   const rows = e.components.filter((c) => c.step === step && c.role !== 'product')
   const limiting = rows.find((c) => c.is_limiting)
   const scale = limiting?.mmol ?? null
@@ -191,6 +193,9 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
           {c.molarity ? <Badge size="xs" color="gray" variant="light">{sig(c.molarity, 3)} M solution</Badge> : null}
           {c.purity && c.purity < 100 ? <Badge size="xs" color="gray" variant="light">{sig(c.purity, 3)} %</Badge> : null}
           {c.container_barcode && <Badge size="xs" color={c.consumed ? 'teal' : 'gray'} variant="dot">{c.container_barcode}</Badge>}
+          {!c.container && editable && !c.from_previous && (
+            <Anchor size="11px" onClick={() => setPicking({ role: c.role, link: c })}>pick a bottle</Anchor>
+          )}
           {(c.used_mass_mg || c.used_volume_ml) && <UsedBadge c={c} />}
           {c.addition && <Text size="11px" c="dimmed" fs="italic">{c.addition}</Text>}
           {c.phys?.bp != null && (
@@ -220,7 +225,7 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
   const header = (g: (typeof GROUPS)[number]) => (
     <Group justify="space-between">
       <Text size="xs" fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: '0.04em' }}>{g.title}</Text>
-      {editable && <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={12} />} onClick={() => setAdding(g.addRole)}>Add</Button>}
+      {editable && <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={12} />} onClick={() => setPicking({ role: g.addRole })}>Add</Button>}
     </Group>
   )
   const groups = GROUPS.map((g) => ({ g, list: rows.filter((c) => g.roles.includes(c.role)) })).filter((x) => x.list.length || editable)
@@ -236,7 +241,7 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
                 <Box key={c.id} px="sm" py="xs" style={{ borderBottom: '1px solid #f0f0f2' }}>
                   <Group wrap="nowrap" align="start" gap="xs">
                     <Box style={{ flex: 1, minWidth: 0 }}>{substance(c)}</Box>
-                    <Details c={c} editable={editable} save={(b) => S(c, b)} remove={() => remove.mutate(c.id)} />
+                    <Details c={c} editable={editable} save={(b) => S(c, b)} remove={() => remove.mutate(c.id)} find={() => setPicking({ role: c.role, link: c })} />
                   </Group>
                   <SimpleGrid cols={{ base: 2, xs: 4 }} spacing={6} mt={6}>
                     {cells(c, 999).map((cell, k) => (
@@ -273,7 +278,7 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
                 <Table.Tr key={c.id}>
                   <Table.Td>{substance(c)}</Table.Td>
                   {cells(c).map((cell, k) => <Table.Td key={k} ta="right">{cell}</Table.Td>)}
-                  <Table.Td><Details c={c} editable={editable} save={(b) => S(c, b)} remove={() => remove.mutate(c.id)} /></Table.Td>
+                  <Table.Td><Details c={c} editable={editable} save={(b) => S(c, b)} remove={() => remove.mutate(c.id)} find={() => setPicking({ role: c.role, link: c })} /></Table.Td>
                 </Table.Tr>
               )),
               ...(list.length === 0 ? [<Table.Tr key={`${g.title}-empty`}><Table.Td colSpan={6}><Text size="xs" c="dimmed">None yet.</Text></Table.Td></Table.Tr>] : []),
@@ -287,6 +292,19 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
         </Text>
       )}
       <AddComponent experimentId={e.id} step={step} role={adding} onClose={() => setAdding(null)} onDone={onChange} />
+      <InventoryPicker
+        opened={!!picking}
+        onClose={() => setPicking(null)}
+        mode={picking?.link ? 'link' : 'add'}
+        experimentId={e.id}
+        step={step}
+        role={picking?.role}
+        smiles={picking?.link?.smiles}
+        name={picking?.link?.name}
+        onPick={(container) => picking?.link && S(picking.link, { container: container.id })}
+        onAdded={onChange}
+        onWithoutBottle={picking?.link ? undefined : () => setAdding(picking?.role ?? 'reagent')}
+      />
     </Card>
   )
 }

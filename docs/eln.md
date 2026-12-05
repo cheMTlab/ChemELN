@@ -13,7 +13,13 @@
    - for solvents, the reaction concentration (limiting reagent / volume) is shown under the volume.
 
    Press Enter or click away to apply a value. Molar mass, density, concentration, purity, role and bottle are under the ⚙ button of each row.
-4. **Link bottles.** Choose the actual inventory container for each reagent. Density, purity and molarity are filled in from the bottle.
+4. **Take reagents from the inventory.** **Add** in each part of the table (starting materials, reagents, solvents) opens the inventory search:
+   - search by name, CAS, formula, barcode or label code, or **search by structure**: draw it and look for the same or similar compound (similarity slider) or for every compound that contains the drawn fragment;
+   - each bottle shows its structure, amount left, purity, supplier, status (and who is using it), expiry and where it is;
+   - choose the role and equivalents, then **Add** as many bottles as you need; empty and finished bottles are hidden unless you ask for them;
+   - not in the inventory? *Add it without a bottle* opens the plain form.
+
+   Rows drawn in the scheme without a bottle have a **pick a bottle** link (also under ⚙): it opens the same search, already looking for that structure, best match first. Density, purity and molarity are filled in from the bottle.
 5. **Deduct from inventory** once you have weighed everything out. The used amounts are booked out of the bottles, once per row, and logged in each bottle's history.
 6. **Results.** Enter the isolated mass to get the yield, corrected for purity. Choose **To inventory** to register the product as a new barcoded container. Its lot number is the notebook code.
 7. **Procedure, observations, work-up, conclusion.** Write these in free text.

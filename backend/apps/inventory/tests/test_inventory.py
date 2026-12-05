@@ -180,6 +180,18 @@ def test_search_filters(api, chemist, group, ethanol, compound, lab):
     assert count(barcode=barcode) == 1
 
 
+def test_similar_search_best_bottle_first(api, chemist, group, compound):
+    benzene = compound("Benzene", "c1ccccc1")
+    toluene = compound("Toluene", "Cc1ccccc1")
+    xylene = compound("p-Xylene", "Cc1ccc(C)cc1")
+    for c in (xylene, benzene, toluene):
+        new_container(api, group, c)
+    rows = api.get("/api/containers/", {"similar": "Cc1ccccc1", "threshold": 0.2}).json()["results"]
+    assert rows[0]["compound_detail"]["name"] == "Toluene"
+    assert rows[0]["similarity"] == 1.0
+    assert [r["similarity"] for r in rows] == sorted((r["similarity"] for r in rows), reverse=True)
+
+
 def test_alerts(api, chemist, group, compound):
     ether = compound("Diethyl ether", "CCOCC", is_peroxide_former=True)
     old = date.today() - timedelta(days=400)
