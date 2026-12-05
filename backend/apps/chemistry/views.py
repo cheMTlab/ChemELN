@@ -18,7 +18,11 @@ SEARCH_PARAMS = [
     OpenApiParameter("q", str, description="Name, synonym, CAS, formula or InChIKey"),
     OpenApiParameter("substructure", str, description="SMILES, SMARTS or molfile"),
     OpenApiParameter("similar", str, description="SMILES or molfile"),
-    OpenApiParameter("threshold", float, description="Tanimoto threshold (default 0.5)"),
+    OpenApiParameter(
+        "threshold",
+        float,
+        description="Similarity threshold 0-1 (default 0.5); see search.similarity_scores",
+    ),
 ]
 
 

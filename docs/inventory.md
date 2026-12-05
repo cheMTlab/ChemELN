@@ -55,7 +55,7 @@ Enter the **tare** (empty bottle) once. After that, put the closed bottle on the
 **Structure search** (in the *Chemistry* menu, or *Search this structure everywhere* in the Ctrl/Cmd+K finder) looks for one structure in the inventory, the lab books, screening campaigns, plates & assays and your own calculations, showing only what you are allowed to see.
 - Type a SMILES, a CAS number or a name, or draw the structure.
 - **Exact**: the same compound (by InChIKey); stereoisomers are listed too, marked "stereo differs".
-- **Similar**: Tanimoto similarity of Morgan fingerprints, above a threshold you choose (60 % by default), best first.
+- **Similar**: Tanimoto similarity of Morgan fingerprints, above a threshold you choose (60 % by default), best first. A compound that contains the drawn structure scores at least the share of its heavy atoms the drawing covers (at most 95 %; only the same compound scores 100 %). Tanimoto alone scores small molecules badly: benzene against phenol is only 27 %. With this rule phenol scores 6/7 = 86 % and benzaldehyde 75 %, while compounds without the drawn part keep their Tanimoto score.
 - **Contains**: everything containing the drawn fragment (SMARTS work too).
 
 ## Changing many bottles at once

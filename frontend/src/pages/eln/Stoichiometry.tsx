@@ -1,7 +1,7 @@
 /** Reagent table of one reaction step: every amount is editable, the rest follows. */
-import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, NumberInput, Popover, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, HoverCard, NumberInput, Popover, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
 import { IconAdjustmentsHorizontal, IconBox, IconFlask, IconPlus, IconTrash } from '@tabler/icons-react'
-import { useElementSize } from '@mantine/hooks'
+import { useElementSize, useLocalStorage } from '@mantine/hooks'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
@@ -22,23 +22,50 @@ export function sig(x: number | null | undefined, n = 4): string {
   return String(Number(x.toFixed(Math.min(d, 6))))
 }
 
-/** Number field that commits on Enter or when leaving the field. */
-function Amount({ value, unit, onSave, disabled, w = 96, n = 4, hint }: { value: number | null; unit: string; onSave: (v: number | null) => void; disabled?: boolean; w?: number; n?: number; hint?: string }) {
-  const [v, setV] = useState<string | number>(sig(value, n))
-  useEffect(() => setV(sig(value, n)), [value, n])
+/** Units each amount column can be shown in: [label, size in the stored unit]. */
+const UNITS: Record<string, [string, number][]> = {
+  mmol: [['µmol', 1e-3], ['mmol', 1], ['mol', 1e3]],
+  mg: [['µg', 1e-3], ['mg', 1], ['g', 1e3], ['kg', 1e6]],
+  mL: [['µL', 1e-3], ['mL', 1], ['L', 1e3]],
+}
+type Shown = Record<'mmol' | 'mg' | 'mL', string>
+const factor = (base: string, shown?: string) => UNITS[base]?.find(([u]) => u === shown)?.[1] ?? 1
+
+/** Unit label; hovering it slides between units (µg · mg · g · kg …) for the whole column. */
+function UnitSwitch({ base, shown, onUnit, size = '10px' }: { base: string; shown: string; onUnit?: (u: string) => void; size?: string }) {
+  const label = <Text span size={size} c="dimmed" style={onUnit ? { cursor: 'pointer', borderBottom: '1px dotted var(--mantine-color-gray-5)' } : undefined}>{shown}</Text>
+  if (!onUnit || !UNITS[base]) return label
+  return (
+    <HoverCard openDelay={120} closeDelay={250} position="top" withArrow shadow="md" withinPortal>
+      <HoverCard.Target>{label}</HoverCard.Target>
+      <HoverCard.Dropdown p={4}>
+        <SegmentedControl size="xs" radius="xl" value={shown} onChange={onUnit} data={UNITS[base].map(([u]) => u)} />
+      </HoverCard.Dropdown>
+    </HoverCard>
+  )
+}
+
+/** Number field that commits on Enter or when leaving the field. The value is stored in
+ *  `unit` (mmol, mg, mL) and shown in `shown` (e.g. g), converted both ways. */
+function Amount({ value, unit, shown = unit, onUnit, onSave, disabled, w = 96, n = 4, hint }: { value: number | null; unit: string; shown?: string; onUnit?: (u: string) => void; onSave: (v: number | null) => void; disabled?: boolean; w?: number; n?: number; hint?: string }) {
+  const f = factor(unit, shown)
+  const display = value === null ? null : value / f
+  const [v, setV] = useState<string | number>(sig(display, n))
+  useEffect(() => setV(sig(display, n)), [display, n])
   if (disabled)
     return (
       <Text size="sm" ta="right" ff={MONO}>
-        {value === null ? <Text span c="dimmed">—</Text> : sig(value, n)}
-        {value !== null && <Text span size="xs" c="dimmed"> {unit}</Text>}
+        {display === null ? <Text span c="dimmed">—</Text> : sig(display, n)}
+        {display !== null && <> <UnitSwitch base={unit} shown={shown} onUnit={onUnit} size="xs" /></>}
       </Text>
     )
   const commit = () => {
-    const next = v === '' ? null : Number(v)
+    const next = v === '' ? null : Number(v) * f
     if (next === null && value === null) return
     if (next !== null && value !== null && Math.abs(next - value) <= Math.abs(value) * 1e-4) return
     onSave(next)
   }
+  const wide = shown.length > 2
   return (
     <Stack gap={0} align="flex-end" w={w >= 999 ? '100%' : undefined}>
       <NumberInput
@@ -49,10 +76,11 @@ function Amount({ value, unit, onSave, disabled, w = 96, n = 4, hint }: { value:
         onChange={setV}
         onBlur={commit}
         onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-        rightSection={<Text size="10px" c="dimmed">{unit}</Text>}
-        rightSectionWidth={unit.length > 2 ? 38 : 28}
+        rightSection={<UnitSwitch base={unit} shown={shown} onUnit={onUnit} />}
+        rightSectionWidth={wide ? 38 : 28}
+        rightSectionPointerEvents="all"
         allowNegative={false}
-        styles={{ input: { textAlign: 'right', fontFamily: MONO, paddingRight: unit.length > 2 ? 40 : 30 } }}
+        styles={{ input: { textAlign: 'right', fontFamily: MONO, paddingRight: wide ? 40 : 30 } }}
       />
       {hint && <Text size="10px" c="dimmed" mt={2}>{hint}</Text>}
     </Stack>
@@ -175,6 +203,8 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
   const limiting = rows.find((c) => c.is_limiting)
   const scale = limiting?.mmol ?? null
   const S = (c: Component, body: Partial<Component>) => save.mutate({ id: c.id, body })
+  const [units, setUnits] = useLocalStorage<Shown>({ key: 'ct-stoich-units', defaultValue: { mmol: 'mmol', mg: 'mg', mL: 'mL' } })
+  const U = (base: keyof Shown) => ({ unit: base, shown: units[base] ?? base, onUnit: (u: string) => setUnits((x) => ({ ...x, [base]: u })) })
   const size = useElementSize()
   const compact = size.width > 0 && size.width < 720
 
@@ -217,9 +247,9 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
     const solvent = c.role === 'solvent'
     return [
       solvent ? dash : <Amount value={c.equivalents} unit="eq" w={w ?? 78} n={3} disabled={!editable || c.is_limiting} onSave={(equivalents) => S(c, { equivalents })} />,
-      solvent ? dash : <Amount value={c.mmol} unit="mmol" w={w} disabled={!editable} onSave={(mmol) => S(c, { mmol })} />,
-      solvent ? dash : <Amount value={c.mass_mg} unit="mg" w={w} disabled={!editable} onSave={(mass_mg) => S(c, { mass_mg })} />,
-      <Amount value={c.volume_ml} unit="mL" w={w} disabled={!editable} onSave={(volume_ml) => S(c, { volume_ml })} hint={solvent && scale && c.volume_ml ? `${sig(scale / c.volume_ml, 3)} M` : undefined} />,
+      solvent ? dash : <Amount value={c.mmol} {...U('mmol')} w={w} disabled={!editable} onSave={(mmol) => S(c, { mmol })} />,
+      solvent ? dash : <Amount value={c.mass_mg} {...U('mg')} w={w} disabled={!editable} onSave={(mass_mg) => S(c, { mass_mg })} />,
+      <Amount value={c.volume_ml} {...U('mL')} w={w} disabled={!editable} onSave={(volume_ml) => S(c, { volume_ml })} hint={solvent && scale && c.volume_ml ? `${sig(scale / c.volume_ml, 3)} M` : undefined} />,
     ]
   }
   const header = (g: (typeof GROUPS)[number]) => (
@@ -288,7 +318,7 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
       )}
       {editable && (
         <Text size="11px" c="dimmed" px="sm" py={6} style={{ borderTop: '1px solid #f0f0f2' }}>
-          Type any amount: equivalents, mmol, mass or volume. The others are worked out (Enter or click away to apply). The limiting reagent sets the scale.
+          Type any amount: equivalents, mmol, mass or volume. The others are worked out (Enter or click away to apply). The limiting reagent sets the scale. Hover a unit to switch it (µg · mg · g, µL · mL · L, µmol · mmol · mol).
         </Text>
       )}
       <AddComponent experimentId={e.id} step={step} role={adding} onClose={() => setAdding(null)} onDone={onChange} />

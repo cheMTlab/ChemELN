@@ -61,27 +61,38 @@ def substructure_filter(qs: QuerySet, query_text: str) -> QuerySet:
 
 
 def similarity_scores(qs: QuerySet, query_text: str, threshold: float = 0.5) -> dict:
-    """{compound_id: tanimoto} for compounds at or above `threshold` (best first)."""
+    """{compound_id: score} for compounds at or above `threshold` (best first).
+
+    The score is the Tanimoto similarity of Morgan fingerprints (radius 2), except when the
+    drawn molecule is contained in the compound: then it is at least the share of the
+    compound's heavy atoms the drawing covers. Tanimoto alone scores small queries badly
+    (benzene has only 3 Morgan bits, so phenol scores 27 %); with the coverage, phenol scores
+    6/7 = 86 %, benzaldehyde 75 %, while compounds without the drawn part keep their Tanimoto."""
     mol = rdkit_utils.mol_from_input(query_text)
+    heavy = mol.GetNumHeavyAtoms()
     if cartridge_available():
         table = qs.model._meta.db_table
+        m = f'mol_from_smiles("{table}"."smiles"::cstring)'
+        q = "mol_from_smiles(%s::cstring)"
         expr = (
-            f'tanimoto_sml(morganbv_fp(mol_from_smiles("{table}"."smiles"::cstring)), '
-            "morganbv_fp(mol_from_smiles(%s::cstring)))"
+            f"GREATEST(tanimoto_sml(morganbv_fp({m}), morganbv_fp({q})), "
+            f"CASE WHEN {m} @> {q} THEN LEAST({rdkit_utils.COVERAGE_CAP}, "
+            f"%s::float / GREATEST(mol_numheavyatoms({m}), 1)) ELSE 0 END)"
         )
         smiles = Chem.MolToSmiles(mol)
+        args = [smiles, smiles, heavy]
         # Safe: only our own table name is interpolated; user input is a bound parameter.
         rows = (
             qs.exclude(smiles="")
-            .extra(select={"sim": expr}, select_params=[smiles])  # noqa: S610
-            .extra(where=[f"{expr} >= %s"], params=[smiles, threshold])  # noqa: S610
+            .extra(select={"sim": expr}, select_params=args)  # noqa: S610
+            .extra(where=[f"{expr} >= %s"], params=[*args, threshold])  # noqa: S610
             .order_by("-sim")
             .values_list("id", "sim")[:SIMILARITY_LIMIT]
         )
         return dict(rows)
     query_fp = rdkit_utils.fingerprint(mol)
     scored = (
-        (pk, rdkit_utils.tanimoto(smiles, query_fp))
+        (pk, rdkit_utils.similarity(smiles, mol, query_fp))
         for pk, smiles in qs.exclude(smiles="")
         .values_list("id", "smiles")
         .iterator(chunk_size=2000)

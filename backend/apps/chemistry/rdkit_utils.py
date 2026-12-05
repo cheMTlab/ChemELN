@@ -113,6 +113,23 @@ def tanimoto(smiles: str, query_fp) -> float:
     return DataStructs.TanimotoSimilarity(fingerprint(mol), query_fp)
 
 
+# a compound that only contains the query never scores as "same compound" (100 %)
+COVERAGE_CAP = 0.95
+
+
+def similarity(smiles: str, query: Chem.Mol, query_fp=None) -> float:
+    """Tanimoto (Morgan, radius 2), raised to the share of the compound's heavy atoms the
+    query covers when the compound contains the query (see search.similarity_scores)."""
+    mol = Chem.MolFromSmiles(smiles) if smiles else None
+    if mol is None:
+        return 0.0
+    score = DataStructs.TanimotoSimilarity(fingerprint(mol), query_fp or fingerprint(query))
+    n = mol.GetNumHeavyAtoms()
+    if n and query.GetNumHeavyAtoms() <= n and mol.HasSubstructMatch(query):
+        score = max(score, min(COVERAGE_CAP, query.GetNumHeavyAtoms() / n))
+    return score
+
+
 def to_svg_fixed(smiles: str, bond_length: float = 26) -> tuple[str, int, int]:
     """SVG with a fixed bond length, sized to the molecule, so a scheme looks uniform."""
     import re

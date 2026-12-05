@@ -140,6 +140,24 @@ def test_similarity_search_is_ranked(api, contributor, compound):
     assert "Ethanol" not in [r["name"] for r in results]
 
 
+def test_small_queries_find_what_contains_them(api, contributor, compound):
+    """Benzene has only 3 Morgan bits, so Tanimoto alone gives phenol 27 %; containing the
+    drawing raises the score to the share it covers."""
+    for name, smi in [
+        ("Phenol", "Oc1ccccc1"),
+        ("Benzaldehyde", "O=Cc1ccccc1"),
+        ("Benzoic acid", "OC(=O)c1ccccc1"),
+        ("Cyclohexane", "C1CCCCC1"),
+        ("Ethanol", "CCO"),
+    ]:
+        compound(name, smi)
+    res = api.get("/api/compounds/", {"similar": "c1ccccc1", "threshold": "0.3"})
+    got = {r["name"]: r["similarity"] for r in res.json()["results"]}
+    assert list(got) == ["Phenol", "Benzaldehyde", "Benzoic acid"]
+    assert got["Phenol"] == pytest.approx(6 / 7, abs=0.01)
+    assert got["Benzaldehyde"] == pytest.approx(0.75, abs=0.01)
+
+
 def test_postgres_uses_rdkit_cartridge():
     """In CI (PostgreSQL + RDKit image) the fast cartridge path must be active."""
     from django.db import connection

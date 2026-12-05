@@ -3,7 +3,8 @@ plates & assays and the comp-chem studio. Every area is filtered to what the use
 
 Modes
     exact         same compound (InChIKey); "stereo differs" when only the skeleton matches
-    similar       Tanimoto similarity (Morgan, radius 2) at or above a threshold, best first
+    similar       Tanimoto similarity (Morgan, radius 2) at or above a threshold, best first;
+                  a compound containing the drawing scores at least the share it covers
     substructure  contains the drawn fragment (SMILES or SMARTS)
 
 Each structure is checked once (cached by SMILES), so a structure used in many places costs
@@ -16,7 +17,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from django.db.models import Q
-from rdkit import Chem, DataStructs
+from rdkit import Chem
 
 from . import rdkit_utils
 
@@ -61,7 +62,7 @@ class Matcher:
                 elif key and key[:14] == self.inchikey[:14]:
                     out = {"score": 0.99, "exact": True, "stereo_differs": True}
                 elif self.mode == "similar":
-                    s = DataStructs.TanimotoSimilarity(rdkit_utils.fingerprint(mol), self.fp)
+                    s = rdkit_utils.similarity(smiles, self.qmol, self.fp)
                     if s >= self.threshold:
                         out = {"score": round(s, 3), "exact": False}
         self._cache[smiles] = out
