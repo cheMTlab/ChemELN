@@ -304,6 +304,8 @@ Finished reactant calculations are reused when nothing that affects them changed
 - **SMILES, name or CAS:** type one and press Enter (or paste from ChemDraw) to draw it and show it.
 - **Keep a copy as a separate model:** freezes the current structure, so you can draw the next one and compare them.
 - **Import:** the panel on the right opens pdb, mmCIF, sdf, mol2, xyz, cube and other files (open, drop or paste). The command line is the same as in the full-page viewer below.
+- **Sizes:** drag the bar between the editor and the 3D to resize them (double-click it to reset). On narrow screens, the bar under the editor changes its height. Sizes are remembered.
+- **Full window:** editor and 3D fill the whole screen; Esc or *Exit full window* returns.
 
 ## Full-page 3D viewer
 The expand button on any 3D view opens a full-page viewer:

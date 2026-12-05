@@ -1,8 +1,9 @@
 /** 3D viewer page: draw in the structure editor and see it in 3D as you draw, keep copies,
  * and import any structure or cube file next to it (same stage and commands as the full-page
  * viewer in the studio). */
-import { Badge, Box, Button, Card, Grid, Group, Stack, Switch, Text, TextInput, Title } from '@mantine/core'
-import { IconCopy, IconCube, IconSearch } from '@tabler/icons-react'
+import { Badge, Box, Button, Card, Group, Stack, Switch, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { useMediaQuery } from '@mantine/hooks'
+import { IconCopy, IconCube, IconMaximize, IconMinimize, IconSearch } from '@tabler/icons-react'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
@@ -96,44 +97,100 @@ export default function MoleculeViewer() {
     if (mol && atomCount(mol)) { last.current = mol; build.mutate({ structure: mol }) }
   }
 
+  // layout: editor | divider | 3D, sizes remembered; full-window mode keeps the same tree
+  const wide = useMediaQuery('(min-width: 62em)') ?? true
+  const row = useRef<HTMLDivElement>(null)
+  const [leftW, setLeftW] = useState(() => Number(localStorage.getItem('ct-viewer-left')) || 560)
+  const [edH, setEdH] = useState(() => Number(localStorage.getItem('ct-viewer-height')) || 480)
+  const [full, setFull] = useState(false)
+  const relayout = () => window.dispatchEvent(new Event('resize'))
+  const drag = (axis: 'x' | 'y') => (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    const box = row.current?.getBoundingClientRect()
+    const top = host?.getBoundingClientRect().top ?? 0
+    let last = 0
+    const move = (ev: PointerEvent) => {
+      if (!box) return
+      if (axis === 'x') setLeftW(Math.round(Math.min(box.width - 380, Math.max(300, ev.clientX - box.left))))
+      else setEdH(Math.round(Math.min(1400, Math.max(260, ev.clientY - top))))
+      if (ev.timeStamp - last > 120) { last = ev.timeStamp; relayout() }
+    }
+    const up = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      relayout()
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+  }
+  useEffect(() => { localStorage.setItem('ct-viewer-left', String(leftW)); localStorage.setItem('ct-viewer-height', String(edH)) }, [leftW, edH])
+  useEffect(() => {
+    const t = setTimeout(relayout, 50)
+    if (!full) return () => clearTimeout(t)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !host?.contains(e.target as Node)) setFull(false) }
+    window.addEventListener('keydown', esc)
+    return () => { clearTimeout(t); document.body.style.overflow = prev; window.removeEventListener('keydown', esc) }
+  }, [full]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const border = { border: '1px solid var(--ct-line)', borderRadius: 12, overflow: 'hidden', position: 'relative' as const }
+  const handle = (axis: 'x' | 'y') => (
+    <Tooltip label={axis === 'x' ? 'Drag to resize · double-click to reset' : 'Drag to change the height'} openDelay={600}>
+      <Box
+        onPointerDown={drag(axis)}
+        onDoubleClick={() => { if (axis === 'x') setLeftW(560); else setEdH(480); setTimeout(relayout, 0) }}
+        style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', userSelect: 'none',
+          ...(axis === 'x' ? { width: 14, cursor: 'col-resize' } : { height: 14, cursor: 'row-resize' }) }}
+      >
+        <Box style={{ background: 'var(--mantine-color-gray-4)', borderRadius: 4, ...(axis === 'x' ? { width: 4, height: 48 } : { height: 4, width: 48 }) }} />
+      </Box>
+    </Tooltip>
+  )
+
   return (
     <Stack gap="md">
-      <Group justify="space-between" align="end">
+      {!full && (
         <div>
           <Title order={1} fz={32}>3D viewer</Title>
-          <Text c="dimmed">Draw a molecule and see it in 3D as you draw, or open structures and cube files (pdb, mmCIF, sdf, mol2, xyz, cube…). Type <b>help</b> in the command line for the commands.</Text>
+          <Text c="dimmed">Draw a molecule and see it in 3D as you draw, or open structures and cube files (pdb, mmCIF, sdf, mol2, xyz, cube…). Drag the bar between the two to resize them. Type <b>help</b> in the command line for the commands.</Text>
         </div>
-      </Group>
-      <Grid gutter="md">
-        <Grid.Col span={{ base: 12, lg: 4 }}>
-          <Card padding="sm">
-            <Stack gap="xs">
-              <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) build.mutate({ structure: text.trim(), fromText: true }) }}>
-                <TextInput leftSection={<IconSearch size={16} />} placeholder="SMILES, name or CAS, then Enter" value={text} onChange={(e) => setText(e.currentTarget.value)} />
-              </form>
-              <Box ref={setHost} h={420} style={{ position: 'relative', border: '1px solid var(--ct-line)', borderRadius: 12, overflow: 'hidden' }} />
-              <Group justify="space-between" wrap="wrap" gap="xs">
-                <Switch size="sm" label="Update the 3D as I draw" checked={auto} onChange={(e) => setAuto(e.currentTarget.checked)} />
-                {build.isPending && <Badge variant="light" color="blue">building 3D…</Badge>}
-              </Group>
-              <Group gap="xs">
-                {!auto && <Button size="xs" leftSection={<IconCube size={14} />} onClick={showNow} disabled={!ready}>Show in 3D</Button>}
-                <Button size="xs" variant="light" leftSection={<IconCopy size={14} />} disabled={!live}
-                  onClick={() => live && setExtra((x) => [...x, { ...live, name: `${live.name} (copy ${x.length + 1})`, key: crypto.randomUUID() }])}>
-                  Keep a copy as a separate model
-                </Button>
-              </Group>
-              {problem && <Text size="xs" c="orange">{problem}</Text>}
-              <Text size="xs" c="dimmed">3D from RDKit (ETKDG + MMFF), the same as the studio. The drawn structure is the <b>live</b> model; copies stay when you change the drawing, so you can compare conformers, isomers or a ligand next to its protein.</Text>
-            </Stack>
-          </Card>
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, lg: 8 }}>
-          <Card padding="sm" style={{ height: 'calc(100vh - 170px)', minHeight: 560, display: 'flex' }}>
+      )}
+      <Box style={full
+        ? { position: 'fixed', inset: 0, zIndex: 300, background: 'var(--mantine-color-body)', padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }
+        : { display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <Group gap="xs" wrap="wrap">
+          <form style={{ flex: '1 1 260px', maxWidth: 420 }} onSubmit={(e) => { e.preventDefault(); if (text.trim()) build.mutate({ structure: text.trim(), fromText: true }) }}>
+            <TextInput size="xs" leftSection={<IconSearch size={14} />} placeholder="SMILES, name or CAS, then Enter" value={text} onChange={(e) => setText(e.currentTarget.value)} />
+          </form>
+          <Switch size="xs" label="Update the 3D as I draw" checked={auto} onChange={(e) => setAuto(e.currentTarget.checked)} />
+          {!auto && <Button size="xs" leftSection={<IconCube size={14} />} onClick={showNow} disabled={!ready}>Show in 3D</Button>}
+          <Button size="xs" variant="light" leftSection={<IconCopy size={14} />} disabled={!live}
+            onClick={() => live && setExtra((x) => [...x, { ...live, name: `${live.name} (copy ${x.length + 1})`, key: crypto.randomUUID() }])}>
+            Keep a copy as a separate model
+          </Button>
+          {build.isPending && <Badge variant="light" color="blue">building 3D…</Badge>}
+          {problem && <Text size="xs" c="orange" style={{ flex: '1 1 200px' }} lineClamp={1} title={problem}>{problem}</Text>}
+          <Button size="xs" variant={full ? 'filled' : 'default'} ml="auto" leftSection={full ? <IconMinimize size={14} /> : <IconMaximize size={14} />} onClick={() => setFull((f) => !f)}>
+            {full ? 'Exit full window (Esc)' : 'Full window'}
+          </Button>
+        </Group>
+        <Box ref={row} style={{
+          display: 'flex', flexDirection: wide ? 'row' : 'column', minHeight: 0,
+          ...(full ? { flex: 1 } : wide ? { height: 'calc(100vh - 210px)', minHeight: 560 } : {}),
+        }}>
+          <Box style={{ width: wide ? leftW : '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <Box ref={setHost} style={{ ...border, ...(wide ? { flex: 1, minHeight: 0 } : { height: edH }) }} />
+          </Box>
+          {handle(wide ? 'x' : 'y')}
+          <Card padding="sm" style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', ...(wide ? {} : { height: full ? undefined : 640 }) }}>
             <Stage title="3D viewer" models={[]} volumes={[]} live={live} extra={extra} />
           </Card>
-        </Grid.Col>
-      </Grid>
+        </Box>
+        {!full && <Text size="xs" c="dimmed">3D from RDKit (ETKDG + MMFF), the same as the studio. The drawn structure is the <b>live</b> model; copies stay when you change the drawing, so you can compare conformers, isomers or a ligand next to its protein.</Text>}
+      </Box>
     </Stack>
   )
 }
