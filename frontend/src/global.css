@@ -239,3 +239,7 @@ a.mantine-Card-root:hover,
 .ct-nowrap * {
   white-space: nowrap;
 }
+
+.ct-hover:hover {
+  background: var(--mantine-color-gray-0);
+}

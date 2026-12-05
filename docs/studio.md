@@ -306,9 +306,11 @@ Finished reactant calculations are reused when nothing that affects them changed
 - **Import:** the panel on the right opens pdb, mmCIF, sdf, mol2, xyz, cube and other files (open, drop or paste). The command line is the same as in the full-page viewer below.
 - **Sizes:** drag the bar between the editor and the 3D to resize them (double-click it to reset). On narrow screens, the bar under the editor changes its height. Sizes are remembered.
 - **Full window:** editor and 3D fill the whole screen; Esc or *Exit full window* returns.
+- **Several molecules side by side:** each structure gets its own carbon colour. Pick one in **Models** (or click one of its atoms), then choose **Move one structure** or **Turn one structure** in the toolbar on the stage and drag: only that structure moves, for example to dock a ligand by hand or to overlay two conformers. **Rotate the view** goes back to turning the whole scene. Exports (ChimeraX, structure files) use the new positions.
 
 ## Full-page 3D viewer
 The expand button on any 3D view opens a full-page viewer:
+- **Toolbar on the stage**: rotate the view, move or turn one structure, style, surface, labels, outline (drawing look), background (soft, white, dark, black), fit in view and spin; picture and ChimeraX buttons on the right. The side panel has the model list (show, hide, style, centre, close), Import and the command list.
 - **Import**: open, drop or paste pdb, mmCIF, sdf/mol, mol2, xyz, cube, pqr and gro files. Several models can be open at once; each can be shown, hidden or closed. Cube files become volumes with a level slider, mesh or surface, and ± lobes.
 - **Command line**, with a small ChimeraX-like set:
   - `style ball|stick|sphere|line`, `cartoon`;

@@ -1,9 +1,9 @@
 /** Full-page molecule viewer: a big 3D stage, a side panel to import structures and cube files
  * (pdb, mmCIF, sdf/mol, mol2, xyz, cube, pqr, gro…) and a ChimeraX-style command line with the
  * basic commands (style, color, show/hide, label, distance, surface, turn, view, save…). */
-import { ActionIcon, Badge, Box, Button, Code, FileButton, Group, Kbd, Modal, ScrollArea, Select, Slider, Stack, Switch, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
-import { IconCamera, IconDownload, IconEye, IconEyeOff, IconFileImport, IconTerminal2, IconX } from '@tabler/icons-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { ActionIcon, Box, Button, Code, Divider, FileButton, Group, Menu, Modal, Paper, ScrollArea, Select, Slider, Stack, Switch, Tabs, Text, TextInput, Textarea, Tooltip, UnstyledButton } from '@mantine/core'
+import { IconArrowsMove, IconAtom, IconBubble, IconCamera, IconCube, IconDots, IconDownload, IconEye, IconEyeOff, IconFileImport, IconFocusCentered, IconList, IconPalette, IconPencil, IconRefresh, IconRotate, IconRotate360, IconTag, IconTerminal2, IconX } from '@tabler/icons-react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 import { type BundleModel, type BundleVolume, ACCEPT, disposeViewer, downloadChimerax, downloadDataUrl, formatOf, type GL, load3Dmol, safeName, sniff } from './molio'
 
@@ -25,9 +25,12 @@ type Entry = {
   mesh: boolean
   colour: string
   colourNeg: string
+  /** carbon colour of this model (ChimeraX-style: each structure its own) */
+  carbon: string
+  scheme: string | object
 }
 type Rep = 'ball' | 'stick' | 'sphere' | 'line' | 'cartoon'
-type AtomState = { rep: Rep; color: string | null; scheme: string; hidden: boolean }
+type AtomState = { rep: Rep; color: string | null; scheme: string | object; hidden: boolean }
 type Line = { kind: 'cmd' | 'ok' | 'err'; text: string }
 type Scene = { entries: Entry[]; next: number; measures: { shapes: GL[]; label: GL }[]; labels: GL[]; surfaces: { entry: number; sel: object; opacity: number; color: string }[]; bg: string }
 
@@ -111,6 +114,38 @@ function styleFor(c: AtomState): object {
 
 const stateOf = (a: GL): AtomState => (a.__ct ??= { rep: 'ball', color: null, scheme: 'Jmol', hidden: false })
 
+const CARBONS = ['#a0a0a0', '#5b9bd5', '#e69138', '#6aa84f', '#c27ba0', '#d6b656', '#45b5aa', '#8e7cc3']
+
+type Vec = [number, number, number]
+const norm3 = (v: Vec): Vec => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
+/** Rodrigues: rotate p around the unit axis k through c by angle t. */
+function rotate(p: Vec, c: Vec, k: Vec, t: number): Vec {
+  const v: Vec = [p[0] - c[0], p[1] - c[1], p[2] - c[2]]
+  const cos = Math.cos(t), sin = Math.sin(t)
+  const dot = k[0] * v[0] + k[1] * v[1] + k[2] * v[2]
+  const cr: Vec = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]]
+  return [0, 1, 2].map((i) => c[i] + v[i] * cos + cr[i] * sin + k[i] * dot * (1 - cos)) as Vec
+}
+
+/** Atoms as PDB (with CONECT, bond orders as repeated records), for exports after a move. */
+function atomsToPdb(atoms: GL[], name: string): string {
+  const out = [`COMPND    ${name.slice(0, 60)}`]
+  atoms.forEach((a, i) => {
+    const el = String(a.elem ?? 'C')
+    const nm = String(a.atom ?? el).slice(0, 4)
+    out.push(`${a.hetflag === false ? 'ATOM  ' : 'HETATM'}${String(i + 1).padStart(5)} ${nm.padEnd(4)} ${String(a.resn ?? 'MOL').slice(0, 3).padStart(3)} ${String(a.chain ?? 'A').slice(0, 1)}${String(a.resi ?? 1).padStart(4)}    ${a.x.toFixed(3).padStart(8)}${a.y.toFixed(3).padStart(8)}${a.z.toFixed(3).padStart(8)}  1.00  0.00          ${el.padStart(2)}`)
+  })
+  atoms.forEach((a, i) => {
+    const bonds: number[] = a.bonds ?? []
+    const orders: number[] = a.bondOrder ?? []
+    const list: number[] = []
+    bonds.forEach((b, k) => { if (b > i) for (let n = 0; n < Math.max(1, Math.round(orders[k] ?? 1)); n++) list.push(b + 1) })
+    for (let k = 0; k < list.length; k += 4) out.push(`CONECT${String(i + 1).padStart(5)}${list.slice(k, k + 4).map((x) => String(x).padStart(5)).join('')}`)
+  })
+  out.push('END')
+  return out.join('\n') + '\n'
+}
+
 /** Re-style a model's atoms after their states changed: one setStyle per distinct style. */
 function restyle(e: Entry, atoms: GL[]) {
   const groups = new Map<string, number[]>()
@@ -145,7 +180,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
   const host = useRef<HTMLDivElement>(null)
   const v = useRef<GL>(null)
   const lib = useRef<GL>(null)
-  const scene = useRef<Scene>({ entries: [], next: 1, measures: [], labels: [], surfaces: [], bg: 'white' })
+  const scene = useRef<Scene>({ entries: [], next: 1, measures: [], labels: [], surfaces: [], bg: 'soft' })
   const [, setTick] = useState(0)
   const refresh = () => setTick((t) => t + 1)
   const [log, setLog] = useState<Line[]>([{ kind: 'ok', text: 'Type a command (help for the list), or use the panel on the right.' }])
@@ -158,6 +193,13 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
   const logEnd = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   const liveId = useRef<number | null>(null)
+  const [mode, setMode] = useState<'view' | 'move' | 'turn'>('view')
+  const [active, setActive] = useState<number | null>(null)
+  const [tab, setTab] = useState<string | null>('models')
+  const [showLog, setShowLog] = useState(false)
+  const [outline, setOutline] = useState(false)
+  const [spinning, setSpinning] = useState(false)
+  const stageBox = useRef<HTMLDivElement>(null)
   const added = useRef<Set<string>>(new Set())
   const say = useCallback((kind: Line['kind'], text: string) => setLog((l) => [...l.slice(-200), { kind, text }]), [])
 
@@ -181,6 +223,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
   }
   const clickable = (e: Entry) => {
     e.model.setClickable({}, true, (atom: GL) => {
+      setActive(e.id)
       const multi = scene.current.entries.filter((x) => x.kind === 'mol').length > 1
       const spec = `${multi ? `#${e.id}` : ''}@${atom.index + 1}`
       say('ok', `${spec}  ${atom.elem}${atom.resn ? ` ${atom.resn}${atom.resi ?? ''}` : ''}  (${atom.x.toFixed(3)}, ${atom.y.toFixed(3)}, ${atom.z.toFixed(3)})`)
@@ -194,7 +237,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     if (format === 'cube') {
       // the atoms as a structure, the grid as a volume
       const id = s.next++
-      const e: Entry = { id, name, kind: 'vol', format, data, visible: true, shapes: [], iso: opts.iso ?? 0.05, signed: opts.signed ?? true, mesh: false, colour: '#0071e3', colourNeg: '#ff3b30' }
+      const e: Entry = { id, name, kind: 'vol', format, data, visible: true, shapes: [], iso: opts.iso ?? 0.05, signed: opts.signed ?? true, mesh: false, colour: '#0071e3', colourNeg: '#ff3b30', carbon: '', scheme: 'Jmol' }
       e.vol = new lib.current.VolumeData(data, 'cube')
       if (opts.signed == null) {
         const d: number[] = e.vol.data ?? []
@@ -211,12 +254,17 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     }
     const model = viewer.addModel(data, format === 'cube-atoms' ? 'cube' : format)
     const id = s.next++
-    const e: Entry = { id, name, kind: 'mol', format: format === 'cube-atoms' ? 'cube' : format, data, visible: true, model, shapes: [], iso: 0, signed: false, mesh: false, colour: '', colourNeg: '' }
+    const k = s.entries.filter((x) => x.kind === 'mol').length
+    const carbon = CARBONS[k % CARBONS.length]
+    const jmol = lib.current?.elementColors?.Jmol
+    const scheme = k === 0 || !jmol ? 'Jmol' : { prop: 'elem', map: { ...jmol, C: parseInt(carbon.slice(1), 16) } }
+    const e: Entry = { id, name, kind: 'mol', format: format === 'cube-atoms' ? 'cube' : format, data, visible: true, model, shapes: [], iso: 0, signed: false, mesh: false, colour: '', colourNeg: '', carbon, scheme }
     s.entries.push(e)
     const atoms: GL[] = model.selectedAtoms({})
     const protein = atoms.filter((a) => !a.hetflag).length > 50 && atoms.some((a) => a.atom === 'CA')
     for (const a of atoms) {
       const st = stateOf(a)
+      st.scheme = scheme
       if (protein && !a.hetflag) st.rep = 'cartoon'
       else if (WATER.includes(a.resn)) { st.rep = 'stick'; st.hidden = true }
       else st.rep = atoms.length > 3000 ? 'line' : 'ball'
@@ -225,6 +273,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     clickable(e)
     viewer.zoomTo()
     viewer.render()
+    if (!opts.quiet || active == null || active === liveId.current) setActive(id)
     if (!opts.quiet) say('ok', `#${id} ${name}: ${atoms.length} atoms${protein ? ' (protein: cartoon, ligands as ball and stick, water hidden)' : ''}`)
     refresh()
   }
@@ -236,6 +285,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
       for (const sh of e.shapes) v.current.removeShape(sh)
     }
     s.entries = s.entries.filter((x) => !ids.includes(x.id))
+    if (active != null && ids.includes(active)) setActive(s.entries.filter((x) => x.kind === 'mol').pop()?.id ?? null)
     s.surfaces = s.surfaces.filter((x) => !ids.includes(x.entry))
     drawSurfaces()
     v.current.render()
@@ -258,7 +308,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     ]
   }
   const savePng = (name = title) => downloadDataUrl(v.current.pngURI(), `${safeName(name)}.png`)
-  const saveCxc = (name = title) => downloadChimerax(name, ...bundle(), scene.current.bg)
+  const saveCxc = (name = title) => downloadChimerax(name, ...bundle(), scene.current.bg === 'soft' ? 'white' : scene.current.bg)
 
   const importFiles = async (files: File[]) => {
     for (const f of files) {
@@ -276,7 +326,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     load3Dmol().then((L) => {
       if (!alive || !el) return
       lib.current = L
-      v.current = L.createViewer(el, { backgroundColor: 'white', antialias: true })
+      v.current = L.createViewer(el, { backgroundColor: 'white', backgroundAlpha: 0, antialias: true })
       for (const m of models) add(m.name, m.data, m.format)
       for (const c of volumes) add(c.name, c.cube, 'cube', { iso: c.iso, signed: c.signed })
       setTimeout(() => { v.current?.resize(); v.current?.zoomTo(); v.current?.render() }, 250)
@@ -415,9 +465,9 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
           viewer.render()
           return
         }
-        if (c === 'byelement' || c === 'byatom') { eachAtoms((_a, st) => { st.color = null; st.scheme = 'Jmol' }); return }
+        if (c === 'byelement' || c === 'byatom') { eachAtoms((_a, st, e) => { st.color = null; st.scheme = e.scheme }); return }
         if (c === 'bychain') { eachAtoms((_a, st) => { st.color = null; st.scheme = 'chain' }); return }
-        if (c === 'byhetero') { eachAtoms((a, st) => { if (a.elem !== 'C') { st.color = null; st.scheme = 'Jmol' } }); return }
+        if (c === 'byhetero') { eachAtoms((a, st, e) => { if (a.elem !== 'C') { st.color = null; st.scheme = e.scheme } }); return }
         if (!CSS.supports('color', c)) throw new Error(`"${c}" is not a colour`)
         const n = eachAtoms((_a, st) => { st.color = c })
         say('ok', `${n} atoms coloured ${c}`)
@@ -506,11 +556,13 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
         throw new Error('set bgColor <colour>')
       case 'bg':
       case 'background': {
-        const c = args[0] ?? 'white'
+        const c = (args[0] ?? 'soft').toLowerCase()
+        if (c === 'soft' || c === 'default') { s.bg = 'soft'; viewer.setBackgroundColor('white', 0); viewer.render(); refresh(); return }
         if (!CSS.supports('color', c)) throw new Error(`"${c}" is not a colour`)
         s.bg = c
-        viewer.setBackgroundColor(c)
+        viewer.setBackgroundColor(c, 1)
         viewer.render()
+        refresh()
         return
       }
       case 'view':
@@ -525,9 +577,11 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
       case 'roll':
       case 'spin':
         viewer.spin((args.find((x) => /^[xyz]$/i.test(x)) ?? 'y').toLowerCase(), 0.6)
+        setSpinning(true)
         return
       case 'stop':
         viewer.spin(false)
+        setSpinning(false)
         return
       case 'zoom':
         viewer.zoom(Number(args[0] ?? 1.5) || 1.5, 300)
@@ -562,116 +616,285 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     }
   }
 
+  // --- moving one structure by hand ----------------------------------------------------------
+  const modeRef = useRef(mode)
+  modeRef.current = mode
+  const activeRef = useRef(active)
+  activeRef.current = active
+  useEffect(() => {
+    const el = stageBox.current
+    if (!el) return
+    const down = (ev: MouseEvent | TouchEvent) => {
+      const m = modeRef.current
+      const e = scene.current.entries.find((x) => x.id === activeRef.current && x.kind === 'mol')
+      const viewer = v.current
+      if (m === 'view' || !e || !viewer) return
+      if ('button' in ev && ev.button !== 0) return
+      if ((ev.target as HTMLElement).closest('[data-overlay]')) return
+      ev.stopPropagation()
+      ev.preventDefault()
+      const pt = (x: MouseEvent | TouchEvent) => ('touches' in x ? x.touches[0] ?? x.changedTouches[0] : x)
+      let { clientX: lx, clientY: ly } = pt(ev)
+      const atoms: GL[] = e.model.selectedAtoms({})
+      const move = (mv: MouseEvent | TouchEvent) => {
+        const p = pt(mv)
+        const dx = p.clientX - lx, dy = p.clientY - ly
+        lx = p.clientX; ly = p.clientY
+        if (!dx && !dy) return
+        if (m === 'move') {
+          const d = viewer.screenOffsetToModel(dx, dy)
+          for (const a of atoms) { a.x += d.x; a.y += d.y; a.z += d.z }
+        } else {
+          const r1 = viewer.screenOffsetToModel(1, 0), d1 = viewer.screenOffsetToModel(0, 1)
+          const right = norm3([r1.x, r1.y, r1.z]), up = norm3([-d1.x, -d1.y, -d1.z])
+          const c = atoms.reduce((t, a) => [t[0] + a.x / atoms.length, t[1] + a.y / atoms.length, t[2] + a.z / atoms.length] as Vec, [0, 0, 0] as Vec)
+          for (const a of atoms) {
+            let q: Vec = [a.x, a.y, a.z]
+            q = rotate(q, c, up, dx * 0.01)
+            q = rotate(q, c, right, dy * 0.01)
+            a.x = q[0]; a.y = q[1]; a.z = q[2]
+          }
+        }
+        e.model.molObj = null
+        viewer.render()
+      }
+      const up = () => {
+        window.removeEventListener('mousemove', move)
+        window.removeEventListener('mouseup', up)
+        window.removeEventListener('touchmove', move)
+        window.removeEventListener('touchend', up)
+        // exports follow the new position; surfaces are rebuilt there
+        e.data = atomsToPdb(atoms, e.name)
+        e.format = 'pdb'
+        drawSurfaces()
+        viewer.render()
+      }
+      window.addEventListener('mousemove', move)
+      window.addEventListener('mouseup', up)
+      window.addEventListener('touchmove', move, { passive: false })
+      window.addEventListener('touchend', up)
+    }
+    el.addEventListener('mousedown', down, true)
+    el.addEventListener('touchstart', down, { capture: true, passive: false })
+    return () => { el.removeEventListener('mousedown', down, true); el.removeEventListener('touchstart', down, true) }
+  }, [])
+
+  useEffect(() => {
+    if (!ready) return
+    v.current?.setViewStyle(outline ? { style: 'outline', color: 'black', width: 0.03 } : { style: '' })
+    v.current?.render()
+  }, [outline, ready])
+
+  const quick = (line: string) => { say('cmd', line); try { run(line) } catch (err) { say('err', (err as Error).message); setShowLog(true) } }
   const entries = scene.current.entries
+  const mols = entries.filter((e) => e.kind === 'mol')
+  const activeEntry = mols.find((e) => e.id === active)
+  const hint = mode === 'view'
+    ? 'Drag to rotate · scroll to zoom · right-drag (or Ctrl-drag) to pan · click an atom to use it in a command'
+    : !activeEntry
+      ? 'Open or draw a structure first'
+      : mode === 'move' ? `Drag to move ${activeEntry.name} on its own · pick another structure in Models` : `Drag to turn ${activeEntry.name} on its own · pick another structure in Models`
+  const bg = scene.current.bg
+  const tool = (label: string, icon: ReactNode, on: boolean, click: () => void, disabled = false) => (
+    <Tooltip label={label} withinPortal>
+      <ActionIcon size="lg" radius="md" variant={on ? 'filled' : 'subtle'} color={on ? 'blue' : 'dark'} onClick={click} disabled={disabled} aria-label={label}>{icon}</ActionIcon>
+    </Tooltip>
+  )
+  const lastErr = [...log].reverse().find((l) => l.kind !== 'cmd')
+
   return (
     <Group align="stretch" gap="sm" wrap="nowrap" style={{ flex: 1, minHeight: 0, width: '100%' }}>
       <Stack gap={6} style={{ flex: 1, minWidth: 0 }}>
         <Box
-          style={{ flex: 1, minHeight: 200, position: 'relative', border: '1px solid var(--ct-line)', borderRadius: 12, overflow: 'hidden' }}
+          ref={stageBox}
+          style={{
+            flex: 1, minHeight: 240, position: 'relative', borderRadius: 14, overflow: 'hidden',
+            border: '1px solid var(--ct-line)', cursor: mode === 'view' ? 'grab' : mode === 'move' ? 'move' : 'alias',
+            background: bg === 'soft' ? 'radial-gradient(120% 90% at 50% 35%, #ffffff 0%, #f3f5f9 55%, #e4e8f0 100%)' : bg,
+          }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); importFiles([...e.dataTransfer.files]) }}
         >
           <div ref={host} style={{ position: 'absolute', inset: 0 }} />
-        </Box>
-        <ScrollArea h={110} type="auto" style={{ border: '1px solid var(--ct-line)', borderRadius: 8, background: '#fbfbfd' }} px={8} py={4}>
-          {log.map((l, i) => (
-            <Text key={i} size="xs" ff="ui-monospace, Menlo, monospace" c={l.kind === 'err' ? 'red' : l.kind === 'cmd' ? 'blue' : 'dark'} style={{ whiteSpace: 'pre-wrap' }}>
-              {l.kind === 'cmd' ? '> ' : ''}{l.text}
-            </Text>
-          ))}
-          <div ref={logEnd} />
-        </ScrollArea>
-        <TextInput
-          leftSection={<IconTerminal2 size={16} />}
-          placeholder="command, e.g.  style stick ;  color C gray ;  distance @1 @5 ;  surface ;  help"
-          value={cmd}
-          ff="ui-monospace, Menlo, monospace"
-          onChange={(e) => setCmd(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') submit()
-            else if (e.key === 'ArrowUp' && history.current.length) { e.preventDefault(); hpos.current = Math.min(history.current.length - 1, hpos.current + 1); setCmd(history.current[hpos.current]) }
-            else if (e.key === 'ArrowDown') { e.preventDefault(); hpos.current = Math.max(-1, hpos.current - 1); setCmd(hpos.current < 0 ? '' : history.current[hpos.current]) }
-          }}
-          rightSection={<Tooltip label="Previous commands: ↑ ↓"><Kbd size="xs">↵</Kbd></Tooltip>}
-        />
-      </Stack>
-      <ScrollArea w={320} type="auto" style={{ flexShrink: 0 }}>
-        <Stack gap="sm" pr={6}>
-          <Box>
-            <Text fw={600} size="sm" mb={4}>Models</Text>
-            {!entries.length && <Text size="xs" c="dimmed">Nothing open yet.</Text>}
-            {entries.map((e) => (
-              <Box key={e.id} py={3} style={{ borderBottom: '1px solid var(--ct-line)' }}>
-                <Group gap={6} wrap="nowrap">
-                  <Badge size="sm" variant="light" color={e.kind === 'vol' ? 'grape' : 'blue'}>#{e.id}</Badge>
-                  <Text size="xs" style={{ flex: 1, minWidth: 0 }} truncate title={e.name}>{e.name}</Text>
-                  {e.id === liveId.current && <Badge size="xs" color="teal" variant="light">live</Badge>}
-                  <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => toggle(e)} aria-label={e.visible ? 'Hide' : 'Show'}>{e.visible ? <IconEye size={14} /> : <IconEyeOff size={14} />}</ActionIcon>
-                  <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => remove([e.id])} aria-label="Close"><IconX size={14} /></ActionIcon>
-                </Group>
-                {e.kind === 'vol' && (
-                  <Stack gap={2} mt={2}>
-                    <Group gap={6} wrap="nowrap">
-                      <Text size="10px" c="dimmed" w={44}>level</Text>
-                      <Slider style={{ flex: 1 }} size="xs" min={0.001} max={0.2} step={0.001} defaultValue={e.iso} label={(x) => x.toFixed(3)}
-                        onChangeEnd={(x) => { e.iso = x; drawVolume(e); v.current.render(); refresh() }} />
-                    </Group>
-                    <Group gap="xs">
-                      <Switch size="xs" label="mesh" checked={e.mesh} onChange={(ev) => { e.mesh = ev.currentTarget.checked; drawVolume(e); v.current.render(); refresh() }} />
-                      <Switch size="xs" label="± lobes" checked={e.signed} onChange={(ev) => { e.signed = ev.currentTarget.checked; drawVolume(e); v.current.render(); refresh() }} />
-                    </Group>
-                  </Stack>
-                )}
-              </Box>
-            ))}
-          </Box>
-          <Box>
-            <Text fw={600} size="sm" mb={4}>Quick</Text>
-            <Group gap={4}>
-              {(['ball', 'stick', 'sphere', 'line'] as const).map((r) => <Button key={r} size="compact-xs" variant="default" onClick={() => { say('cmd', `style ${r}`); run(`style ${r}`) }}>{r}</Button>)}
+          {/* floating tools */}
+          <Paper data-overlay shadow="sm" radius="lg" p={4} withBorder style={{ position: 'absolute', top: 10, left: 10, zIndex: 2, background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(6px)' }}>
+            <Group gap={2} wrap="nowrap">
+              {tool('Rotate the view', <IconRotate360 size={18} />, mode === 'view', () => setMode('view'))}
+              {tool('Move one structure', <IconArrowsMove size={18} />, mode === 'move', () => setMode('move'), !mols.length)}
+              {tool('Turn one structure', <IconRotate size={18} />, mode === 'turn', () => setMode('turn'), !mols.length)}
+              <Divider orientation="vertical" mx={4} />
+              <Menu position="bottom-start" withinPortal>
+                <Menu.Target><Tooltip label="Style" withinPortal><ActionIcon size="lg" radius="md" variant="subtle" color="dark" aria-label="Style"><IconAtom size={18} /></ActionIcon></Tooltip></Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Label>{activeEntry && mols.length > 1 ? 'All structures' : 'Style'}</Menu.Label>
+                  {([['ball', 'Ball and stick'], ['stick', 'Sticks'], ['sphere', 'Spheres'], ['line', 'Lines'], ['cartoon', 'Cartoon (proteins)']] as const).map(([k, l]) => (
+                    <Menu.Item key={k} onClick={() => quick(k === 'cartoon' ? 'cartoon' : `style ${k}`)}>{l}</Menu.Item>
+                  ))}
+                  <Menu.Divider />
+                  <Menu.Item onClick={() => quick('color byelement')}>Colour by element</Menu.Item>
+                  <Menu.Item onClick={() => quick('color rainbow')}>Rainbow</Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+              {tool('Surface', <IconBubble size={18} />, scene.current.surfaces.length > 0, () => { quick(scene.current.surfaces.length ? '~surface' : 'surface'); refresh() }, !mols.length)}
+              {tool('Atom labels', <IconTag size={18} />, scene.current.labels.length > 0, () => { quick(scene.current.labels.length ? '~label' : 'label'); refresh() }, !mols.length)}
+              {tool('Outline (drawing look)', <IconPencil size={18} />, outline, () => setOutline((o) => !o))}
+              <Menu position="bottom-start" withinPortal>
+                <Menu.Target><Tooltip label="Background" withinPortal><ActionIcon size="lg" radius="md" variant="subtle" color="dark" aria-label="Background"><IconPalette size={18} /></ActionIcon></Tooltip></Menu.Target>
+                <Menu.Dropdown>
+                  {([['soft', 'Soft (transparent picture)'], ['white', 'White'], ['#1e1e24', 'Dark'], ['black', 'Black']] as const).map(([c, l]) => <Menu.Item key={c} onClick={() => run(`bg ${c}`)}>{l}</Menu.Item>)}
+                </Menu.Dropdown>
+              </Menu>
+              <Divider orientation="vertical" mx={4} />
+              {tool('Fit everything in view', <IconFocusCentered size={18} />, false, () => run('view'))}
+              {tool(spinning ? 'Stop spinning' : 'Spin', <IconRefresh size={18} />, spinning, () => run(spinning ? 'stop' : 'roll'))}
             </Group>
-            <Group gap={4} mt={4}>
-              <Button size="compact-xs" variant="default" onClick={() => { say('cmd', 'surface'); run('surface') }}>surface</Button>
-              <Button size="compact-xs" variant="default" onClick={() => { say('cmd', '~surface'); run('~surface') }}>no surface</Button>
-              <Button size="compact-xs" variant="default" onClick={() => { say('cmd', 'label'); try { run('label') } catch (err) { say('err', (err as Error).message) } }}>labels</Button>
-              <Button size="compact-xs" variant="default" onClick={() => { say('cmd', '~label'); run('~label') }}>no labels</Button>
+          </Paper>
+          <Paper data-overlay shadow="sm" radius="lg" p={4} withBorder style={{ position: 'absolute', top: 10, right: 10, zIndex: 2, background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(6px)' }}>
+            <Group gap={2} wrap="nowrap">
+              {tool('Save a picture (PNG)', <IconCamera size={18} />, false, () => savePng())}
+              {tool('Open in ChimeraX (zip with a .cxc script)', <IconDownload size={18} />, false, () => saveCxc(), !entries.length)}
             </Group>
-            <Group gap={4} mt={4}>
-              {['white', 'black', '#f5f5f7'].map((c) => <Button key={c} size="compact-xs" variant="default" onClick={() => run(`bg ${c}`)}>{c === '#f5f5f7' ? 'grey' : c}</Button>)}
-              <Button size="compact-xs" variant="default" onClick={() => run('view')}>view all</Button>
-              <Button size="compact-xs" variant="default" onClick={() => run('roll')}>roll</Button>
-              <Button size="compact-xs" variant="default" onClick={() => run('stop')}>stop</Button>
-            </Group>
-          </Box>
-          <Box>
-            <Text fw={600} size="sm" mb={4}>Import</Text>
-            <FileButton multiple accept={ACCEPT} onChange={(fs) => importFiles(fs)} resetRef={undefined}>
-              {(props) => { fileBtn.current = props.onClick; return <Button {...props} fullWidth size="xs" variant="light" leftSection={<IconFileImport size={14} />}>Open files…</Button> }}
-            </FileButton>
-            <Text size="10px" c="dimmed" mt={2}>pdb, mmCIF, sdf/mol, mol2, xyz, cube, pqr, gro: or drop files on the stage.</Text>
-            <Textarea mt={6} size="xs" autosize minRows={2} maxRows={6} placeholder="…or paste a structure" value={paste} onChange={(e) => setPaste(e.currentTarget.value)} styles={{ input: { fontFamily: 'ui-monospace, Menlo, monospace' } }} />
-            <Group gap={4} mt={4}>
-              <Select size="xs" style={{ flex: 1 }} placeholder="format: guess" clearable value={pasteFmt} onChange={setPasteFmt} data={['pdb', 'cif', 'sdf', 'mol2', 'xyz', 'cube']} />
-              <Button size="xs" disabled={!paste.trim()} onClick={() => { try { add('pasted', paste, pasteFmt ?? sniff(paste)); setPaste('') } catch (err) { say('err', (err as Error).message) } }}>Load</Button>
-            </Group>
-          </Box>
-          <Box>
-            <Text fw={600} size="sm" mb={4}>Export</Text>
-            <Group gap={4}>
-              <Button size="xs" variant="default" leftSection={<IconCamera size={14} />} onClick={() => savePng()}>Picture</Button>
-              <Button size="xs" variant="default" leftSection={<IconDownload size={14} />} onClick={() => saveCxc()} disabled={!entries.length}>ChimeraX</Button>
-            </Group>
-            <Text size="10px" c="dimmed" mt={2}>ChimeraX: a zip with the structures, the cube files and a .cxc script that opens them with the same isosurfaces.</Text>
-          </Box>
-          <Box>
-            <Text fw={600} size="sm" mb={4}>Commands</Text>
-            <Stack gap={2}>
-              {HELP.map(([c]) => <Code key={c} style={{ fontSize: 10, cursor: 'pointer' }} onClick={() => setCmd(c.split(' /')[0].replace(/\[.*?\]\s?/g, '').replace(/\|.*$/, '').trim() + ' ')}>{c}</Code>)}
-              <Text size="10px" c="dimmed">{SPEC_HELP}. Click an atom to add it to the command.</Text>
+          </Paper>
+          {!entries.length && ready && (
+            <Stack data-overlay align="center" gap={6} style={{ position: 'absolute', inset: 0, justifyContent: 'center', pointerEvents: 'none' }}>
+              <IconCube size={40} color="#a0a7b4" stroke={1.2} />
+              <Text c="dimmed" size="sm">Draw a structure, or drop pdb, sdf, mol2, xyz or cube files here</Text>
             </Stack>
-          </Box>
-        </Stack>
-      </ScrollArea>
+          )}
+          <Text data-overlay size="11px" style={{ position: 'absolute', left: 12, bottom: 8, zIndex: 2, padding: '3px 10px', borderRadius: 999, background: 'rgba(255,255,255,0.85)', color: '#5f6470', pointerEvents: 'none', maxWidth: 'calc(100% - 24px)' }} truncate>
+            {hint}
+          </Text>
+        </Box>
+        <Box style={{ position: 'relative' }}>
+          {showLog && (
+            <Paper withBorder radius="md" shadow="md" style={{ position: 'absolute', bottom: '100%', left: 0, right: 0, marginBottom: 6, zIndex: 3 }}>
+              <Group justify="space-between" px={10} pt={6}>
+                <Text size="xs" fw={600} c="dimmed">Command log</Text>
+                <Group gap={4}>
+                  <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setLog([])}>Clear</Button>
+                  <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setShowLog(false)} aria-label="Close the log"><IconX size={14} /></ActionIcon>
+                </Group>
+              </Group>
+              <ScrollArea h={150} type="auto" px={10} pb={6}>
+                {log.map((l, i) => (
+                  <Text key={i} size="xs" ff="ui-monospace, Menlo, monospace" c={l.kind === 'err' ? 'red' : l.kind === 'cmd' ? 'blue' : 'dark'} style={{ whiteSpace: 'pre-wrap' }}>
+                    {l.kind === 'cmd' ? '> ' : ''}{l.text}
+                  </Text>
+                ))}
+                <div ref={logEnd} />
+              </ScrollArea>
+            </Paper>
+          )}
+          <TextInput
+            radius="md"
+            leftSection={<IconTerminal2 size={16} />}
+            placeholder="Command (ChimeraX style): style stick · color C gray · distance @1 @5 · surface · help"
+            value={cmd}
+            ff="ui-monospace, Menlo, monospace"
+            onChange={(e) => setCmd(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submit()
+              else if (e.key === 'ArrowUp' && history.current.length) { e.preventDefault(); hpos.current = Math.min(history.current.length - 1, hpos.current + 1); setCmd(history.current[hpos.current]) }
+              else if (e.key === 'ArrowDown') { e.preventDefault(); hpos.current = Math.max(-1, hpos.current - 1); setCmd(hpos.current < 0 ? '' : history.current[hpos.current]) }
+            }}
+            rightSectionWidth={showLog ? 40 : 240}
+            rightSection={
+              <Group gap={6} wrap="nowrap" pr={6} style={{ maxWidth: 230 }}>
+                {!showLog && lastErr && <Text size="11px" c={lastErr.kind === 'err' ? 'red' : 'dimmed'} truncate style={{ maxWidth: 190, cursor: 'pointer' }} onClick={() => setShowLog(true)}>{lastErr.text}</Text>}
+                <Tooltip label={showLog ? 'Hide the log' : 'Show the log (↑ ↓ recall commands)'} withinPortal>
+                  <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setShowLog((x) => !x)} aria-label="Log"><IconList size={14} /></ActionIcon>
+                </Tooltip>
+              </Group>
+            }
+          />
+        </Box>
+      </Stack>
+      <Box w={290} style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <Tabs value={tab} onChange={setTab} variant="pills" radius="md" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <Tabs.List grow mb={8}>
+            <Tabs.Tab value="models">Models{entries.length ? ` · ${entries.length}` : ''}</Tabs.Tab>
+            <Tabs.Tab value="import">Import</Tabs.Tab>
+            <Tabs.Tab value="help">Commands</Tabs.Tab>
+          </Tabs.List>
+          <ScrollArea type="auto" style={{ flex: 1 }}>
+            <Tabs.Panel value="models">
+              <Stack gap={6} pr={4}>
+                {!entries.length && <Text size="xs" c="dimmed">Nothing open yet. Draw a structure or use Import.</Text>}
+                {entries.map((e) => {
+                  const on = e.id === active
+                  return (
+                    <Paper key={e.id} withBorder radius="md" p={8} onClick={() => e.kind === 'mol' && setActive(e.id)}
+                      style={{ cursor: e.kind === 'mol' ? 'pointer' : undefined, borderColor: on ? 'var(--mantine-color-blue-5)' : undefined, background: on ? 'var(--mantine-color-blue-0)' : undefined, opacity: e.visible ? 1 : 0.55 }}>
+                      <Group gap={8} wrap="nowrap">
+                        <Box style={{ width: 12, height: 12, borderRadius: 999, flexShrink: 0, background: e.kind === 'vol' ? 'linear-gradient(90deg,#0071e3 50%,#ff3b30 50%)' : e.carbon, boxShadow: '0 0 0 1px rgba(0,0,0,0.15)' }} />
+                        <Box style={{ flex: 1, minWidth: 0 }}>
+                          <Text size="sm" fw={500} truncate title={e.name}>{e.name}</Text>
+                          <Text size="10px" c="dimmed">#{e.id} · {e.kind === 'vol' ? 'volume' : `${e.model?.selectedAtoms({}).length ?? 0} atoms`}{e.id === liveId.current ? ' · live drawing' : ''}</Text>
+                        </Box>
+                        <ActionIcon size="sm" variant="subtle" color="gray" onClick={(ev) => { ev.stopPropagation(); toggle(e) }} aria-label={e.visible ? 'Hide' : 'Show'}>{e.visible ? <IconEye size={15} /> : <IconEyeOff size={15} />}</ActionIcon>
+                        {e.kind === 'mol' && (
+                          <Menu position="bottom-end" withinPortal>
+                            <Menu.Target><ActionIcon size="sm" variant="subtle" color="gray" onClick={(ev) => ev.stopPropagation()} aria-label="More"><IconDots size={15} /></ActionIcon></Menu.Target>
+                            <Menu.Dropdown>
+                              {([['ball', 'Ball and stick'], ['stick', 'Sticks'], ['sphere', 'Spheres'], ['line', 'Lines']] as const).map(([k, l]) => <Menu.Item key={k} onClick={() => quick(`style #${e.id} ${k}`)}>{l}</Menu.Item>)}
+                              <Menu.Divider />
+                              <Menu.Item onClick={() => run(`view #${e.id}`)}>Centre on it</Menu.Item>
+                              <Menu.Item onClick={() => { setActive(e.id); setMode('move') }}>Move it</Menu.Item>
+                              <Menu.Item onClick={() => { setActive(e.id); setMode('turn') }}>Turn it</Menu.Item>
+                              <Menu.Divider />
+                              <Menu.Item color="red" onClick={() => remove([e.id])}>Close</Menu.Item>
+                            </Menu.Dropdown>
+                          </Menu>
+                        )}
+                        {e.kind === 'vol' && <ActionIcon size="sm" variant="subtle" color="gray" onClick={(ev) => { ev.stopPropagation(); remove([e.id]) }} aria-label="Close"><IconX size={15} /></ActionIcon>}
+                      </Group>
+                      {e.kind === 'vol' && (
+                        <Stack gap={4} mt={6}>
+                          <Group gap={6} wrap="nowrap">
+                            <Text size="10px" c="dimmed" w={34}>level</Text>
+                            <Slider style={{ flex: 1 }} size="xs" min={0.001} max={0.2} step={0.001} defaultValue={e.iso} label={(x) => x.toFixed(3)}
+                              onChangeEnd={(x) => { e.iso = x; drawVolume(e); v.current.render(); refresh() }} />
+                          </Group>
+                          <Group gap="sm">
+                            <Switch size="xs" label="mesh" checked={e.mesh} onChange={(ev) => { e.mesh = ev.currentTarget.checked; drawVolume(e); v.current.render(); refresh() }} />
+                            <Switch size="xs" label="± lobes" checked={e.signed} onChange={(ev) => { e.signed = ev.currentTarget.checked; drawVolume(e); v.current.render(); refresh() }} />
+                          </Group>
+                        </Stack>
+                      )}
+                    </Paper>
+                  )
+                })}
+                {mols.length > 1 && <Text size="10px" c="dimmed">Each structure has its own carbon colour. Select one, then use <b>Move</b> or <b>Turn</b> in the toolbar to place it by hand.</Text>}
+              </Stack>
+            </Tabs.Panel>
+            <Tabs.Panel value="import">
+              <Stack gap="xs" pr={4}>
+                <FileButton multiple accept={ACCEPT} onChange={(fs) => importFiles(fs)}>
+                  {(props) => { fileBtn.current = props.onClick; return <Button {...props} fullWidth variant="light" leftSection={<IconFileImport size={16} />}>Open files…</Button> }}
+                </FileButton>
+                <Text size="xs" c="dimmed">pdb, mmCIF, sdf/mol, mol2, xyz, cube, pqr, gro — or drop them on the stage.</Text>
+                <Textarea size="xs" autosize minRows={4} maxRows={10} placeholder="…or paste a structure here" value={paste} onChange={(e) => setPaste(e.currentTarget.value)} styles={{ input: { fontFamily: 'ui-monospace, Menlo, monospace' } }} />
+                <Group gap={4}>
+                  <Select size="xs" style={{ flex: 1 }} placeholder="format: guess" clearable value={pasteFmt} onChange={setPasteFmt} data={['pdb', 'cif', 'sdf', 'mol2', 'xyz', 'cube']} />
+                  <Button size="xs" disabled={!paste.trim()} onClick={() => { try { add('pasted', paste, pasteFmt ?? sniff(paste)); setPaste(''); setTab('models') } catch (err) { say('err', (err as Error).message); setShowLog(true) } }}>Load</Button>
+                </Group>
+              </Stack>
+            </Tabs.Panel>
+            <Tabs.Panel value="help">
+              <Stack gap={4} pr={4}>
+                <Text size="xs" c="dimmed">Click one to put it in the command line.</Text>
+                {HELP.map(([c, d]) => (
+                  <UnstyledButton key={c} onClick={() => setCmd(c.split(' /')[0].replace(/\[.*?\]\s?/g, '').replace(/\|.*$/, '').trim() + ' ')} style={{ borderRadius: 8, padding: '4px 6px' }} className="ct-hover">
+                    <Code style={{ fontSize: 10, background: 'transparent', padding: 0 }}>{c}</Code>
+                    <Text size="10px" c="dimmed">{d}</Text>
+                  </UnstyledButton>
+                ))}
+                <Text size="10px" c="dimmed" mt={4}>{SPEC_HELP}. Click an atom to add it to the command.</Text>
+              </Stack>
+            </Tabs.Panel>
+          </ScrollArea>
+        </Tabs>
+      </Box>
     </Group>
   )
 }
