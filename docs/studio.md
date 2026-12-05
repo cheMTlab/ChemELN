@@ -298,6 +298,13 @@ Finished reactant calculations are reused when nothing that affects them changed
   - the structure (.xyz) and the cube file (.cube);
   - a **ChimeraX bundle**: a zip with the structure, the cube and `open_in_chimerax.cxc`. Unzip it and open the .cxc in ChimeraX to get the same isosurfaces (same isovalue and colours).
 
+## 3D viewer page
+**Chemistry → 3D viewer** puts the structure editor next to the 3D stage:
+- **Draw, and the 3D follows:** about a second after each change, the drawing is rebuilt in 3D (RDKit ETKDG + MMFF, as in the studio) as the *live* model. You can turn this off and use **Show in 3D** instead.
+- **SMILES, name or CAS:** type one and press Enter (or paste from ChemDraw) to draw it and show it.
+- **Keep a copy as a separate model:** freezes the current structure, so you can draw the next one and compare them.
+- **Import:** the panel on the right opens pdb, mmCIF, sdf, mol2, xyz, cube and other files (open, drop or paste). The command line is the same as in the full-page viewer below.
+
 ## Full-page 3D viewer
 The expand button on any 3D view opens a full-page viewer:
 - **Import**: open, drop or paste pdb, mmCIF, sdf/mol, mol2, xyz, cube, pqr and gro files. Several models can be open at once; each can be shown, hidden or closed. Cube files become volumes with a level slider, mesh or surface, and ± lobes.

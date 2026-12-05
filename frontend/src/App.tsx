@@ -34,6 +34,7 @@ const LabMaps = lazy(() => import('./pages/LabMaps'))
 const Instance = lazy(() => import('./pages/Instance'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Tools = lazy(() => import('./pages/Tools'))
+const MoleculeViewer = lazy(() => import('./pages/MoleculeViewer'))
 const Federation = lazy(() => import('./pages/Federation'))
 const CmrRecord = lazy(() => import('./pages/CmrRecord'))
 const Compare = lazy(() => import('./pages/eln/Compare'))
@@ -94,6 +95,7 @@ export default function App() {
         <Route path="labs" element={<LabMaps />} />
         <Route path="instance" element={<Instance />} />
         <Route path="tools" element={<Tools />} />
+        <Route path="viewer" element={<MoleculeViewer />} />
         <Route path="settings" element={<Settings />} />
         <Route path="network" element={<Federation />} />
         <Route path="safety/cmr" element={<CmrRecord />} />

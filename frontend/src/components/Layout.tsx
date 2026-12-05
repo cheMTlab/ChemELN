@@ -20,6 +20,7 @@ import {
 import { useDisclosure } from '@mantine/hooks'
 import {
   IconAtom2,
+  IconCube,
   IconBarcode,
   IconBook2,
   IconTool,
@@ -83,6 +84,7 @@ const SECTIONS: { title: string; links: Link[] }[] = [
     title: 'Chemistry',
     links: [
       { to: '/studio', label: 'Comp-chem studio', icon: <IconAtom2 {...I} /> },
+      { to: '/viewer', label: '3D viewer', icon: <IconCube {...I} /> },
       { to: '/search', label: 'Structure search', icon: <IconHexagons {...I} /> },
       { to: '/tools', label: 'Lab tools', icon: <IconTool {...I} /> },
     ],

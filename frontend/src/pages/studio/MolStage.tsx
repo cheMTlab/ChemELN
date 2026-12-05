@@ -136,7 +136,12 @@ export default function MolStage({ opened, onClose, title = 'Molecule viewer', m
   )
 }
 
-function Stage({ title, models, volumes }: { title: string; models: StageModel[]; volumes: StageVolume[] }) {
+/** The stage itself, also used on its own page: `live` is replaced whenever it changes (the
+ * structure being drawn), `extra` models are added once each (by key). */
+export function Stage({ title, models, volumes, live = null, extra = [] }: {
+  title: string; models: StageModel[]; volumes: StageVolume[]
+  live?: StageModel | null; extra?: (StageModel & { key: string })[]
+}) {
   const host = useRef<HTMLDivElement>(null)
   const v = useRef<GL>(null)
   const lib = useRef<GL>(null)
@@ -151,6 +156,9 @@ function Stage({ title, models, volumes }: { title: string; models: StageModel[]
   const [paste, setPaste] = useState('')
   const [pasteFmt, setPasteFmt] = useState<string | null>(null)
   const logEnd = useRef<HTMLDivElement>(null)
+  const [ready, setReady] = useState(false)
+  const liveId = useRef<number | null>(null)
+  const added = useRef<Set<string>>(new Set())
   const say = useCallback((kind: Line['kind'], text: string) => setLog((l) => [...l.slice(-200), { kind, text }]), [])
 
   // --- scene operations -----------------------------------------------------------------------
@@ -180,7 +188,7 @@ function Stage({ title, models, volumes }: { title: string; models: StageModel[]
     })
   }
 
-  const add = (name: string, data: string, format: string, opts: { iso?: number; signed?: boolean } = {}) => {
+  const add = (name: string, data: string, format: string, opts: { iso?: number; signed?: boolean; quiet?: boolean } = {}) => {
     const viewer = v.current
     const s = scene.current
     if (format === 'cube') {
@@ -217,7 +225,7 @@ function Stage({ title, models, volumes }: { title: string; models: StageModel[]
     clickable(e)
     viewer.zoomTo()
     viewer.render()
-    say('ok', `#${id} ${name}: ${atoms.length} atoms${protein ? ' (protein: cartoon, ligands as ball and stick, water hidden)' : ''}`)
+    if (!opts.quiet) say('ok', `#${id} ${name}: ${atoms.length} atoms${protein ? ' (protein: cartoon, ligands as ball and stick, water hidden)' : ''}`)
     refresh()
   }
 
@@ -272,6 +280,7 @@ function Stage({ title, models, volumes }: { title: string; models: StageModel[]
       for (const m of models) add(m.name, m.data, m.format)
       for (const c of volumes) add(c.name, c.cube, 'cube', { iso: c.iso, signed: c.signed })
       setTimeout(() => { v.current?.resize(); v.current?.zoomTo(); v.current?.render() }, 250)
+      setReady(true)
     })
     const ro = new ResizeObserver(() => { v.current?.resize(); v.current?.render() })
     if (el) ro.observe(el)
@@ -279,6 +288,27 @@ function Stage({ title, models, volumes }: { title: string; models: StageModel[]
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { logEnd.current?.scrollIntoView({ block: 'nearest' }) }, [log])
+
+  // the structure being drawn: swap the old copy for the new one
+  useEffect(() => {
+    if (!ready) return
+    if (liveId.current != null) remove([liveId.current])
+    liveId.current = null
+    if (!live?.data) return
+    try {
+      liveId.current = scene.current.next
+      add(live.name, live.data, live.format, { quiet: true })
+    } catch (err) { liveId.current = null; say('err', (err as Error).message) }
+  }, [ready, live?.data]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!ready) return
+    for (const m of extra) {
+      if (added.current.has(m.key)) continue
+      added.current.add(m.key)
+      try { add(m.name, m.data, m.format) } catch (err) { say('err', (err as Error).message) }
+    }
+  }, [ready, extra]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- commands -------------------------------------------------------------------------------
   const run = (line: string) => {
@@ -575,6 +605,7 @@ function Stage({ title, models, volumes }: { title: string; models: StageModel[]
                 <Group gap={6} wrap="nowrap">
                   <Badge size="sm" variant="light" color={e.kind === 'vol' ? 'grape' : 'blue'}>#{e.id}</Badge>
                   <Text size="xs" style={{ flex: 1, minWidth: 0 }} truncate title={e.name}>{e.name}</Text>
+                  {e.id === liveId.current && <Badge size="xs" color="teal" variant="light">live</Badge>}
                   <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => toggle(e)} aria-label={e.visible ? 'Hide' : 'Show'}>{e.visible ? <IconEye size={14} /> : <IconEyeOff size={14} />}</ActionIcon>
                   <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => remove([e.id])} aria-label="Close"><IconX size={14} /></ActionIcon>
                 </Group>
