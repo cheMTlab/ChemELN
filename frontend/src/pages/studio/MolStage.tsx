@@ -122,6 +122,35 @@ const centroid = (atoms: GL[]): Vec => {
   return atoms.reduce((t: Vec, a) => [t[0] + a.x / n, t[1] + a.y / n, t[2] + a.z / n], [0, 0, 0])
 }
 const shift = (atoms: GL[], d: Vec) => { for (const a of atoms) { a.x += d[0]; a.y += d[1]; a.z += d[2] } }
+/** Separate molecules in one model (connected atoms), in atom order. */
+function components(atoms: GL[]): GL[][] {
+  const byIndex = new Map<number, GL>(atoms.map((a) => [a.index, a]))
+  const seen = new Set<number>()
+  const out: GL[][] = []
+  for (const a of atoms) {
+    if (seen.has(a.index)) continue
+    const part: GL[] = []
+    const stack = [a]
+    seen.add(a.index)
+    while (stack.length) {
+      const x = stack.pop()!
+      part.push(x)
+      for (const b of (x.bonds ?? []) as number[]) {
+        const y = byIndex.get(b)
+        if (y && !seen.has(b)) { seen.add(b); stack.push(y) }
+      }
+    }
+    out.push(part.sort((p, q) => p.index - q.index))
+  }
+  return out
+}
+/** Hill formula of some atoms, e.g. C7H8O. */
+function formulaOf(atoms: GL[]): string {
+  const n = new Map<string, number>()
+  for (const a of atoms) { const el = String(a.elem ?? '?'); n.set(el, (n.get(el) ?? 0) + 1) }
+  const order = [...n.keys()].sort((x, y) => (n.has('C') ? ({ C: 0, H: 1 }[x] ?? 2) - ({ C: 0, H: 1 }[y] ?? 2) : 0) || x.localeCompare(y))
+  return order.map((el) => `${el}${n.get(el)! > 1 ? n.get(el) : ''}`).join('')
+}
 /** Do two small structures sit on top of each other (any two atoms closer than 1.6 Å)? */
 function clash(a: GL[], b: GL[]): boolean {
   if (a.length * b.length > 4e6) return false
@@ -141,6 +170,7 @@ function rotate(p: Vec, c: Vec, k: Vec, t: number): Vec {
 /** Atoms as PDB (with CONECT, bond orders as repeated records), for exports after a move. */
 function atomsToPdb(atoms: GL[], name: string): string {
   const out = [`COMPND    ${name.slice(0, 60)}`]
+  const serial = new Map<number, number>(atoms.map((a, i) => [a.index ?? i, i + 1]))
   atoms.forEach((a, i) => {
     const el = String(a.elem ?? 'C')
     const nm = String(a.atom ?? el).slice(0, 4)
@@ -150,7 +180,10 @@ function atomsToPdb(atoms: GL[], name: string): string {
     const bonds: number[] = a.bonds ?? []
     const orders: number[] = a.bondOrder ?? []
     const list: number[] = []
-    bonds.forEach((b, k) => { if (b > i) for (let n = 0; n < Math.max(1, Math.round(orders[k] ?? 1)); n++) list.push(b + 1) })
+    bonds.forEach((b, k) => {
+      const t = serial.get(b)
+      if (t && t > i + 1) for (let n = 0; n < Math.max(1, Math.round(orders[k] ?? 1)); n++) list.push(t)
+    })
     for (let k = 0; k < list.length; k += 4) out.push(`CONECT${String(i + 1).padStart(5)}${list.slice(k, k + 4).map((x) => String(x).padStart(5)).join('')}`)
   })
   out.push('END')
@@ -203,7 +236,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
   const [pasteFmt, setPasteFmt] = useState<string | null>(null)
   const logEnd = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
-  const liveId = useRef<number | null>(null)
+  const liveIds = useRef<number[]>([])
   const [mode, setMode] = useState<'view' | 'move' | 'turn'>('view')
   const [active, setActive] = useState<number | null>(null)
   const [tab, setTab] = useState<string | null>('models')
@@ -252,7 +285,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     })
   }
 
-  const add = (name: string, data: string, format: string, opts: { iso?: number; signed?: boolean; quiet?: boolean; live?: boolean; at?: Vec | null } = {}) => {
+  const add = (name: string, data: string, format: string, opts: { iso?: number; signed?: boolean; quiet?: boolean; live?: boolean; at?: Vec | null; ats?: (Vec | null)[]; part?: boolean } = {}): void => {
     const viewer = v.current
     if (!viewer) return
     const s = scene.current
@@ -274,7 +307,20 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
       refresh()
       return
     }
-    const model = viewer.addModel(data, format === 'cube-atoms' ? 'cube' : format)
+    // our own PDB pieces keep their hydrogens (3Dmol drops them from PDB by default)
+    const model = viewer.addModel(data, format === 'cube-atoms' ? 'cube' : format, opts.part ? { keepH: true } : undefined)
+    // several molecules in one drawing or file: one structure each, so each can be moved
+    // (3D builders put them on top of each other)
+    if (!opts.part && format !== 'cube-atoms') {
+      const all: GL[] = model.selectedAtoms({})
+      const parts = all.length <= 500 && !all.some((a) => a.atom === 'CA' && !a.hetflag) ? components(all) : []
+      if (parts.length > 1 && parts.length <= 12 && (opts.live || parts.some((c, i) => parts.slice(i + 1).some((d) => clash(c, d))))) {
+        viewer.removeModel(model)
+        parts.forEach((c, i) => add(formulaOf(c), atomsToPdb(c, formulaOf(c)), 'pdb', { ...opts, part: true, at: opts.ats?.[i] ?? null }))
+        if (!opts.quiet) say('ok', `${name}: ${parts.length} separate molecules, each one its own structure`)
+        return
+      }
+    }
     const id = s.next++
     // the drawing keeps grey carbons; every other structure gets the next colour
     const k = opts.live || !s.entries.some((x) => x.kind === 'mol') ? 0 : s.paint++ % (CARBONS.length - 1) + 1
@@ -300,8 +346,9 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
       }
       if (moved) { e.data = atomsToPdb(atoms, name); e.format = 'pdb'; model.molObj = null }
     }
-    if (opts.live) s.entries.unshift(e)
+    if (opts.live) s.entries.splice(s.entries.filter((x) => liveIds.current.includes(x.id)).length, 0, e)
     else s.entries.push(e)
+    if (opts.live) liveIds.current.push(id)
     for (const a of atoms) {
       const st = stateOf(a)
       st.scheme = scheme
@@ -314,7 +361,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     viewer.zoomTo()
     viewer.zoom(0.85) // room for the tool rail
     viewer.render()
-    if (!opts.quiet || active == null || active === liveId.current) setActive(id)
+    if (!opts.quiet || active == null || liveIds.current.includes(active)) setActive(id)
     if (!opts.quiet) say('ok', `#${id} ${name}: ${atoms.length} atoms${protein ? ' (protein: cartoon, ligands as ball and stick, water hidden)' : ''}`)
     refresh()
   }
@@ -381,7 +428,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
       alive = false; ro.disconnect(); disposeViewer(v.current, el); v.current = null
       // a remount starts from an empty scene
       scene.current = { entries: [], next: 1, measures: [], labels: [], surfaces: [], bg: 'soft', paint: 0 }
-      liveId.current = null
+      liveIds.current = []
       seen.clear()
       setReady(false)
     }
@@ -392,15 +439,15 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
   // the structure being drawn: swap the old copy for the new one
   useEffect(() => {
     if (!ready || !v.current) return
-    const old = scene.current.entries.find((x) => x.id === liveId.current)
-    const at = old?.model && old.visible ? centroid(old.model.selectedAtoms({})) : null
-    if (liveId.current != null) remove([liveId.current])
-    liveId.current = null
+    // each drawn molecule keeps the place it had (moved by hand or set aside)
+    const old = liveIds.current.map((id) => scene.current.entries.find((x) => x.id === id))
+    const ats = old.map((o) => (o?.model && o.visible ? centroid(o.model.selectedAtoms({})) : null))
+    if (liveIds.current.length) remove(liveIds.current)
+    liveIds.current = []
     if (!live?.data) return
     try {
-      liveId.current = scene.current.next
-      add(live.name, live.data, live.format, { quiet: true, live: true, at })
-    } catch (err) { liveId.current = null; say('err', (err as Error).message) }
+      add(live.name, live.data, live.format, { quiet: true, live: true, at: ats[0] ?? null, ats })
+    } catch (err) { say('err', (err as Error).message) }
   }, [ready, live?.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -885,7 +932,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
       <Box data-overlay w={roomy ? 290 : 280} style={roomy
         ? { flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }
         : { position: 'absolute', top: 58, right: 10, maxHeight: 'calc(100% - 110px)', zIndex: 4, display: 'flex', flexDirection: 'column', padding: 8, borderRadius: 14, border: '1px solid var(--ct-line)', boxShadow: '0 8px 28px rgba(0,0,0,0.12)', ...glass }}>
-        <Tabs value={tab} onChange={setTab} variant="pills" radius="md" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+        <Tabs value={tab} onChange={setTab} variant="pills" radius="md" style={roomy ? { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } : undefined}>
           <Tabs.List grow mb={8}>
             <Tabs.Tab value="models" px={8} fz="xs">Models{entries.length ? ` · ${entries.length}` : ''}</Tabs.Tab>
             <Tabs.Tab value="import" px={8} fz="xs">Import</Tabs.Tab>
@@ -905,7 +952,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
                         <Box style={{ width: 12, height: 12, borderRadius: 999, flexShrink: 0, background: e.kind === 'vol' ? 'linear-gradient(90deg,#0071e3 50%,#ff3b30 50%)' : e.carbon, boxShadow: '0 0 0 1px rgba(0,0,0,0.15)' }} />
                         <Box style={{ flex: 1, minWidth: 0 }}>
                           <Text size="sm" fw={500} truncate title={e.name}>{e.name}</Text>
-                          <Text size="10px" c="dimmed">#{e.id} · {e.kind === 'vol' ? 'volume' : `${e.model?.selectedAtoms({}).length ?? 0} atoms`}{e.id === liveId.current ? ' · live drawing' : ''}</Text>
+                          <Text size="10px" c="dimmed">#{e.id} · {e.kind === 'vol' ? 'volume' : `${e.model?.selectedAtoms({}).length ?? 0} atoms`}{liveIds.current.includes(e.id) ? ' · live drawing' : ''}</Text>
                         </Box>
                         <ActionIcon size="md" variant="subtle" color="gray" onClick={(ev) => { ev.stopPropagation(); toggle(e) }} aria-label={e.visible ? 'Hide' : 'Show'}>{e.visible ? <IconEye size={15} /> : <IconEyeOff size={15} />}</ActionIcon>
                         {e.kind === 'mol' && (
@@ -971,7 +1018,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
             </>)
             return roomy
               ? <ScrollArea type="auto" style={{ flex: 1 }}>{body}</ScrollArea>
-              : <ScrollArea.Autosize type="auto" mah="calc(100vh - 300px)">{body}</ScrollArea.Autosize>
+              : <ScrollArea.Autosize type="hover" mah="calc(100vh - 300px)">{body}</ScrollArea.Autosize>
           })()}
         </Tabs>
       </Box>

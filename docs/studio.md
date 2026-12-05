@@ -306,7 +306,7 @@ Finished reactant calculations are reused when nothing that affects them changed
 - **Import:** the panel on the right opens pdb, mmCIF, sdf, mol2, xyz, cube and other files (open, drop or paste). The command line is the same as in the full-page viewer below.
 - **Sizes:** drag the bar between the editor and the 3D to resize them (double-click it to reset). On narrow screens, the bar under the editor changes its height. Sizes are remembered.
 - **Full window:** editor and 3D fill the whole screen; Esc or *Exit full window* returns.
-- **Several molecules side by side:** each structure gets its own carbon colour. New structures are placed next to the others instead of on top of them, and the drawing stays where it is while you edit it. Choose **Move one structure** or **Turn one structure** in the tool rail, then grab a structure and drag it: only that structure moves, for example to dock a ligand by hand or to overlay two conformers. **Rotate the view** goes back to turning the whole scene. Exports (ChimeraX, structure files) use the new positions.
+- **Several molecules side by side:** each structure gets its own carbon colour. New structures are placed next to the others instead of on top of them. Several molecules drawn in the editor (or in one file) become separate structures, each placed apart, and each keeps its place while you edit the drawing. Choose **Move one structure** or **Turn one structure** in the tool rail, then grab a structure and drag it: only that structure moves, for example to dock a ligand by hand or to overlay two conformers. **Rotate the view** goes back to turning the whole scene. Exports (ChimeraX, structure files) use the new positions.
 
 ## Full-page 3D viewer
 The expand button on any 3D view opens a full-page viewer:
