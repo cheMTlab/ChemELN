@@ -2,7 +2,7 @@
  * (pdb, mmCIF, sdf/mol, mol2, xyz, cube, pqr, gro…) and a ChimeraX-style command line with the
  * basic commands (style, color, show/hide, label, distance, surface, turn, view, save…). */
 import { ActionIcon, Box, Button, Code, Divider, FileButton, Group, Menu, Modal, Paper, ScrollArea, Select, Slider, Stack, Switch, Tabs, Text, TextInput, Textarea, Tooltip, UnstyledButton } from '@mantine/core'
-import { IconArrowsMove, IconAtom, IconBubble, IconCamera, IconCube, IconDots, IconDownload, IconEye, IconEyeOff, IconFileImport, IconFocusCentered, IconList, IconPalette, IconPencil, IconRefresh, IconRotate, IconRotate360, IconTag, IconTerminal2, IconX } from '@tabler/icons-react'
+import { IconArrowsMove, IconAtom, IconBubble, IconCamera, IconCube, IconDots, IconDownload, IconEye, IconEyeOff, IconFileImport, IconFocusCentered, IconLayoutSidebarRight, IconList, IconPalette, IconPencil, IconRefresh, IconRotate, IconRotate360, IconTag, IconTerminal2, IconX } from '@tabler/icons-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 import { type BundleModel, type BundleVolume, ACCEPT, disposeViewer, downloadChimerax, downloadDataUrl, formatOf, type GL, load3Dmol, safeName, sniff } from './molio'
@@ -32,7 +32,7 @@ type Entry = {
 type Rep = 'ball' | 'stick' | 'sphere' | 'line' | 'cartoon'
 type AtomState = { rep: Rep; color: string | null; scheme: string | object; hidden: boolean }
 type Line = { kind: 'cmd' | 'ok' | 'err'; text: string }
-type Scene = { entries: Entry[]; next: number; measures: { shapes: GL[]; label: GL }[]; labels: GL[]; surfaces: { entry: number; sel: object; opacity: number; color: string }[]; bg: string }
+type Scene = { entries: Entry[]; next: number; measures: { shapes: GL[]; label: GL }[]; labels: GL[]; surfaces: { entry: number; sel: object; opacity: number; color: string }[]; bg: string; paint: number }
 
 const WATER = ['HOH', 'WAT', 'H2O', 'DOD', 'SOL']
 const ELEMENTS = new Set('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi'.split(' '))
@@ -117,6 +117,17 @@ const stateOf = (a: GL): AtomState => (a.__ct ??= { rep: 'ball', color: null, sc
 const CARBONS = ['#a0a0a0', '#5b9bd5', '#e69138', '#6aa84f', '#c27ba0', '#d6b656', '#45b5aa', '#8e7cc3']
 
 type Vec = [number, number, number]
+const centroid = (atoms: GL[]): Vec => {
+  const n = atoms.length || 1
+  return atoms.reduce((t: Vec, a) => [t[0] + a.x / n, t[1] + a.y / n, t[2] + a.z / n], [0, 0, 0])
+}
+const shift = (atoms: GL[], d: Vec) => { for (const a of atoms) { a.x += d[0]; a.y += d[1]; a.z += d[2] } }
+/** Do two small structures sit on top of each other (any two atoms closer than 1.6 Å)? */
+function clash(a: GL[], b: GL[]): boolean {
+  if (a.length * b.length > 4e6) return false
+  for (const p of a) for (const q of b) if ((p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2 < 2.56) return true
+  return false
+}
 const norm3 = (v: Vec): Vec => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
 /** Rodrigues: rotate p around the unit axis k through c by angle t. */
 function rotate(p: Vec, c: Vec, k: Vec, t: number): Vec {
@@ -180,7 +191,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
   const host = useRef<HTMLDivElement>(null)
   const v = useRef<GL>(null)
   const lib = useRef<GL>(null)
-  const scene = useRef<Scene>({ entries: [], next: 1, measures: [], labels: [], surfaces: [], bg: 'soft' })
+  const scene = useRef<Scene>({ entries: [], next: 1, measures: [], labels: [], surfaces: [], bg: 'soft', paint: 0 })
   const [, setTick] = useState(0)
   const refresh = () => setTick((t) => t + 1)
   const [log, setLog] = useState<Line[]>([{ kind: 'ok', text: 'Type a command (help for the list), or use the panel on the right.' }])
@@ -200,6 +211,16 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
   const [outline, setOutline] = useState(false)
   const [spinning, setSpinning] = useState(false)
   const stageBox = useRef<HTMLDivElement>(null)
+  const outer = useRef<HTMLDivElement>(null)
+  const [roomy, setRoomy] = useState(true)
+  const [panel, setPanel] = useState<boolean | null>(null)
+  useEffect(() => {
+    const el = outer.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setRoomy(el.clientWidth >= 820))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const added = useRef<Set<string>>(new Set())
   const say = useCallback((kind: Line['kind'], text: string) => setLog((l) => [...l.slice(-200), { kind, text }]), [])
 
@@ -231,8 +252,9 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     })
   }
 
-  const add = (name: string, data: string, format: string, opts: { iso?: number; signed?: boolean; quiet?: boolean } = {}) => {
+  const add = (name: string, data: string, format: string, opts: { iso?: number; signed?: boolean; quiet?: boolean; live?: boolean; at?: Vec | null } = {}) => {
     const viewer = v.current
+    if (!viewer) return
     const s = scene.current
     if (format === 'cube') {
       // the atoms as a structure, the grid as a volume
@@ -254,14 +276,32 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     }
     const model = viewer.addModel(data, format === 'cube-atoms' ? 'cube' : format)
     const id = s.next++
-    const k = s.entries.filter((x) => x.kind === 'mol').length
-    const carbon = CARBONS[k % CARBONS.length]
+    // the drawing keeps grey carbons; every other structure gets the next colour
+    const k = opts.live || !s.entries.some((x) => x.kind === 'mol') ? 0 : s.paint++ % (CARBONS.length - 1) + 1
+    const carbon = CARBONS[k]
     const jmol = lib.current?.elementColors?.Jmol
     const scheme = k === 0 || !jmol ? 'Jmol' : { prop: 'elem', map: { ...jmol, C: parseInt(carbon.slice(1), 16) } }
     const e: Entry = { id, name, kind: 'mol', format: format === 'cube-atoms' ? 'cube' : format, data, visible: true, model, shapes: [], iso: 0, signed: false, mesh: false, colour: '', colourNeg: '', carbon, scheme }
-    s.entries.push(e)
     const atoms: GL[] = model.selectedAtoms({})
     const protein = atoms.filter((a) => !a.hetflag).length > 50 && atoms.some((a) => a.atom === 'CA')
+    // small molecules made at the origin (drawings, copies, xyz) would sit inside each other:
+    // keep the drawing where it was, and put a new structure next to the others
+    const others = s.entries.filter((x) => x.kind === 'mol' && x.visible && x.model).map((x) => x.model.selectedAtoms({}) as GL[])
+    if (!protein && atoms.length <= 500 && others.length) {
+      let moved = false
+      if (opts.at) { const c = centroid(atoms); shift(atoms, [opts.at[0] - c[0], opts.at[1] - c[1], opts.at[2] - c[2]]); moved = true }
+      const small = others.filter((o) => o.length <= 500)
+      if (small.some((o) => clash(atoms, o))) {
+        const all = small.flat()
+        const maxX = Math.max(...all.map((a) => a.x)), minX = Math.min(...atoms.map((a) => a.x))
+        const cAll = centroid(all), c = centroid(atoms)
+        shift(atoms, [maxX - minX + 3, cAll[1] - c[1], cAll[2] - c[2]])
+        moved = true
+      }
+      if (moved) { e.data = atomsToPdb(atoms, name); e.format = 'pdb'; model.molObj = null }
+    }
+    if (opts.live) s.entries.unshift(e)
+    else s.entries.push(e)
     for (const a of atoms) {
       const st = stateOf(a)
       st.scheme = scheme
@@ -272,6 +312,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     restyle(e, atoms)
     clickable(e)
     viewer.zoomTo()
+    viewer.zoom(0.85) // room for the tool rail
     viewer.render()
     if (!opts.quiet || active == null || active === liveId.current) setActive(id)
     if (!opts.quiet) say('ok', `#${id} ${name}: ${atoms.length} atoms${protein ? ' (protein: cartoon, ligands as ball and stick, water hidden)' : ''}`)
@@ -280,6 +321,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
 
   const remove = (ids: number[]) => {
     const s = scene.current
+    if (!v.current) return
     for (const e of s.entries.filter((x) => ids.includes(x.id))) {
       if (e.model) v.current.removeModel(e.model)
       for (const sh of e.shapes) v.current.removeShape(sh)
@@ -323,6 +365,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
   useEffect(() => {
     let alive = true
     const el = host.current
+    const seen = added.current
     load3Dmol().then((L) => {
       if (!alive || !el) return
       lib.current = L
@@ -334,20 +377,29 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     })
     const ro = new ResizeObserver(() => { v.current?.resize(); v.current?.render() })
     if (el) ro.observe(el)
-    return () => { alive = false; ro.disconnect(); disposeViewer(v.current, el); v.current = null }
+    return () => {
+      alive = false; ro.disconnect(); disposeViewer(v.current, el); v.current = null
+      // a remount starts from an empty scene
+      scene.current = { entries: [], next: 1, measures: [], labels: [], surfaces: [], bg: 'soft', paint: 0 }
+      liveId.current = null
+      seen.clear()
+      setReady(false)
+    }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { logEnd.current?.scrollIntoView({ block: 'nearest' }) }, [log])
 
   // the structure being drawn: swap the old copy for the new one
   useEffect(() => {
-    if (!ready) return
+    if (!ready || !v.current) return
+    const old = scene.current.entries.find((x) => x.id === liveId.current)
+    const at = old?.model && old.visible ? centroid(old.model.selectedAtoms({})) : null
     if (liveId.current != null) remove([liveId.current])
     liveId.current = null
     if (!live?.data) return
     try {
       liveId.current = scene.current.next
-      add(live.name, live.data, live.format, { quiet: true })
+      add(live.name, live.data, live.format, { quiet: true, live: true, at })
     } catch (err) { liveId.current = null; say('err', (err as Error).message) }
   }, [ready, live?.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -612,7 +664,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     setCmd('')
     say('cmd', line)
     for (const part of line.split(';')) {
-      try { run(part) } catch (err) { say('err', (err as Error).message) }
+      try { run(part) } catch (err) { say('err', (err as Error).message); setShowLog(true) }
     }
   }
 
@@ -626,15 +678,27 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     if (!el) return
     const down = (ev: MouseEvent | TouchEvent) => {
       const m = modeRef.current
-      const e = scene.current.entries.find((x) => x.id === activeRef.current && x.kind === 'mol')
       const viewer = v.current
-      if (m === 'view' || !e || !viewer) return
+      if (m === 'view' || !viewer) return
       if ('button' in ev && ev.button !== 0) return
       if ((ev.target as HTMLElement).closest('[data-overlay]')) return
-      ev.stopPropagation()
-      ev.preventDefault()
       const pt = (x: MouseEvent | TouchEvent) => ('touches' in x ? x.touches[0] ?? x.changedTouches[0] : x)
       let { clientX: lx, clientY: ly } = pt(ev)
+      // grab the structure under the pointer (nearest atom within 60 px), else the selected one
+      let e = scene.current.entries.find((x) => x.id === activeRef.current && x.kind === 'mol' && x.visible)
+      let best = 3600
+      for (const x of scene.current.entries) {
+        if (x.kind !== 'mol' || !x.visible || !x.model) continue
+        for (const a of x.model.selectedAtoms({}) as GL[]) {
+          const q = viewer.modelToScreen({ x: a.x, y: a.y, z: a.z })
+          const d = (q.x - window.scrollX - lx) ** 2 + (q.y - window.scrollY - ly) ** 2 // page coordinates
+          if (d < best) { best = d; e = x }
+        }
+      }
+      if (!e) return
+      ev.stopPropagation()
+      ev.preventDefault()
+      if (e.id !== activeRef.current) { activeRef.current = e.id; setActive(e.id) }
       const atoms: GL[] = e.model.selectedAtoms({})
       const move = (mv: MouseEvent | TouchEvent) => {
         const p = pt(mv)
@@ -690,43 +754,48 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
   const mols = entries.filter((e) => e.kind === 'mol')
   const activeEntry = mols.find((e) => e.id === active)
   const hint = mode === 'view'
-    ? 'Drag to rotate · scroll to zoom · right-drag (or Ctrl-drag) to pan · click an atom to use it in a command'
+    ? 'Drag to rotate · scroll to zoom · right-drag to pan · click an atom to select it'
     : !activeEntry
       ? 'Open or draw a structure first'
-      : mode === 'move' ? `Drag to move ${activeEntry.name} on its own · pick another structure in Models` : `Drag to turn ${activeEntry.name} on its own · pick another structure in Models`
+      : mode === 'move' ? 'Grab a structure and drag it: only that one moves' : 'Grab a structure and drag to turn it on its own axis'
   const bg = scene.current.bg
+  const lastErr = log[log.length - 1]
   const tool = (label: string, icon: ReactNode, on: boolean, click: () => void, disabled = false) => (
-    <Tooltip label={label} withinPortal>
-      <ActionIcon size="lg" radius="md" variant={on ? 'filled' : 'subtle'} color={on ? 'blue' : 'dark'} onClick={click} disabled={disabled} aria-label={label}>{icon}</ActionIcon>
+    <Tooltip label={label} position="right" withinPortal openDelay={250}>
+      <ActionIcon size={38} radius="md" variant={on ? 'filled' : 'subtle'} color={on ? 'blue' : 'dark'} onClick={click} disabled={disabled} aria-label={label}>{icon}</ActionIcon>
     </Tooltip>
   )
-  const lastErr = [...log].reverse().find((l) => l.kind !== 'cmd')
+  const menuIcon = (label: string, icon: ReactNode) => (
+    <ActionIcon size={38} radius="md" variant="subtle" color="dark" aria-label={label} title={label}>{icon}</ActionIcon>
+  )
+  const glass = { background: 'rgba(255,255,255,0.94)', backdropFilter: 'blur(6px)' }
+  const sidePanel = panel ?? roomy
 
   return (
-    <Group align="stretch" gap="sm" wrap="nowrap" style={{ flex: 1, minHeight: 0, width: '100%' }}>
+    <Group ref={outer} align="stretch" gap="sm" wrap="nowrap" style={{ flex: 1, minHeight: 0, width: '100%', position: 'relative' }}>
       <Stack gap={6} style={{ flex: 1, minWidth: 0 }}>
         <Box
           ref={stageBox}
           style={{
             flex: 1, minHeight: 240, position: 'relative', borderRadius: 14, overflow: 'hidden',
-            border: '1px solid var(--ct-line)', cursor: mode === 'view' ? 'grab' : mode === 'move' ? 'move' : 'alias',
+            border: '1px solid var(--ct-line)', cursor: mode === 'view' ? 'grab' : mode === 'move' ? 'move' : 'crosshair',
             background: bg === 'soft' ? 'radial-gradient(120% 90% at 50% 35%, #ffffff 0%, #f3f5f9 55%, #e4e8f0 100%)' : bg,
           }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); importFiles([...e.dataTransfer.files]) }}
         >
           <div ref={host} style={{ position: 'absolute', inset: 0 }} />
-          {/* floating tools */}
-          <Paper data-overlay shadow="sm" radius="lg" p={4} withBorder style={{ position: 'absolute', top: 10, left: 10, zIndex: 2, background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(6px)' }}>
-            <Group gap={2} wrap="nowrap">
-              {tool('Rotate the view', <IconRotate360 size={18} />, mode === 'view', () => setMode('view'))}
-              {tool('Move one structure', <IconArrowsMove size={18} />, mode === 'move', () => setMode('move'), !mols.length)}
-              {tool('Turn one structure', <IconRotate size={18} />, mode === 'turn', () => setMode('turn'), !mols.length)}
-              <Divider orientation="vertical" mx={4} />
-              <Menu position="bottom-start" withinPortal>
-                <Menu.Target><Tooltip label="Style" withinPortal><ActionIcon size="lg" radius="md" variant="subtle" color="dark" aria-label="Style"><IconAtom size={18} /></ActionIcon></Tooltip></Menu.Target>
+          {/* tool rail on the left, file and panel buttons on the right */}
+          <Paper data-overlay shadow="sm" radius="lg" p={4} withBorder style={{ position: 'absolute', top: 10, left: 10, zIndex: 2, maxHeight: 'calc(100% - 20px)', overflowY: 'auto', ...glass }}>
+            <Stack gap={2}>
+              {tool('Rotate the whole view', <IconRotate360 size={20} />, mode === 'view', () => setMode('view'))}
+              {tool('Move one structure (grab and drag it)', <IconArrowsMove size={20} />, mode === 'move', () => setMode('move'), !mols.length)}
+              {tool('Turn one structure (grab and drag it)', <IconRotate size={20} />, mode === 'turn', () => setMode('turn'), !mols.length)}
+              <Divider my={2} />
+              <Menu position="right-start" withinPortal offset={8}>
+                <Menu.Target>{menuIcon('Style', <IconAtom size={20} />)}</Menu.Target>
                 <Menu.Dropdown>
-                  <Menu.Label>{activeEntry && mols.length > 1 ? 'All structures' : 'Style'}</Menu.Label>
+                  <Menu.Label>Style of {activeEntry && mols.length > 1 ? 'all structures' : 'the structure'}</Menu.Label>
                   {([['ball', 'Ball and stick'], ['stick', 'Sticks'], ['sphere', 'Spheres'], ['line', 'Lines'], ['cartoon', 'Cartoon (proteins)']] as const).map(([k, l]) => (
                     <Menu.Item key={k} onClick={() => quick(k === 'cartoon' ? 'cartoon' : `style ${k}`)}>{l}</Menu.Item>
                   ))}
@@ -735,24 +804,30 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
                   <Menu.Item onClick={() => quick('color rainbow')}>Rainbow</Menu.Item>
                 </Menu.Dropdown>
               </Menu>
-              {tool('Surface', <IconBubble size={18} />, scene.current.surfaces.length > 0, () => { quick(scene.current.surfaces.length ? '~surface' : 'surface'); refresh() }, !mols.length)}
-              {tool('Atom labels', <IconTag size={18} />, scene.current.labels.length > 0, () => { quick(scene.current.labels.length ? '~label' : 'label'); refresh() }, !mols.length)}
-              {tool('Outline (drawing look)', <IconPencil size={18} />, outline, () => setOutline((o) => !o))}
-              <Menu position="bottom-start" withinPortal>
-                <Menu.Target><Tooltip label="Background" withinPortal><ActionIcon size="lg" radius="md" variant="subtle" color="dark" aria-label="Background"><IconPalette size={18} /></ActionIcon></Tooltip></Menu.Target>
+              {tool('Surface', <IconBubble size={20} />, scene.current.surfaces.length > 0, () => { quick(scene.current.surfaces.length ? '~surface' : 'surface'); refresh() }, !mols.length)}
+              {tool('Atom labels', <IconTag size={20} />, scene.current.labels.length > 0, () => { quick(scene.current.labels.length ? '~label' : 'label'); refresh() }, !mols.length)}
+              {tool('Outline (drawing look)', <IconPencil size={20} />, outline, () => setOutline((o) => !o))}
+              <Menu position="right-start" withinPortal offset={8}>
+                <Menu.Target>{menuIcon('Background', <IconPalette size={20} />)}</Menu.Target>
                 <Menu.Dropdown>
+                  <Menu.Label>Background</Menu.Label>
                   {([['soft', 'Soft (transparent picture)'], ['white', 'White'], ['#1e1e24', 'Dark'], ['black', 'Black']] as const).map(([c, l]) => <Menu.Item key={c} onClick={() => run(`bg ${c}`)}>{l}</Menu.Item>)}
                 </Menu.Dropdown>
               </Menu>
-              <Divider orientation="vertical" mx={4} />
-              {tool('Fit everything in view', <IconFocusCentered size={18} />, false, () => run('view'))}
-              {tool(spinning ? 'Stop spinning' : 'Spin', <IconRefresh size={18} />, spinning, () => run(spinning ? 'stop' : 'roll'))}
-            </Group>
+              <Divider my={2} />
+              {tool('Fit everything in view', <IconFocusCentered size={20} />, false, () => run('view'))}
+              {tool(spinning ? 'Stop spinning' : 'Spin', <IconRefresh size={20} />, spinning, () => run(spinning ? 'stop' : 'roll'))}
+            </Stack>
           </Paper>
-          <Paper data-overlay shadow="sm" radius="lg" p={4} withBorder style={{ position: 'absolute', top: 10, right: 10, zIndex: 2, background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(6px)' }}>
+          <Paper data-overlay shadow="sm" radius="lg" p={4} withBorder style={{ position: 'absolute', top: 10, right: 10, zIndex: 2, ...glass }}>
             <Group gap={2} wrap="nowrap">
-              {tool('Save a picture (PNG)', <IconCamera size={18} />, false, () => savePng())}
-              {tool('Open in ChimeraX (zip with a .cxc script)', <IconDownload size={18} />, false, () => saveCxc(), !entries.length)}
+              <Tooltip label="Save a picture (PNG)" withinPortal openDelay={250}><ActionIcon size={38} radius="md" variant="subtle" color="dark" onClick={() => savePng()} aria-label="Save a picture"><IconCamera size={20} /></ActionIcon></Tooltip>
+              <Tooltip label="Open in ChimeraX (zip with a .cxc script)" withinPortal openDelay={250}><ActionIcon size={38} radius="md" variant="subtle" color="dark" onClick={() => saveCxc()} disabled={!entries.length} aria-label="ChimeraX"><IconDownload size={20} /></ActionIcon></Tooltip>
+              <Tooltip label={sidePanel ? 'Hide the side panel' : 'Models, import and commands'} withinPortal openDelay={250}>
+                <ActionIcon size={38} radius="md" variant={sidePanel ? 'light' : 'subtle'} color={sidePanel ? 'blue' : 'dark'} onClick={() => setPanel(!sidePanel)} aria-label="Side panel">
+                  <IconLayoutSidebarRight size={20} />
+                </ActionIcon>
+              </Tooltip>
             </Group>
           </Paper>
           {!entries.length && ready && (
@@ -761,7 +836,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
               <Text c="dimmed" size="sm">Draw a structure, or drop pdb, sdf, mol2, xyz or cube files here</Text>
             </Stack>
           )}
-          <Text data-overlay size="11px" style={{ position: 'absolute', left: 12, bottom: 8, zIndex: 2, padding: '3px 10px', borderRadius: 999, background: 'rgba(255,255,255,0.85)', color: '#5f6470', pointerEvents: 'none', maxWidth: 'calc(100% - 24px)' }} truncate>
+          <Text data-overlay size="11px" style={{ position: 'absolute', left: 66, bottom: 8, zIndex: 2, padding: '3px 10px', borderRadius: 999, background: 'rgba(255,255,255,0.85)', color: '#5f6470', pointerEvents: 'none', maxWidth: 'calc(100% - 78px)' }} truncate>
             {hint}
           </Text>
         </Box>
@@ -797,26 +872,27 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
               else if (e.key === 'ArrowUp' && history.current.length) { e.preventDefault(); hpos.current = Math.min(history.current.length - 1, hpos.current + 1); setCmd(history.current[hpos.current]) }
               else if (e.key === 'ArrowDown') { e.preventDefault(); hpos.current = Math.max(-1, hpos.current - 1); setCmd(hpos.current < 0 ? '' : history.current[hpos.current]) }
             }}
-            rightSectionWidth={showLog ? 40 : 240}
+            rightSectionWidth={40}
             rightSection={
-              <Group gap={6} wrap="nowrap" pr={6} style={{ maxWidth: 230 }}>
-                {!showLog && lastErr && <Text size="11px" c={lastErr.kind === 'err' ? 'red' : 'dimmed'} truncate style={{ maxWidth: 190, cursor: 'pointer' }} onClick={() => setShowLog(true)}>{lastErr.text}</Text>}
-                <Tooltip label={showLog ? 'Hide the log' : 'Show the log (↑ ↓ recall commands)'} withinPortal>
-                  <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setShowLog((x) => !x)} aria-label="Log"><IconList size={14} /></ActionIcon>
-                </Tooltip>
-              </Group>
+              <Tooltip label={showLog ? 'Hide the log' : 'Show the log (↑ ↓ recall commands)'} withinPortal>
+                <ActionIcon size="md" variant={showLog ? 'light' : 'subtle'} color={lastErr?.kind === 'err' && !showLog ? 'red' : 'gray'} onClick={() => setShowLog((x) => !x)} aria-label="Log"><IconList size={16} /></ActionIcon>
+              </Tooltip>
             }
           />
         </Box>
       </Stack>
-      <Box w={290} style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      {sidePanel && (
+      <Box data-overlay w={roomy ? 290 : 280} style={roomy
+        ? { flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }
+        : { position: 'absolute', top: 58, right: 10, maxHeight: 'calc(100% - 110px)', zIndex: 4, display: 'flex', flexDirection: 'column', padding: 8, borderRadius: 14, border: '1px solid var(--ct-line)', boxShadow: '0 8px 28px rgba(0,0,0,0.12)', ...glass }}>
         <Tabs value={tab} onChange={setTab} variant="pills" radius="md" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
           <Tabs.List grow mb={8}>
-            <Tabs.Tab value="models">Models{entries.length ? ` · ${entries.length}` : ''}</Tabs.Tab>
-            <Tabs.Tab value="import">Import</Tabs.Tab>
-            <Tabs.Tab value="help">Commands</Tabs.Tab>
+            <Tabs.Tab value="models" px={8} fz="xs">Models{entries.length ? ` · ${entries.length}` : ''}</Tabs.Tab>
+            <Tabs.Tab value="import" px={8} fz="xs">Import</Tabs.Tab>
+            <Tabs.Tab value="help" px={8} fz="xs">Commands</Tabs.Tab>
           </Tabs.List>
-          <ScrollArea type="auto" style={{ flex: 1 }}>
+          {(() => {
+            const body = (<>
             <Tabs.Panel value="models">
               <Stack gap={6} pr={4}>
                 {!entries.length && <Text size="xs" c="dimmed">Nothing open yet. Draw a structure or use Import.</Text>}
@@ -831,10 +907,10 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
                           <Text size="sm" fw={500} truncate title={e.name}>{e.name}</Text>
                           <Text size="10px" c="dimmed">#{e.id} · {e.kind === 'vol' ? 'volume' : `${e.model?.selectedAtoms({}).length ?? 0} atoms`}{e.id === liveId.current ? ' · live drawing' : ''}</Text>
                         </Box>
-                        <ActionIcon size="sm" variant="subtle" color="gray" onClick={(ev) => { ev.stopPropagation(); toggle(e) }} aria-label={e.visible ? 'Hide' : 'Show'}>{e.visible ? <IconEye size={15} /> : <IconEyeOff size={15} />}</ActionIcon>
+                        <ActionIcon size="md" variant="subtle" color="gray" onClick={(ev) => { ev.stopPropagation(); toggle(e) }} aria-label={e.visible ? 'Hide' : 'Show'}>{e.visible ? <IconEye size={15} /> : <IconEyeOff size={15} />}</ActionIcon>
                         {e.kind === 'mol' && (
                           <Menu position="bottom-end" withinPortal>
-                            <Menu.Target><ActionIcon size="sm" variant="subtle" color="gray" onClick={(ev) => ev.stopPropagation()} aria-label="More"><IconDots size={15} /></ActionIcon></Menu.Target>
+                            <Menu.Target><ActionIcon size="md" variant="subtle" color="gray" onClick={(ev) => ev.stopPropagation()} aria-label="More"><IconDots size={15} /></ActionIcon></Menu.Target>
                             <Menu.Dropdown>
                               {([['ball', 'Ball and stick'], ['stick', 'Sticks'], ['sphere', 'Spheres'], ['line', 'Lines']] as const).map(([k, l]) => <Menu.Item key={k} onClick={() => quick(`style #${e.id} ${k}`)}>{l}</Menu.Item>)}
                               <Menu.Divider />
@@ -846,7 +922,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
                             </Menu.Dropdown>
                           </Menu>
                         )}
-                        {e.kind === 'vol' && <ActionIcon size="sm" variant="subtle" color="gray" onClick={(ev) => { ev.stopPropagation(); remove([e.id]) }} aria-label="Close"><IconX size={15} /></ActionIcon>}
+                        {e.kind === 'vol' && <ActionIcon size="md" variant="subtle" color="gray" onClick={(ev) => { ev.stopPropagation(); remove([e.id]) }} aria-label="Close"><IconX size={15} /></ActionIcon>}
                       </Group>
                       {e.kind === 'vol' && (
                         <Stack gap={4} mt={6}>
@@ -864,7 +940,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
                     </Paper>
                   )
                 })}
-                {mols.length > 1 && <Text size="10px" c="dimmed">Each structure has its own carbon colour. Select one, then use <b>Move</b> or <b>Turn</b> in the toolbar to place it by hand.</Text>}
+                {mols.length > 1 && <Text size="10px" c="dimmed">Each structure has its own carbon colour. Use <b>Move</b> or <b>Turn</b> in the tool rail, then grab a structure and drag it.</Text>}
               </Stack>
             </Tabs.Panel>
             <Tabs.Panel value="import">
@@ -892,9 +968,14 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
                 <Text size="10px" c="dimmed" mt={4}>{SPEC_HELP}. Click an atom to add it to the command.</Text>
               </Stack>
             </Tabs.Panel>
-          </ScrollArea>
+            </>)
+            return roomy
+              ? <ScrollArea type="auto" style={{ flex: 1 }}>{body}</ScrollArea>
+              : <ScrollArea.Autosize type="auto" mah="calc(100vh - 300px)">{body}</ScrollArea.Autosize>
+          })()}
         </Tabs>
       </Box>
+      )}
     </Group>
   )
 }
