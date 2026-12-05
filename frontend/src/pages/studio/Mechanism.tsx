@@ -3,12 +3,14 @@
 import { ActionIcon, Alert, Badge, Box, Button, Card, Group, NumberInput, SegmentedControl, Select, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { IconArrowDown, IconArrowUp, IconChartLine, IconDeviceFloppy, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api, patch, post } from '../../api/client'
 import type { ComputeJob } from '../../api/modules'
 import type { Page } from '../../api/types'
+import ExportMenu from '../../components/ExportMenu'
 import { notifyError, notifyOk } from '../../components/pickers'
+import { axisLabel, EnergyChooser, energyTable, pickEnergy, SYMBOL, useEnergyChoice } from './energy'
 import { halfLife } from './RotationBarrier'
 import { KIND_LABEL } from './Workflows'
 
@@ -16,7 +18,7 @@ const MONO = 'ui-monospace, Menlo, monospace'
 type Term = { job: string; coef: number }
 type Species = { id: string; label: string; kind: 'int' | 'ts'; terms: Term[] }
 type Mech = { id: string; title: string; notes: string; data: { species?: Species[]; cycle?: boolean }; temperature: number }
-type Energies = { species: { id: string; label: string; kind: string; ok: boolean; electronic_only: boolean; g: number | null; h: number | null; e: number | null }[] }
+type Energies = { species: { id: string; label: string; kind: string; ok: boolean; electronic_only: boolean; g: number | null; h: number | null; e: number | null; g_rrho?: number | null; h_rrho?: number | null; e_zpe?: number | null }[] }
 
 /** Energetic span δE: max over intermediates i and TSs j of T_j − I_i (j after i) or
  * T_j − I_i + ΔG_r (j before i). Returns δE and the TOF-determining states. */
@@ -39,7 +41,18 @@ export function energeticSpan(g: (number | null)[], kinds: string[], cycle: bool
   return { ...best, dGr }
 }
 
-export function Profile({ species, values, span }: { species: Species[]; values: (number | null)[]; span: ReturnType<typeof energeticSpan> }) {
+type ProfileProps = {
+  species: Pick<Species, 'id' | 'label' | 'kind'>[]
+  values: (number | null)[]
+  span: ReturnType<typeof energeticSpan>
+  axis?: string
+  /** file name for the export menu; no menu without it */
+  name?: string
+  csv?: () => unknown[][]
+}
+
+export function Profile({ species, values, span, axis = 'ΔG (kcal/mol)', name, csv }: ProfileProps) {
+  const ref = useRef<HTMLDivElement>(null)
   const n = species.length
   const W = Math.max(520, n * 96), H = 280, L = 48, T = 26, B = 40
   const ok = values.filter((v): v is number => v != null)
@@ -47,12 +60,18 @@ export function Profile({ species, values, span }: { species: Species[]; values:
   const y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B)
   const cx = (i: number) => L + 30 + i * ((W - L - 60) / Math.max(1, n - 1))
   return (
-    <Box style={{ overflowX: 'auto' }}>
-      <svg viewBox={`0 0 ${W} ${H}`} width={W} style={{ display: 'block' }} role="img" aria-label="Free-energy profile">
+    <Box>
+      {name && (
+        <Group justify="flex-end" mb={-4}>
+          <ExportMenu target={ref} name={name} csv={csv ?? (() => [['species', 'kind', axis], ...species.map((s, i) => [s.label, s.kind === 'ts' ? 'TS' : 'minimum', values[i]])])} />
+        </Group>
+      )}
+      <Box ref={ref} style={{ overflowX: 'auto' }}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} style={{ display: 'block', fontFamily: 'Helvetica, Arial, sans-serif' }} role="img" aria-label="Energy profile">
         {[Math.ceil(lo / 10) * 10, ...Array.from({ length: 12 }, (_, k) => Math.ceil(lo / 10) * 10 + (k + 1) * 10)].filter((v) => v <= hi).map((v) => (
           <g key={v}><line x1={L} x2={W - 10} y1={y(v)} y2={y(v)} stroke="#f0f0f3" /><text x={L - 6} y={y(v) + 4} fontSize="10" textAnchor="end" fill="#86868b">{v}</text></g>
         ))}
-        <text x={12} y={(H - B + T) / 2} fontSize="10" fill="#86868b" transform={`rotate(-90 12 ${(H - B + T) / 2})`} textAnchor="middle">ΔG (kcal/mol)</text>
+        <text x={12} y={(H - B + T) / 2} fontSize="10" fill="#86868b" transform={`rotate(-90 12 ${(H - B + T) / 2})`} textAnchor="middle">{axis}</text>
         {species.map((s, i) => {
           const v = values[i]
           const prev = i > 0 ? values[i - 1] : null
@@ -72,6 +91,7 @@ export function Profile({ species, values, span }: { species: Species[]; values:
           )
         })}
       </svg>
+      </Box>
     </Box>
   )
 }
@@ -84,7 +104,7 @@ export default function MechanismBuilder() {
   const [title, setTitle] = useState('')
   const [species, setSpecies] = useState<Species[]>([])
   const [cycle, setCycle] = useState(true)
-  const [useH, setUseH] = useState(false)
+  const [energy, setEnergy] = useEnergyChoice()
   const current = list.data?.results.find((m) => m.id === id)
   useEffect(() => {
     if (current) { setSpecies(current.data.species ?? []); setCycle(current.data.cycle ?? true); setTitle(current.title) }
@@ -113,7 +133,7 @@ export default function MechanismBuilder() {
   const move = (i: number, d: number) => { const n = [...species]; const [x] = n.splice(i, 1); n.splice(i + d, 0, x); setSpecies(n) }
   const vals = species.map((s) => {
     const e = energies.data?.species.find((x) => x.id === s.id)
-    return e ? (useH ? e.h : e.g) : null
+    return e ? pickEnergy(e, energy) : null
   })
   const span = energeticSpan(vals, species.map((s) => s.kind), cycle)
   const tof = span ? (1.380649e-23 * 298.15 / 6.62607015e-34) * Math.exp(-span.span / (1.987204e-3 * 298.15)) : null
@@ -130,7 +150,7 @@ export default function MechanismBuilder() {
       </Group>
       {id && (
         <>
-          <Text size="xs" c="dimmed">Each species is a sum of finished calculations (e.g. catalyst + substrate, or intermediate + released product), so every point on the profile has the same atoms. Energies: quasi-harmonic G at 298.15 K, 1 M, relative to the first species.</Text>
+          <Text size="xs" c="dimmed">Each species is a sum of finished calculations (e.g. catalyst + substrate, or intermediate + released product), so every point on the profile has the same atoms. Energies relative to the first species: pick ΔE, ΔE + ZPE, ΔH or ΔG (298.15 K, 1 M), with or without the quasi-harmonic corrections.</Text>
           {species.map((s, i) => (
             <Card key={s.id} withBorder padding="xs">
               <Group gap="xs" wrap="nowrap" align="end">
@@ -157,15 +177,20 @@ export default function MechanismBuilder() {
             <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setSpecies([...species, { id: crypto.randomUUID(), label: species.length ? `Int-${species.length + 1}` : 'Cat + S', kind: 'int', terms: [{ job: '', coef: 1 }] }])}>Add species</Button>
             <Group gap="md">
               <Switch size="xs" label="Catalytic cycle (last = first after one turnover)" checked={cycle} onChange={(e) => setCycle(e.currentTarget.checked)} />
-              <Switch size="xs" label="Show ΔH instead of ΔG" checked={useH} onChange={(e) => setUseH(e.currentTarget.checked)} />
             </Group>
           </Group>
-          {species.length > 1 && <Profile species={species} values={vals} span={span} />}
+          <Group justify="flex-end"><EnergyChooser value={energy} onChange={setEnergy} /></Group>
+          {species.length > 1 && (
+            <Profile
+              species={species} values={vals} span={span} axis={axisLabel(energy)} name={title || 'profile'}
+              csv={() => energyTable(species.map((s) => ({ ...(energies.data?.species.find((x) => x.id === s.id) ?? { e: null, g: null }), label: s.label, kind: s.kind })))}
+            />
+          )}
           {electronic && <Alert color="orange" p="xs">Some calculations have no frequencies, so their electronic energy is used: add opt + freq for a consistent ΔG profile.</Alert>}
           {span && (
             <Card withBorder padding="sm" bg="#f5f5f7">
               <Text size="sm">
-                Energetic span <b>δE = {span.span.toFixed(1)} kcal/mol</b> between <b>{species[span.tdi].label}</b> (TOF-determining intermediate) and <b>{species[span.tdts].label}</b> (TOF-determining TS).
+                Energetic span ({SYMBOL[energy.kind]}) <b>δE = {span.span.toFixed(1)} kcal/mol</b> between <b>{species[span.tdi].label}</b> (TOF-determining intermediate) and <b>{species[span.tdts].label}</b> (TOF-determining TS).
                 {cycle && ` ΔG_r per turnover ${span.dGr.toFixed(1)} kcal/mol.`}
               </Text>
               {tof != null && <Text size="xs" c="dimmed" mt={4} ff={MONO}>TOF ≈ {tof.toExponential(2)} s⁻¹ at 298 K (one turnover every {halfLife(1 / tof)})</Text>}

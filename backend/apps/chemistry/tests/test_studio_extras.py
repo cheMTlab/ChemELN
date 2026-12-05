@@ -78,3 +78,44 @@ def test_deleted_calculations_wait_48_hours_in_the_bin(api, make_user):
         user=u, kind="xtb_opt", input_xyz="1\n\nH 0 0 0\n", status="running"
     )
     assert api.delete(f"/api/compute-jobs/{r.id}/").status_code == 400
+
+
+def test_week_old_calculations_are_auto_cleaned_unless_kept(api, make_user):
+    from apps.chemistry.studio_views import autoclean, purge_bin
+
+    u = make_user()
+    api.force_authenticate(u)
+    old = timezone.now() - timedelta(days=8)
+
+    def job(wf, **kw):
+        j = ComputeJob.objects.create(
+            user=u, kind="xtb_opt", input_xyz="1\n\nH 0 0 0\n", status="done", workflow=wf, **kw
+        )
+        ComputeJob.objects.filter(pk=j.pk).update(finished_at=old)
+        return j
+
+    stale = job("33333333-3333-3333-3333-333333333333")
+    kept = job("44444444-4444-4444-4444-444444444444")
+    fresh = ComputeJob.objects.create(
+        user=u,
+        kind="xtb_opt",
+        input_xyz="1\n\nH 0 0 0\n",
+        status="done",
+        finished_at=timezone.now(),
+    )
+    assert api.post(f"/api/compute-jobs/{kept.id}/keep/").json()["keep"] is True
+    assert autoclean() == 1
+    stale.refresh_from_db()
+    assert stale.deleted_at and stale.options["autocleaned"]
+    assert ComputeJob.objects.filter(deleted_at__isnull=True).count() == 2
+    # auto-cleaned calculations stay a week in the bin (not 48 hours) and come back clean
+    ComputeJob.objects.filter(pk=stale.pk).update(deleted_at=timezone.now() - timedelta(days=3))
+    purge_bin()
+    assert api.post(f"/api/compute-jobs/{stale.id}/restore/").json()["restored"] == 1
+    stale.refresh_from_db()
+    assert stale.deleted_at is None and "autocleaned" not in stale.options
+    # owners can turn it off
+    u.preferences = {"compute_autoclean": False}
+    u.save()
+    assert autoclean() == 0
+    assert fresh.id

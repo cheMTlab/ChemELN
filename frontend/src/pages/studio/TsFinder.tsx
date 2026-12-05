@@ -1,17 +1,18 @@
 /** "Find the TS": a four-step, touch-friendly guide. What you have → how to look for the TS →
  * tap the atoms → find it. The server scans, optimises and verifies the TS, follows it down to
  * the reaction complex and the product (quasi-IRC) and draws the profile. */
-import { Accordion, Alert, Badge, Box, Button, Card, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Slider, Stack, Stepper, Text, ThemeIcon, UnstyledButton } from '@mantine/core'
-import { IconArrowsJoin, IconAtom2, IconBolt, IconBox, IconFlask, IconLink, IconMathFunction, IconRefresh, IconRotate360, IconTarget } from '@tabler/icons-react'
+import { Accordion, Alert, Badge, Box, Button, Card, Checkbox, Collapse, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Slider, Stack, Stepper, Text, TextInput, ThemeIcon, UnstyledButton } from '@mantine/core'
+import { IconArrowsJoin, IconAtom2, IconBolt, IconBox, IconEdit, IconFlask, IconLink, IconMathFunction, IconRefresh, IconRotate360, IconTarget } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 
 import { api, post } from '../../api/client'
 import type { ComputeJob } from '../../api/modules'
 import type { Page } from '../../api/types'
+import { whileBusy } from './polling'
 import { useApp } from '../../components/context'
 import { notifyError, notifyOk } from '../../components/pickers'
-import { energeticSpan, Profile } from './Mechanism'
+import ReactionProfile from './ReactionProfile'
 import { type Reactant, ReactantCard, useGeometry } from './ReactionBuilder'
 import { type Mol, type Move, NO_MOVE, parseXyzMol, bondChange, type Pair, placeBeside, placeForPairs, RADII, toXyz, transformFragment, type Vec } from './rxngeom'
 import Viewer3D, { ModeViewer } from './Viewer3D'
@@ -58,7 +59,7 @@ const dist = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2
 export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const { config } = useApp()
   const qc = useQueryClient()
-  const jobsQ = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), refetchInterval: 6000 })
+  const jobsQ = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), refetchInterval: whileBusy(6000) })
   const jobs = jobsQ.data?.results ?? []
   const [active, setActive] = useState(() => (localStorage.getItem('ct-ts-finder') ? 3 : 0))
   const [start, setStart] = useState<Start>('pair')
@@ -333,7 +334,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 <Button size="lg" radius="xl" leftSection={<IconTarget size={20} />} disabled={!ready} loading={run.isPending} onClick={() => run.mutate()}>Find the TS</Button>
               </Group>
             </Stack>
-          ) : <FinderProgress finder={finder} onNew={() => { setFinder(null); setActive(0); setTaps([]); setEnds({}) }} />}
+          ) : <FinderProgress finder={finder} onRerun={setFinder} onNew={() => { setFinder(null); setActive(0); setTaps([]); setEnds({}) }} />}
         </Stepper.Step>
       </Stepper>
     </Stack>
@@ -341,16 +342,20 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
 }
 
 type Brief = { id: string; kind: string; status: string; error: string; imaginary: number | null; imaginary_freqs: number[]; verified: boolean | null; note: string; energy_eh: number | null }
-type Status = { stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null; rescue?: { attempts: number; seconds: number; budget: number } }
+type ScanPair = { atoms: number[]; start?: number | null; end?: number | null }
+export type FinderRequest = {
+  title: string; complex_xyz: string; charge: number; multiplicity: number; solvent: string; method: 'gfn2' | 'gfn1'
+  bonds: number[][]; reactants: { xyz: string; charge: number; multiplicity: number; label: string; smiles: string; status: string }[]
+  approach: Approach; atoms: number[]; pairs?: ScanPair[]; scan_start?: number | null; scan_end?: number | null; steps?: number
+}
+type Status = { stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null; rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null }
 
-function FinderProgress({ finder, onNew }: { finder: string; onNew: () => void }) {
+/** Progress and result of one TS search: stages, the reaction complex / TS / product side by
+ * side, the energy profile, and "Edit and re-run" with any earlier setting changed. */
+export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onNew?: () => void; onRerun?: (finder: string) => void }) {
   const q = useQuery({ queryKey: ['finder', finder], queryFn: () => api<Status>(`/api/chem/ts-finder/${finder}/`), refetchInterval: (qq) => ((qq.state.data as Status | undefined)?.complete ? false : 5000) })
   const ts = useQuery({ queryKey: ['compute-job', q.data?.ts_id], queryFn: () => api<ComputeJob>(`/api/compute-jobs/${q.data!.ts_id}/`), enabled: !!q.data?.ts_id && !!q.data?.geometries.ts })
-  const energies = useQuery({
-    queryKey: ['finder-energies', q.data?.mechanism],
-    queryFn: () => api<{ species: { id: string; label: string; kind: string; g: number | null; e: number | null }[] }>(`/api/mechanisms/${q.data!.mechanism}/energies/`),
-    enabled: !!q.data?.mechanism,
-  })
+  const [editing, setEditing] = useState(false)
   const s = q.data?.stages ?? {}
   const steps: [string, string, Brief[] | undefined][] = [
     ['reactant', 'Reactants', s.reactant],
@@ -359,10 +364,10 @@ function FinderProgress({ finder, onNew }: { finder: string; onNew: () => void }
     ['irc', 'Down to both sides', [...(s.irc_plus ?? []), ...(s.irc_minus ?? [])]],
   ]
   const colour = (b: Brief[] | undefined) => (!b?.length ? 'gray' : b.some((x) => x.status === 'failed') ? 'red' : b.every((x) => x.status === 'done') ? 'teal' : 'blue')
-  const sp = energies.data?.species ?? []
   const tsB = s.ts?.[s.ts.length - 1]
   const rescue = q.data?.rescue
   const rejected = s.ts_rejected ?? []
+  const req = q.data?.request
   return (
     <Stack gap="md" mt="md">
       <Group gap="xs">
@@ -389,21 +394,115 @@ function FinderProgress({ finder, onNew }: { finder: string; onNew: () => void }
             <Card key={k} withBorder padding="xs" radius="lg">
               <Text fw={600} mb={4}>{l}</Text>
               {k === 'ts' && ts.data?.files?.['normal-modes.g98.out'] && q.data?.geometries.ts
-                ? <ModeViewer xyz={q.data.geometries.ts} g98={ts.data.files['normal-modes.g98.out']} height={240} />
-                : q.data?.geometries[k] ? <Viewer3D xyz={q.data.geometries[k]!} height={240} /> : <Text size="sm" c="dimmed">…</Text>}
+                ? <ModeViewer xyz={q.data.geometries.ts} g98={ts.data.files['normal-modes.g98.out']} height={240} name={`${req?.title ?? 'reaction'} TS`} />
+                : q.data?.geometries[k] ? <Viewer3D xyz={q.data.geometries[k]!} height={240} name={`${req?.title ?? 'reaction'} ${l}`} /> : <Text size="sm" c="dimmed">…</Text>}
             </Card>
           ))}
         </SimpleGrid>
       )}
-      {sp.some((x) => x.g != null) && (
+      {q.data?.mechanism && (
         <Card withBorder radius="lg">
-          <Profile species={sp.map((x) => ({ id: x.id, label: x.label, kind: x.kind as 'int' | 'ts', terms: [] }))} values={sp.map((x) => x.g)} span={energeticSpan(sp.map((x) => x.g), sp.map((x) => x.kind), false)} />
-          <Text size="sm">ΔG (quasi-harmonic, 298 K, 1 M){sp[0] ? ` relative to ${sp[0].label}` : ''}. ΔE: {sp.map((x) => `${x.label} ${x.e ?? '…'}`).join(' · ')} kcal/mol.</Text>
-          <Text size="xs" c="dimmed">Saved in Mechanisms. GFN2-xTB energies: refine the three structures with DFT for publication numbers.</Text>
+          <ReactionProfile mechanism={q.data.mechanism} refresh={String(q.data.complete)} name={req?.title ?? 'TS profile'} />
+          <Text size="xs" c="dimmed" mt={4}>Saved in Mechanisms. GFN2-xTB energies: refine the three structures with DFT for publication numbers.</Text>
         </Card>
       )}
       {!q.data?.complete && <Text size="sm" c="dimmed">Working: each step starts by itself when the previous one is done. You can leave this page; everything stays in Your calculations.</Text>}
-      <Group><Button variant="default" size="md" onClick={onNew}>Find another TS</Button></Group>
+      <Group>
+        {req && onRerun && <Button variant={editing ? 'filled' : 'light'} size="md" leftSection={<IconEdit size={16} />} onClick={() => setEditing((e) => !e)}>Edit and re-run</Button>}
+        {onNew && <Button variant="default" size="md" onClick={onNew}>Find another TS</Button>}
+      </Group>
+      {req && onRerun && (
+        <Collapse in={editing}>
+          <RerunForm finder={finder} req={req} geometries={q.data?.geometries ?? {}} onStarted={(f) => { setEditing(false); onRerun(f) }} />
+        </Collapse>
+      )}
     </Stack>
+  )
+}
+
+/** Change anything before the TS step (start geometry, bonds' ranges, scan points, level,
+ * solvent, charge, spin) and run the search again; finished reactants are reused if nothing
+ * that changes them was touched. */
+function RerunForm({ finder, req, geometries, onStarted }: { finder: string; req: FinderRequest; geometries: Status['geometries']; onStarted: (finder: string) => void }) {
+  const qc = useQueryClient()
+  const [title, setTitle] = useState(`${req.title} (re-run)`)
+  const [method, setMethod] = useState<'gfn2' | 'gfn1'>(req.method)
+  const [solvent, setSolvent] = useState<string | null>(req.solvent || null)
+  const [charge, setCharge] = useState(req.charge)
+  const [mult, setMult] = useState(req.multiplicity)
+  const [steps, setSteps] = useState(req.steps ?? 20)
+  const [from, setFrom] = useState<'original' | 'rc' | 'ts'>('original')
+  const [range, setRange] = useState<[number | '', number | '']>([req.scan_start ?? '', req.scan_end ?? ''])
+  const [pairs, setPairs] = useState<ScanPair[]>(req.pairs ?? [])
+  const [reuse, setReuse] = useState(true)
+  const levelChanged = method !== req.method || (solvent ?? '') !== req.solvent || charge !== req.charge || mult !== req.multiplicity
+  const canReuse = req.reactants.length > 0 && req.reactants.every((r) => r.status === 'done') && !levelChanged
+  const direct = from === 'ts' || req.approach === 'direct'
+  const run = useMutation({
+    mutationFn: () => {
+      const xyz = from === 'rc' ? geometries.rc : from === 'ts' ? geometries.ts : req.complex_xyz
+      const body: Record<string, unknown> = {
+        title, complex_xyz: xyz, charge, multiplicity: mult, solvent: solvent ?? '', method, bonds: req.bonds,
+        reactants: req.reactants.map(({ xyz: rx, charge: c, multiplicity: m, label, smiles }) => ({ xyz: rx, charge: c, multiplicity: m, label, smiles })),
+        reuse_from: reuse && canReuse ? finder : null,
+      }
+      if (direct) Object.assign(body, { approach: 'direct', atoms: (req.atoms.length ? req.atoms : req.pairs?.[0]?.atoms ?? []).slice(0, 4) })
+      else if (req.approach === 'concerted') Object.assign(body, { approach: 'concerted', atoms: pairs[0]?.atoms ?? req.atoms, pairs, steps, scan_start: pairs[0]?.start ?? req.scan_start, scan_end: pairs[0]?.end ?? req.scan_end })
+      else Object.assign(body, { approach: req.approach, atoms: req.atoms, steps, ...(range[0] !== '' ? { scan_start: range[0] } : {}), ...(range[1] !== '' ? { scan_end: range[1] } : {}) })
+      return post<{ finder: string }>('/api/chem/ts-finder/', body)
+    },
+    onSuccess: (r) => { notifyOk('New search started'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }); onStarted(r.finder) },
+    onError: notifyError,
+  })
+  const unit = req.approach === 'dihedral' ? '°' : 'Å'
+  return (
+    <Card withBorder radius="lg" bg="var(--mantine-color-gray-0)">
+      <Stack gap="sm">
+        <TextInput label="Title" value={title} onChange={(e) => setTitle(e.currentTarget.value)} />
+        <SegmentedControl
+          value={from}
+          onChange={(v) => setFrom(v as typeof from)}
+          data={[
+            { value: 'original', label: 'Start from the original geometry' },
+            { value: 'rc', label: 'From the reaction complex found', disabled: !geometries.rc },
+            { value: 'ts', label: 'Refine the TS found directly', disabled: !geometries.ts },
+          ]}
+        />
+        {!direct && req.approach !== 'concerted' && (
+          <Group grow>
+            <NumberInput label={`Scan from (${unit})`} decimalScale={2} step={0.1} value={range[0]} onChange={(v) => setRange([v === '' ? '' : Number(v), range[1]])} placeholder="automatic" />
+            <NumberInput label={`Scan to (${unit})`} decimalScale={2} step={0.1} value={range[1]} onChange={(v) => setRange([range[0], v === '' ? '' : Number(v)])} placeholder="automatic" />
+          </Group>
+        )}
+        {!direct && req.approach === 'concerted' && pairs.map((p, i) => (
+          <Group key={i} grow>
+            <Text size="sm" fw={600}>Bond {i + 1}: atoms {p.atoms.map((a) => a + 1).join('–')}</Text>
+            <NumberInput size="xs" label="from (Å)" decimalScale={2} step={0.1} value={p.start ?? ''} onChange={(v) => setPairs(pairs.map((x, k) => (k === i ? { ...x, start: v === '' ? null : Number(v) } : x)))} />
+            <NumberInput size="xs" label="to (Å)" decimalScale={2} step={0.1} value={p.end ?? ''} onChange={(v) => setPairs(pairs.map((x, k) => (k === i ? { ...x, end: v === '' ? null : Number(v) } : x)))} />
+          </Group>
+        ))}
+        {!direct && (
+          <Box>
+            <Text size="sm">Scan points: {steps}</Text>
+            <Slider min={8} max={60} step={1} value={steps} onChange={setSteps} />
+          </Box>
+        )}
+        <Group grow>
+          <Select label="Method" data={[{ value: 'gfn2', label: 'GFN2-xTB' }, { value: 'gfn1', label: 'GFN1-xTB' }]} value={method} onChange={(v) => setMethod((v as 'gfn2' | 'gfn1') ?? 'gfn2')} />
+          <Select label="Solvent" placeholder="gas phase" clearable data={SOLVENTS} value={solvent} onChange={setSolvent} />
+          <NumberInput label="Charge" value={charge} onChange={(v) => setCharge(Number(v) || 0)} />
+          <NumberInput label="Multiplicity" min={1} value={mult} onChange={(v) => setMult(Math.max(1, Number(v) || 1))} />
+        </Group>
+        {req.reactants.length > 0 && (
+          <Checkbox
+            checked={reuse && canReuse}
+            disabled={!canReuse}
+            onChange={(e) => setReuse(e.currentTarget.checked)}
+            label={canReuse ? 'Reuse the finished reactant calculations (faster)' : 'Reactants are recalculated (level, solvent, charge or spin changed)'}
+          />
+        )}
+        <Group justify="flex-end"><Button loading={run.isPending} leftSection={<IconRefresh size={16} />} onClick={() => run.mutate()}>Re-run the search</Button></Group>
+      </Stack>
+    </Card>
   )
 }

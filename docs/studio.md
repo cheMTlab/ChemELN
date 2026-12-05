@@ -270,3 +270,56 @@ Worked example, the 5-hexenyl radical 5-exo cyclisation (open shell):
 
 ## Responsiveness
 Calculations run at reduced CPU priority (below normal on Windows, nice 10 elsewhere), with a fair share of cores each, so the website and the local assistant stay responsive while xtb works. In development, calculations interrupted by a server restart are resumed automatically.
+
+## Which energy: ΔE, ΔE + ZPE, ΔH or ΔG
+Every energy profile (Find a TS, A + B profiles, the mechanism builder) has the same switch:
+- **ΔE**: electronic energy.
+- **ΔE + ZPE**: at 0 K.
+- **ΔH** and **ΔG** (298.15 K, 1 M standard state): with the **quasi-harmonic** corrections on (GoodVibes: Grimme's quasi-RRHO entropy and Head-Gordon's enthalpy, cutoff 100 cm⁻¹) or off (plain harmonic RRHO).
+
+The choice is remembered and applies to every profile. Low-frequency modes make harmonic ΔS too large for floppy complexes, so keep the quasi-harmonic option on unless you need to compare with plain RRHO numbers.
+
+## Find a TS: results, editing and re-running
+In **Your calculations**, a TS search is one coloured reaction card. **Energy profile and structures** opens what the search page shows at the end:
+- the reaction complex, TS (with its imaginary mode animated) and product side by side;
+- the profile.
+
+**Edit and re-run** reopens the search's settings with everything filled in. You can change:
+- where to start: the original geometry, the reaction complex found, or the TS found refined directly;
+- each bond's scan range and the number of scan points;
+- level (GFN2/GFN1), solvent, charge and spin.
+
+Finished reactant calculations are reused when nothing that affects them changed. The new search is a new card; the old one stays.
+
+## Exporting
+- **Charts** (profiles, plots): *Export* gives the numbers as CSV (every energy type for profiles) or the picture as PNG or SVG.
+- **3D views**: the download button gives:
+  - a PNG;
+  - the structure (.xyz) and the cube file (.cube);
+  - a **ChimeraX bundle**: a zip with the structure, the cube and `open_in_chimerax.cxc`. Unzip it and open the .cxc in ChimeraX to get the same isosurfaces (same isovalue and colours).
+
+## Full-page 3D viewer
+The expand button on any 3D view opens a full-page viewer:
+- **Import**: open, drop or paste pdb, mmCIF, sdf/mol, mol2, xyz, cube, pqr and gro files. Several models can be open at once; each can be shown, hidden or closed. Cube files become volumes with a level slider, mesh or surface, and ± lobes.
+- **Command line**, with a small ChimeraX-like set:
+  - `style ball|stick|sphere|line`, `cartoon`;
+  - `color <colour>|byelement|byhetero|rainbow|bychain`;
+  - `show`/`hide [atoms|surfaces|models]`, `label`/`~label`;
+  - `distance`, `angle`, `torsion`;
+  - `surface`/`~surface`, `transparency`;
+  - `volume level 0.03`, `volume style mesh`;
+  - `set bgColor`, `view`, `turn y 90`, `roll`/`stop`, `zoom`;
+  - `close`, `save name.png` or `save name.cxc`, `help`.
+- **Specs**: `#2` (model), `@5` or `@3-7` (atom numbers from 1), `C` (element), `:12` or `:ALA` (residue), `/A` (chain), `protein`, `ligand`, `solvent`. Clicking an atom adds it to the command line. ↑ and ↓ recall earlier commands, and `;` separates several commands.
+
+## Excited states: which orbitals
+Under the S₁ character, the main S₀→S₁ excitations (sTDA weights) are drawn as pairs of orbitals at the S₀ geometry: the orbital the electron leaves (for example the HOMO, n or π) and the one it goes to (the LUMO, π*). They sit next to the T₁ spin density. Charge transfer shows as lobes on different parts of the molecule.
+
+## Weekly clean-up of Your calculations
+Calculations finished more than 7 days ago go to the bin by themselves. The clean-up runs every few hours and treats a workflow or reaction as one unit. They stay in the bin for 7 days, against 48 hours for ones you delete yourself, and can be restored. Never moved:
+- anything pinned with **Keep** (the pin on each card);
+- anything linked to a lab book;
+- anything used in a saved mechanism;
+- anything still running.
+
+Turn it off for yourself with the switch in the bin.

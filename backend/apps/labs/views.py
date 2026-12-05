@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from apps.accounts.models import Capability, User
 from apps.notifications.services import notify
 
-from .models import SEAT_KINDS, ItemStatus, LabMap, MapItem, Seat
+from .models import SEAT_KINDS, ItemStatus, LabMap, LabTool, MapItem, Seat
 
 
 def is_manager(user) -> bool:
@@ -292,3 +292,85 @@ class SeatViewSet(viewsets.ModelViewSet):
         return Response(
             [{"id": str(u.id), "name": u.display_name, "email": u.email} for u in people]
         )
+
+
+# --- lab tools added by lab managers --------------------------------------------------------
+
+import re  # noqa: E402
+
+EXPR = re.compile(r"^[\w\s+\-*/^().,]{1,500}$")
+KEY = re.compile(r"^[A-Za-z_]\w{0,30}$")
+
+
+class LabToolSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(
+        source="created_by.get_full_name", read_only=True, default=""
+    )
+
+    class Meta:
+        model = LabTool
+        fields = [
+            "id",
+            "kind",
+            "name",
+            "category",
+            "description",
+            "keywords",
+            "builtin",
+            "spec",
+            "created_by_name",
+            "updated_at",
+        ]
+
+    def validate(self, data):
+        kind = data.get("kind") or getattr(self.instance, "kind", None)
+        spec = data.get("spec", getattr(self.instance, "spec", {})) or {}
+        if len(str(spec)) > 200_000:
+            raise ValidationError({"spec": "Too large (200 kB at most)."})
+        if kind == "hide":
+            if not (data.get("builtin") or getattr(self.instance, "builtin", "")):
+                raise ValidationError({"builtin": "Which built-in tool to hide?"})
+            return data
+        if not (data.get("name") or getattr(self.instance, "name", "")):
+            raise ValidationError({"name": "Give the tool a name."})
+        if kind == "calc":
+            inputs, outputs = spec.get("inputs") or [], spec.get("outputs") or []
+            if not outputs or len(inputs) > 30 or len(outputs) > 20:
+                raise ValidationError({"spec": "1-20 results and up to 30 inputs."})
+            keys = set()
+            for i in inputs:
+                if not KEY.match(str(i.get("key", ""))):
+                    raise ValidationError(
+                        {"spec": f"Input key {i.get('key')!r}: letters, digits, _"}
+                    )
+                keys.add(i["key"])
+            for o in outputs:
+                if not EXPR.match(str(o.get("expr", ""))):
+                    raise ValidationError(
+                        {"spec": f"Formula {o.get('expr')!r}: use + - * / ^ ( ) only"}
+                    )
+        elif kind == "table":
+            cols, rows = spec.get("columns") or [], spec.get("rows") or []
+            if not cols or len(cols) > 30 or len(rows) > 5000:
+                raise ValidationError({"spec": "1-30 columns and up to 5000 rows."})
+        elif kind == "link":
+            url = str(spec.get("url", ""))
+            if not re.match(r"^(https?://|/)", url):
+                raise ValidationError({"spec": "The link must start with http(s):// or /"})
+        return data
+
+
+class LabToolViewSet(viewsets.ModelViewSet):
+    """Everyone reads; lab managers add, change, remove, or hide built-in tools."""
+
+    serializer_class = LabToolSerializer
+    queryset = LabTool.objects.select_related("created_by")
+    pagination_class = None
+
+    def check_permissions(self, request):
+        super().check_permissions(request)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not is_manager(request.user):
+            raise PermissionDenied("Only lab managers can change the lab tools.")
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)

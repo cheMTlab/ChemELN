@@ -1,38 +1,43 @@
 import { Center, Loader } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
+import { lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 
 import { isLoggedIn } from './api/auth'
 import { api, type InstanceConfig } from './api/client'
 import Layout from './components/Layout'
-import Users from './pages/admin/Users'
-import { PlateList, PlatePage } from './pages/bio/Plates'
-import Registry from './pages/bio/Registry'
-import ContainerDetail from './pages/ContainerDetail'
 import Dashboard from './pages/Dashboard'
-import ExperimentPage from './pages/eln/ExperimentPage'
-import LabBooks, { LabBookPage } from './pages/eln/LabBooks'
-import Notebook from './pages/eln/Notebook'
-import Import from './pages/Import'
-import Instruments from './pages/Instruments'
-import Inventory from './pages/Inventory'
-import Locations from './pages/Locations'
 import Login from './pages/Login'
-import NewContainer from './pages/NewContainer'
-import Orders from './pages/orders/Orders'
-import CampaignPage from './pages/screening/CampaignPage'
-import Stocktake from './pages/Stocktake'
-import Studio from './pages/Studio'
-import StructureSearch from './pages/StructureSearch'
-import Messages from './pages/Messages'
-import LabMaps from './pages/LabMaps'
-import Instance from './pages/Instance'
-import Settings from './pages/Settings'
-import Tools from './pages/Tools'
-import Federation from './pages/Federation'
-import CmrRecord from './pages/CmrRecord'
-import Compare from './pages/eln/Compare'
-import Campaigns from './pages/screening/Campaigns'
+
+// pages load when first opened: a much smaller first download, and a smoother start
+const Users = lazy(() => import('./pages/admin/Users'))
+const PlateList = lazy(() => import('./pages/bio/Plates').then((m) => ({ default: m.PlateList })))
+const PlatePage = lazy(() => import('./pages/bio/Plates').then((m) => ({ default: m.PlatePage })))
+const Registry = lazy(() => import('./pages/bio/Registry'))
+const ContainerDetail = lazy(() => import('./pages/ContainerDetail'))
+const ExperimentPage = lazy(() => import('./pages/eln/ExperimentPage'))
+const LabBooks = lazy(() => import('./pages/eln/LabBooks'))
+const LabBookPage = lazy(() => import('./pages/eln/LabBooks').then((m) => ({ default: m.LabBookPage })))
+const Notebook = lazy(() => import('./pages/eln/Notebook'))
+const Import = lazy(() => import('./pages/Import'))
+const Instruments = lazy(() => import('./pages/Instruments'))
+const Inventory = lazy(() => import('./pages/Inventory'))
+const Locations = lazy(() => import('./pages/Locations'))
+const NewContainer = lazy(() => import('./pages/NewContainer'))
+const Orders = lazy(() => import('./pages/orders/Orders'))
+const CampaignPage = lazy(() => import('./pages/screening/CampaignPage'))
+const Stocktake = lazy(() => import('./pages/Stocktake'))
+const Studio = lazy(() => import('./pages/Studio'))
+const StructureSearch = lazy(() => import('./pages/StructureSearch'))
+const Messages = lazy(() => import('./pages/Messages'))
+const LabMaps = lazy(() => import('./pages/LabMaps'))
+const Instance = lazy(() => import('./pages/Instance'))
+const Settings = lazy(() => import('./pages/Settings'))
+const Tools = lazy(() => import('./pages/Tools'))
+const Federation = lazy(() => import('./pages/Federation'))
+const CmrRecord = lazy(() => import('./pages/CmrRecord'))
+const Compare = lazy(() => import('./pages/eln/Compare'))
+const Campaigns = lazy(() => import('./pages/screening/Campaigns'))
 
 export default function App() {
   // Fetching config first also sets the CSRF cookie needed for login.

@@ -132,3 +132,42 @@ class Seat(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.user} at {self.item or self.map or 'no lab'}"
+
+
+class LabTool(BaseModel):
+    """A lab tool added by a lab manager next to the built-in ones: a formula calculator, a
+    reference table or a link (SOP, booking page). kind="hide" hides a built-in tool instead.
+
+    spec, by kind:
+      calc:  {"inputs": [{"key", "label", "unit", "default"}],
+              "outputs": [{"key", "label", "expr", "unit", "digits"}]}
+             expr: input and earlier output keys, + - * / ^, ln log10 exp sqrt sin cos
+             tan abs min max, constants pi e R NA F h c kB
+      table: {"columns": [...], "rows": [[...], ...]}
+      link:  {"url": "https://..."}
+      hide:  {} with builtin = the built-in tool's id
+    """
+
+    KINDS = [
+        ("calc", "Calculator"),
+        ("table", "Table"),
+        ("link", "Link"),
+        ("hide", "Hidden built-in"),
+    ]
+
+    kind = models.CharField(max_length=6, choices=KINDS)
+    name = models.CharField(max_length=120, blank=True)
+    category = models.CharField(max_length=60, default="Our lab", blank=True)
+    description = models.CharField(max_length=500, blank=True)
+    keywords = models.CharField(max_length=200, blank=True)
+    builtin = models.CharField(max_length=80, blank=True)
+    spec = models.JSONField(default=dict, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["category", "name"]
+
+    def __str__(self):
+        return self.name or self.builtin

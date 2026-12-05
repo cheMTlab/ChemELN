@@ -1,6 +1,7 @@
 import {
   Anchor,
   Badge,
+  Box,
   Button,
   Card,
   Checkbox,
@@ -24,7 +25,7 @@ import {
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { api, patch, post } from '../../api/client'
@@ -197,6 +198,61 @@ const EMPTY_PLASMID = {
   parent: null as string | null,
 }
 
+/** Length without whitespace, counted without building a copy of a multi-megabase string. */
+const seqLength = (s: string | undefined) => {
+  if (!s) return null
+  let n = 0
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c > 32) n++ }
+  return n
+}
+
+const BIG_SEQUENCE = 20_000
+
+/** The sequence box: long sequences (genomes, BACs) are not put in an editable text box unless
+ * asked, so typing elsewhere in the form stays instant. */
+const SequenceField = memo(function SequenceField({ value, size, editable, onChange }: { value: string; size: number | null; editable: boolean; onChange: (s: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const big = value.length > BIG_SEQUENCE
+  if (big && !open) {
+    return (
+      <Box>
+        <Text size="sm" fw={500}>Sequence ({size?.toLocaleString() ?? 0} bp)</Text>
+        <Group gap="xs">
+          <Code style={{ flex: 1, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{value.slice(0, 120)}…</Code>
+          <Button size="compact-xs" variant="subtle" onClick={() => setOpen(true)}>{editable ? 'Show and edit' : 'Show'}</Button>
+        </Group>
+      </Box>
+    )
+  }
+  return big
+    ? <Textarea label={`Sequence (${size?.toLocaleString() ?? 0} bp)`} rows={8} ff="monospace" defaultValue={value} onBlur={(e) => e.target.value !== value && onChange(e.target.value)} readOnly={!editable} />
+    : <Textarea label={`Sequence (${size ?? 0} bp)`} autosize minRows={3} maxRows={8} ff="monospace" value={value} onChange={(e) => onChange(e.target.value)} readOnly={!editable} />
+})
+
+const FeatureTable = memo(function FeatureTable({ features }: { features: Feature[] }) {
+  const [all, setAll] = useState(false)
+  if (!features.length) return null
+  const shown = all ? features : features.slice(0, 100)
+  return (
+    <>
+      <Table fz="xs" mt="sm">
+        <Table.Tbody>
+          {shown.map((f, i) => (
+            <Table.Tr key={i}>
+              <Table.Td>{f.name}</Table.Td>
+              <Table.Td>{f.type}</Table.Td>
+              <Table.Td>
+                {f.start}–{f.end} {f.strand === -1 ? '(−)' : ''}
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+      {features.length > shown.length && <Button size="compact-xs" variant="subtle" onClick={() => setAll(true)}>Show all {features.length.toLocaleString()} features</Button>}
+    </>
+  )
+})
+
 function PlasmidEditor({ id, onCreated }: { id: string | null; onCreated: (id: string) => void }) {
   const { me } = useApp()
   const qc = useQueryClient()
@@ -231,7 +287,7 @@ function PlasmidEditor({ id, onCreated }: { id: string | null; onCreated: (id: s
   })
   if (!form) return null
   const set = (patchObj: Partial<typeof EMPTY_PLASMID>) => setV({ ...form, ...patchObj })
-  const size = form.sequence ? form.sequence.replace(/\s/g, '').length : p?.size_bp ?? null
+  const size = seqLength(form.sequence) ?? p?.size_bp ?? null
   return (
     <Grid>
       <Grid.Col span={{ base: 12, md: 5 }}>
@@ -249,21 +305,7 @@ function PlasmidEditor({ id, onCreated }: { id: string | null; onCreated: (id: s
             )}
           </Stack>
         )}
-        {form.features.length > 0 && (
-          <Table fz="xs" mt="sm">
-            <Table.Tbody>
-              {form.features.map((f, i) => (
-                <Table.Tr key={i}>
-                  <Table.Td>{f.name}</Table.Td>
-                  <Table.Td>{f.type}</Table.Td>
-                  <Table.Td>
-                    {f.start}–{f.end} {f.strand === -1 ? '(−)' : ''}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        )}
+        <FeatureTable features={form.features} />
       </Grid.Col>
       <Grid.Col span={{ base: 12, md: 7 }}>
         <Stack gap="xs">
@@ -306,7 +348,7 @@ function PlasmidEditor({ id, onCreated }: { id: string | null; onCreated: (id: s
             <Checkbox label="Circular" checked={form.circular} onChange={(e) => set({ circular: e.currentTarget.checked })} disabled={!editable} />
             <Checkbox label="Sequence verified" checked={form.verified} onChange={(e) => set({ verified: e.currentTarget.checked })} disabled={!editable} />
           </Group>
-          <Textarea label={`Sequence (${size ?? 0} bp)`} autosize minRows={3} maxRows={8} ff="monospace" value={form.sequence} onChange={(e) => set({ sequence: e.target.value })} readOnly={!editable} />
+          <SequenceField value={form.sequence} size={size} editable={!!editable} onChange={(sequence) => set({ sequence })} />
           <Textarea label="Notes" autosize value={form.notes} onChange={(e) => set({ notes: e.target.value })} readOnly={!editable} />
           {editable && (
             <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!form.name}>

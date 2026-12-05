@@ -1,6 +1,7 @@
 from django.db.models import Q
 from rest_framework import generics, permissions, viewsets
 from rest_framework.decorators import api_view
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from .models import Capability, User
@@ -15,6 +16,24 @@ class MeView(generics.RetrieveUpdateAPIView):
 
     def get_object(self):
         return self.request.user
+
+
+@api_view(["POST"])
+def tool_used(request):
+    """Count one use of a lab tool, so the tools page shows each person's most used first."""
+    tool = str(request.data.get("tool", ""))[:80]
+    if not tool:
+        raise ValidationError({"tool": "Which tool?"})
+    u = request.user
+    prefs = dict(u.preferences or {})
+    usage = dict(prefs.get("tool_usage") or {})
+    usage[tool] = int(usage.get(tool, 0)) + 1
+    if len(usage) > 400:  # forget the least used
+        usage = dict(sorted(usage.items(), key=lambda kv: -kv[1])[:300])
+    prefs["tool_usage"] = usage
+    u.preferences = prefs
+    u.save(update_fields=["preferences"])
+    return Response({"tool_usage": usage})
 
 
 class CanManageUsers(permissions.BasePermission):

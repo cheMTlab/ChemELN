@@ -1,4 +1,5 @@
 import { Box, Text } from '@mantine/core'
+import { memo, useMemo } from 'react'
 
 import type { Feature } from '../../api/modules'
 
@@ -14,20 +15,44 @@ const COLORS: Record<string, string> = {
   RBS: '#ff922b',
 }
 
+const MAX_DRAWN = 600
+const MAX_LABELS = 40
+
+/** What to draw: for big records (genomes) the largest features only, and labels on the
+ * largest few, so the map stays readable and fast. */
+function pick(features: Feature[]) {
+  const bySize = [...features].map((f, i) => ({ f, i, len: Math.abs(f.end - f.start) })).sort((a, b) => b.len - a.len)
+  const drawn = bySize.slice(0, MAX_DRAWN).sort((a, b) => a.i - b.i).map((x) => x.f)
+  const labelled = new Set(bySize.slice(0, MAX_LABELS).map((x) => x.f))
+  return { drawn, labelled, hidden: features.length - drawn.length }
+}
+
 /** Circular (or linear) plasmid map drawn in SVG from 1-based feature coordinates. */
-export default function PlasmidMap({
+export default memo(function PlasmidMap(props: { name: string; size: number | null; features: Feature[]; circular?: boolean }) {
+  const { drawn, labelled, hidden } = useMemo(() => pick(props.features), [props.features])
+  return (
+    <>
+      <PlasmidSvg {...props} features={drawn} labelled={labelled} />
+      {hidden > 0 && <Text size="xs" c="dimmed">The {drawn.length} largest of {props.features.length.toLocaleString()} features are drawn.</Text>}
+    </>
+  )
+})
+
+function PlasmidSvg({
   name,
   size,
   features,
   circular = true,
+  labelled,
 }: {
   name: string
   size: number | null
   features: Feature[]
   circular?: boolean
+  labelled: Set<Feature>
 }) {
   if (!size) return <Text c="dimmed">Add a sequence (or GenBank file) to draw the map.</Text>
-  if (!circular) return <LinearMap size={size} features={features} name={name} />
+  if (!circular) return <LinearMap size={size} features={features} name={name} labelled={labelled} />
   const R = 120
   const cx = 170
   const cy = 170
@@ -68,9 +93,11 @@ export default function PlasmidMap({
                   {f.name} ({f.type}) {f.start}–{f.end} {f.strand === -1 ? '(−)' : '(+)'}
                 </title>
               </path>
-              <text x={lx} y={ly} fontSize={9} textAnchor="middle" fill="var(--mantine-color-text)">
-                {f.name.slice(0, 18)}
-              </text>
+              {labelled.has(f) && (
+                <text x={lx} y={ly} fontSize={9} textAnchor="middle" fill="var(--mantine-color-text)">
+                  {f.name.slice(0, 18)}
+                </text>
+              )}
             </g>
           )
         })}
@@ -85,7 +112,7 @@ export default function PlasmidMap({
   )
 }
 
-function LinearMap({ size, features, name }: { size: number; features: Feature[]; name: string }) {
+function LinearMap({ size, features, name, labelled }: { size: number; features: Feature[]; name: string; labelled: Set<Feature> }) {
   const W = 600
   const x = (bp: number) => 20 + ((W - 40) * bp) / size
   return (
@@ -99,9 +126,11 @@ function LinearMap({ size, features, name }: { size: number; features: Feature[]
           <rect x={x(f.start)} y={f.strand === -1 ? 62 : 48} width={Math.max(2, x(f.end) - x(f.start))} height={10} fill={COLORS[f.type] ?? '#868e96'}>
             <title>{`${f.name} ${f.start}–${f.end}`}</title>
           </rect>
-          <text x={x(f.start)} y={f.strand === -1 ? 90 : 42} fontSize={9} fill="var(--mantine-color-text)">
-            {f.name.slice(0, 16)}
-          </text>
+          {labelled.has(f) && (
+            <text x={x(f.start)} y={f.strand === -1 ? 90 : 42} fontSize={9} fill="var(--mantine-color-text)">
+              {f.name.slice(0, 16)}
+            </text>
+          )}
         </g>
       ))}
     </svg>

@@ -1,16 +1,18 @@
 /** xtb/CREST workflows: build a chain of steps, follow it, and take any geometry further. */
 import { ActionIcon, Alert, Badge, Box, Button, Card, Code, Drawer, Group, Loader, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
-import { IconArrowDown, IconArrowRight, IconArrowUp, IconDownload, IconFileExport, IconPlayerPlay, IconPlus, IconRoute, IconTrash, IconX } from '@tabler/icons-react'
+import { IconArrowDown, IconArrowRight, IconArrowUp, IconDownload, IconFileExport, IconPin, IconPinFilled, IconPlayerPlay, IconPlus, IconRoute, IconTrash, IconX } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
 
-import { api, del, post } from '../../api/client'
+import { api, del, type Me, patch, post } from '../../api/client'
 import type { ComputeJob, JobKind, ScanResult } from '../../api/modules'
 import type { Page } from '../../api/types'
+import { whileBusy } from './polling'
 import { fmtDateTime, notifyError, notifyOk } from '../../components/pickers'
 import { PhotoredoxResults } from './Photoredox'
 import { BdeResults, ExcitedResults } from './Properties'
 import ReactionProfile from './ReactionProfile'
+import { FinderProgress } from './TsFinder'
 import { byProfile, reactionColor, reactionOf, SPECIES, speciesLabel, speciesOf, withIrcSides } from './species'
 import { scanAtoms, ScanStudy, StudyResults } from './Study'
 import Viewer3D, { ModeViewer, OrbitalPanel } from './Viewer3D'
@@ -188,7 +190,7 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
   const jobs = useQuery({
     queryKey: ['compute-jobs'],
     queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'),
-    refetchInterval: (q) => ((q.state.data as Page<ComputeJob> | undefined)?.results.some((j) => ['queued', 'running', 'waiting'].includes(j.status)) ? 4000 : false),
+    refetchInterval: whileBusy(5000),
   })
   const remove = useMutation({
     mutationFn: (id: string) => del(`/api/compute-jobs/${id}/`),
@@ -204,7 +206,12 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
     groups.set(k, [...(groups.get(k) ?? []), j])
   }
   const open = all.find((j) => j.id === openId) ?? null
-  const [panel, setPanel] = useState<{ kind: 'study' | 'redox' | 'bde' | 'excited' | 'profile'; wf: string; title?: string } | null>(null)
+  const [panel, setPanel] = useState<{ kind: 'study' | 'redox' | 'bde' | 'excited' | 'profile' | 'finder'; wf: string; title?: string } | null>(null)
+  const keep = useMutation({
+    mutationFn: ({ id, on }: { id: string; on: boolean }) => post(`/api/compute-jobs/${id}/keep/`, { keep: on }),
+    onSuccess: (_r, v) => { qc.invalidateQueries({ queryKey: ['compute-jobs'] }); notifyOk(v.on ? 'Kept: the weekly clean-up leaves it alone' : 'No longer kept') },
+    onError: notifyError,
+  })
   const setStudyId = (wf: string | null) => setPanel(wf ? { kind: 'study', wf } : null)
   return (
     <Stack gap="xs">
@@ -219,7 +226,8 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
       {[...groups.entries()].map(([key, list]) => {
         if (key.startsWith('rxn:')) {
           return <ReactionCard key={key} id={key.slice(4)} jobs={list} onOpen={setOpenId}
-            onProfile={(m, t) => setPanel({ kind: 'profile', wf: m, title: t })}
+            onProfile={(kind, m, t) => setPanel({ kind, wf: m, title: t })}
+            onKeep={(on) => keep.mutate({ id: list[0].id, on })}
             onDelete={() => list.filter((j) => j.status !== 'running').forEach((j) => remove.mutate(j.id))} />
         }
         const sorted = [...list].sort((a, b) => a.step - b.step)
@@ -235,6 +243,7 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
               <Text size="sm" fw={600} style={{ wordBreak: 'break-word' }}>{first.title || first.smiles || 'structure'}</Text>
               <Group gap={4} wrap="nowrap">
                 <Text size="xs" c="dimmed" className="ct-nowrap">{fmtDateTime(first.created_at)}</Text>
+                <KeepButton kept={sorted.some((j) => j.options?.keep)} onChange={(on) => keep.mutate({ id: first.id, on })} />
                 {!sorted.some((j) => j.status === 'running') && <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => remove.mutate(first.id)} aria-label="Delete"><IconTrash size={13} /></ActionIcon>}
               </Group>
             </Group>
@@ -261,8 +270,9 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
         {open && <FullJob job={open}>{(full) => <JobDetail job={full} onUseGeometry={(x, l) => { setOpenId(null); onUseGeometry(x, l, Number(open.options?.charge ?? 0), Number(open.options?.multiplicity ?? 1)) }} onShowCurve={(r) => { setOpenId(null); onShowCurve(r) }} onStudy={(wf) => { setOpenId(null); setStudyId(wf) }} />}</FullJob>}
       </Drawer>
       <Drawer opened={!!panel} onClose={() => setPanel(null)} position="right" size="xl"
-        title={panel?.kind === 'study' ? 'Barrier study' : panel?.kind === 'bde' ? 'Bond dissociation energies' : panel?.kind === 'excited' ? 'Excited states' : panel?.kind === 'profile' ? `Reaction profile · ${panel.title ?? ''}` : 'Photocatalyst profile'}>
-        {panel?.kind === 'profile' && <ReactionProfile mechanism={panel.wf} refresh={all.filter((j) => j.status === 'done').length.toString()} />}
+        title={panel?.kind === 'finder' ? `Find the TS · ${panel.title ?? ''}` : panel?.kind === 'study' ? 'Barrier study' : panel?.kind === 'bde' ? 'Bond dissociation energies' : panel?.kind === 'excited' ? 'Excited states' : panel?.kind === 'profile' ? `Reaction profile · ${panel.title ?? ''}` : 'Photocatalyst profile'}>
+        {panel?.kind === 'profile' && <ReactionProfile mechanism={panel.wf} refresh={all.filter((j) => j.status === 'done').length.toString()} name={panel.title} />}
+        {panel?.kind === 'finder' && <FinderProgress key={panel.wf} finder={panel.wf} onRerun={(f) => setPanel({ ...panel, wf: f })} />}
         {panel?.kind === 'study' && <StudyResults workflow={panel.wf} />}
         {panel?.kind === 'redox' && <PhotoredoxResults workflow={panel.wf} />}
         {panel?.kind === 'bde' && <BdeResults workflow={panel.wf} />}
@@ -272,7 +282,17 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
   )
 }
 
-/** Deleted calculations: kept 48 hours, restorable, then removed for good. */
+function KeepButton({ kept, onChange }: { kept: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <Tooltip label={kept ? 'Kept: the weekly clean-up leaves it alone (click to stop keeping)' : 'Keep: the weekly clean-up moves calculations finished over 7 days ago to the bin, except kept ones'} multiline maw={260}>
+      <ActionIcon size="sm" variant="subtle" color={kept ? 'yellow' : 'gray'} onClick={() => onChange(!kept)} aria-label={kept ? 'Stop keeping' : 'Keep'}>
+        {kept ? <IconPinFilled size={13} /> : <IconPin size={13} />}
+      </ActionIcon>
+    </Tooltip>
+  )
+}
+
+/** Deleted calculations: kept 48 hours (auto-cleaned ones a week), restorable, then removed for good. */
 function CalculationBin() {
   const qc = useQueryClient()
   const bin = useQuery({ queryKey: ['compute-jobs', 'bin'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?bin=1&page_size=200') })
@@ -281,21 +301,30 @@ function CalculationBin() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['compute-jobs'] }); notifyOk('Restored') },
     onError: notifyError,
   })
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me/') })
+  const autoclean = me.data?.preferences?.compute_autoclean !== false
+  const setAuto = useMutation({
+    mutationFn: (on: boolean) => patch<Me>('/api/me/', { preferences: { compute_autoclean: on } }),
+    onSuccess: (m) => { qc.setQueryData(['me'], m); notifyOk(m.preferences?.compute_autoclean === false ? 'Weekly clean-up off' : 'Weekly clean-up on') },
+    onError: notifyError,
+  })
   const items = bin.data?.results ?? []
-  const left = (d: string | null | undefined) => {
+  const leftFor = (j: ComputeJob) => {
+    const d = j.deleted_at
     if (!d) return ''
-    const h = 48 - (Date.now() - new Date(d).getTime()) / 3_600_000
-    return h > 1 ? `${Math.floor(h)} h left` : 'less than an hour left'
+    const h = (j.options?.autocleaned ? 168 : 48) - (Date.now() - new Date(d).getTime()) / 3_600_000
+    return h > 48 ? `${Math.floor(h / 24)} days left` : h > 1 ? `${Math.floor(h)} h left` : 'less than an hour left'
   }
   return (
     <Card withBorder padding="xs" bg="#fafafa">
-      <Alert color="gray" p="xs" mb="xs">Deleted calculations stay in the bin for 48 hours, then they are removed for good. Restore one to bring back its whole workflow.</Alert>
+      <Alert color="gray" p="xs" mb="xs">Deleted calculations stay in the bin for 48 hours, then they are removed for good. Once a week, calculations finished over 7 days ago go to the bin by themselves and stay a week (pin a card to keep it; calculations linked to a lab book or used in a saved profile are never moved). Restore one to bring back its whole workflow.</Alert>
+      <Switch size="xs" mb="xs" label="Weekly clean-up of my calculations" checked={autoclean} onChange={(e) => setAuto.mutate(e.currentTarget.checked)} />
       {!items.length && <Text size="sm" c="dimmed">The bin is empty.</Text>}
       {items.map((j) => (
         <Group key={j.id} justify="space-between" wrap="nowrap" py={2}>
           <Text size="sm" style={{ minWidth: 0 }} truncate>{j.title || j.smiles || 'structure'} · {KIND_LABEL[j.kind] ?? j.kind}</Text>
           <Group gap={6} wrap="nowrap">
-            <Text size="xs" c="dimmed" className="ct-nowrap">{left(j.deleted_at)}</Text>
+            <Text size="xs" c="dimmed" className="ct-nowrap">{j.options?.autocleaned ? 'auto-cleaned · ' : ''}{leftFor(j)}</Text>
             <Button size="compact-xs" variant="light" onClick={() => restore.mutate(j.id)}>Restore</Button>
           </Group>
         </Group>
@@ -316,14 +345,15 @@ function FullJob({ job, children }: { job: ComputeJob; children: (j: ComputeJob)
 
 /** Every calculation of one reaction in one card, ordered along the profile and colour-coded by
  * what it is (separated reactant → scan → reaction complex → TS → product). */
-function ReactionCard({ id, jobs, onOpen, onProfile, onDelete }: {
+function ReactionCard({ id, jobs, onOpen, onProfile, onDelete, onKeep }: {
   id: string; jobs: ComputeJob[]; onOpen: (id: string) => void
-  onProfile: (mechanism: string, title: string) => void; onDelete: () => void
+  onProfile: (kind: 'profile' | 'finder', id: string, title: string) => void; onDelete: () => void; onKeep: (on: boolean) => void
 }) {
   const sorted = withIrcSides(jobs).sort(byProfile)
   const color = reactionColor(id)
   const title = String(sorted.find((j) => j.options?.reaction_title)?.options?.reaction_title ?? '') || (sorted[0].title.split(': ')[0]) || 'Reaction'
   const mech = sorted.map((j) => j.results?.profile_mechanism).find(Boolean) as string | undefined
+  const finder = sorted.map((j) => j.options?.finder).find(Boolean) as string | undefined
   const busy = sorted.some((j) => ['running', 'queued', 'waiting'].includes(j.status))
   const stages = [...new Set(sorted.map((j) => SPECIES[speciesOf(j) ?? 'scan'].order))]
   const tsOk = sorted.find((j) => speciesOf(j) === 'ts' && j.results?.imaginary === 1)
@@ -336,6 +366,7 @@ function ReactionCard({ id, jobs, onOpen, onProfile, onDelete }: {
         </Group>
         <Group gap={4} wrap="nowrap">
           <Text size="xs" c="dimmed" className="ct-nowrap">{fmtDateTime(sorted[0].created_at)}</Text>
+          <KeepButton kept={sorted.some((j) => j.options?.keep)} onChange={onKeep} />
           {!sorted.some((j) => j.status === 'running') && <ActionIcon size="sm" variant="subtle" color="gray" onClick={onDelete} aria-label="Delete this reaction's calculations"><IconTrash size={13} /></ActionIcon>}
         </Group>
       </Group>
@@ -359,7 +390,9 @@ function ReactionCard({ id, jobs, onOpen, onProfile, onDelete }: {
         ))}
       </Group>
       <Group gap="xs" mt={6}>
-        {mech && <Button size="compact-xs" variant="filled" color={color} onClick={() => onProfile(mech, title)}>Energy profile</Button>}
+        {finder
+          ? <Button size="compact-xs" variant="filled" color={color} onClick={() => onProfile('finder', finder, title)}>{mech ? 'Energy profile and structures' : 'Progress'}</Button>
+          : mech && <Button size="compact-xs" variant="filled" color={color} onClick={() => onProfile('profile', mech, title)}>Energy profile</Button>}
         <Text size="xs" c="dimmed">
           {tsOk ? `TS ${Math.round(Math.abs(tsOk.results?.imaginary_freqs?.[0] ?? 0))}i cm⁻¹` : busy ? 'running…' : sorted.some((j) => j.status === 'failed') ? 'a step failed: open it for the reason' : ''}
           {busy && tsOk ? ' · running…' : ''}

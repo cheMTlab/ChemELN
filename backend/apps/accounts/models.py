@@ -65,6 +65,11 @@ class User(AbstractUser):
         default=True, help_text="Send notifications by email too"
     )
     daily_digest = models.BooleanField(default=True, help_text="Daily reminder email")
+    # small per-person settings: calculation auto-clean, lab-tool usage (most used first)
+    preferences = models.JSONField(default=dict, blank=True)
+
+    def pref(self, key: str, default=None):
+        return (self.preferences or {}).get(key, default)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: list[str] = []

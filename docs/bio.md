@@ -7,7 +7,7 @@
   - features, shown on a circular or linear **plasmid map**;
   - the Addgene ID and the parent plasmid.
 
-  **Import GenBank** reads the name, topology, features and sequence from a `.gb` file. You can search by any sub-sequence on either strand, and export FASTA.
+  **Import GenBank** reads the name, topology, features and sequence from a `.gb` file. Big records (BACs, whole genomes) open quickly: the map draws the 600 largest features and labels the 40 largest, the feature list shows 100 rows until you ask for all, and sequences over 20 kb stay folded until you open them. You can search by any sub-sequence on either strand, and export FASTA.
 - **Strains & cell lines** (`ST…`, `CL…`): organism, genotype, plasmids carried, resistance, **biosafety level**, GMO flag, tissue, passage number, mycoplasma test date and source (e.g. ATCC).
 - **Oligos** (`OL…`): sequence, purpose, target and modifications. The melting temperature (nearest-neighbour, SantaLucia 1998, with salt correction), GC content and reverse complement are calculated as you type.
 - **Samples & stocks**: glycerol stocks, DNA preps, frozen cells, proteins, antibodies and more. Each has a barcode (`BCT…`), a place in the shared location tree with its box position, concentration and volume.

@@ -136,3 +136,24 @@ export function downloadXlsx(name: string, sheets: Sheet[]) {
   const bytes = xlsx(sheets)
   save(new Blob([bytes.buffer as ArrayBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${name}.xlsx`)
 }
+
+// --- CSV and plain files ---------------------------------------------------------------------
+
+export function saveFile(name: string, data: BlobPart, type = 'application/octet-stream') {
+  save(new Blob([data], { type }), name)
+}
+
+const csvCell = (v: unknown) => {
+  if (v == null) return ''
+  const s = typeof v === 'number' ? String(v) : String(v)
+  return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+export function toCsv(rows: unknown[][]): string {
+  return rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
+}
+
+export function downloadCsv(name: string, rows: unknown[][]) {
+  // BOM so Excel opens Δ and other symbols as UTF-8
+  save(new Blob(['﻿' + toCsv(rows)], { type: 'text/csv;charset=utf-8' }), name.endsWith('.csv') ? name : `${name}.csv`)
+}

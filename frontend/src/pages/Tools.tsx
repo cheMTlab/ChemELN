@@ -23,9 +23,14 @@ import {
   UnstyledButton,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { IconCalculator, IconChartLine, IconSearch, IconTable } from '@tabler/icons-react'
+import { IconCalculator, IconChartLine, IconExternalLink, IconSearch, IconSettings, IconStar, IconTable } from '@tabler/icons-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+
+import { api, type Me, post } from '../api/client'
+import { can, useApp } from '../components/context'
+import { asTool, type LabTool, LabToolManager, type LinkTool } from './LabToolEditor'
 
 import { downloadXlsx, exportChartPng, exportChartSvg } from '../components/exporting'
 import { plainSub, rich } from '../components/RichText'
@@ -41,23 +46,44 @@ const fmtOut = (o: Out) => {
   return o.value.toLocaleString(undefined, { maximumFractionDigits: o.digits ?? 4 })
 }
 
-const ICON = { calc: <IconCalculator size={14} />, fit: <IconChartLine size={14} />, table: <IconTable size={14} /> }
+const ICON = { calc: <IconCalculator size={14} />, fit: <IconChartLine size={14} />, table: <IconTable size={14} />, link: <IconExternalLink size={14} /> }
+type AnyTool = Tool | LinkTool
 
 export default function Tools() {
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState('')
   const [dq] = useDebouncedValue(q, 150)
   const [cat, setCat] = useState<string | null>(null)
-  const current = TOOLS.find((t) => t.id === params.get('tool')) ?? null
+  const { me } = useApp()
+  const qc = useQueryClient()
+  const manager = can(me, 'lab_manager')
+  const [managing, setManaging] = useState(false)
+  const lab = useQuery({ queryKey: ['lab-tools'], queryFn: () => api<LabTool[]>('/api/lab-tools/'), staleTime: 60_000 })
+  // the built-in tools minus those hidden for this lab, plus the lab's own
+  const all = useMemo<AnyTool[]>(() => {
+    const hidden = new Set((lab.data ?? []).filter((t) => t.kind === 'hide').map((t) => t.builtin))
+    return [...TOOLS.filter((t) => !hidden.has(t.id)), ...(lab.data ?? []).map(asTool).filter((t): t is NonNullable<typeof t> => !!t)]
+  }, [lab.data])
+  const categories = useMemo(() => [...CATEGORIES.filter((c) => all.some((t) => t.category === c)), ...[...new Set(all.map((t) => t.category))].filter((c) => !CATEGORIES.includes(c))], [all])
+  // most used first, per person
+  const usage = useMemo(() => me?.preferences?.tool_usage ?? {}, [me?.preferences?.tool_usage])
+  const used = (id: string) => {
+    qc.setQueryData<Me>(['me'], (old) => old && { ...old, preferences: { ...old.preferences, tool_usage: { ...(old.preferences?.tool_usage ?? {}), [id]: ((old.preferences?.tool_usage ?? {})[id] ?? 0) + 1 } } })
+    post('/api/me/tool-used/', { tool: id }).catch(() => undefined)
+  }
+  const found = all.find((t) => t.id === params.get('tool'))
+  const current = found && found.kind !== 'link' ? found : null
   const top = useRef<HTMLDivElement>(null)
   const lastScroll = useRef(0)
   const scrollToTop = () => {
     const el = top.current
     if (el && el.getBoundingClientRect().top < 64) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: 'smooth' })
   }
-  const openTool = (id: string) => {
+  const openTool = (t: AnyTool) => {
+    used(t.id)
+    if (t.kind === 'link') { window.open(t.url, t.url.startsWith('/') ? '_self' : '_blank', 'noopener'); return }
     lastScroll.current = window.scrollY
-    setParams({ tool: id })
+    setParams({ tool: t.id })
   }
   const back = () => {
     setParams({})
@@ -72,23 +98,26 @@ export default function Tools() {
   useEffect(() => { if (current) requestAnimationFrame(scrollToTop) }, [current?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => {
     const s = dq.toLowerCase()
-    return TOOLS.filter((t) => (!cat || t.category === cat) && (!s || `${t.name} ${t.description} ${t.keywords ?? ''} ${t.category}`.toLowerCase().includes(s)))
-  }, [dq, cat])
+    const hits = all.filter((t) => (!cat || t.category === cat) && (!s || `${t.name} ${t.description} ${t.keywords ?? ''} ${t.category}`.toLowerCase().includes(s)))
+    return hits.map((t, i) => ({ t, i })).sort((a, b) => (usage[b.t.id] ?? 0) - (usage[a.t.id] ?? 0) || a.i - b.i).map((x) => x.t)
+  }, [dq, cat, all, usage])
+  const favourites = useMemo(() => all.filter((t) => (usage[t.id] ?? 0) > 0).sort((a, b) => (usage[b.id] ?? 0) - (usage[a.id] ?? 0)).slice(0, 6), [all, usage])
   return (
     <Stack gap="lg">
       <Group justify="space-between" align="end">
         <div>
           <Title order={1} fz={32}>Lab tools</Title>
-          <Text c="dimmed">{TOOLS.length} calculators, plots and reference tables. Everything runs in your browser.</Text>
+          <Text c="dimmed">{all.length} calculators, plots and reference tables, your most used first. Everything runs in your browser.</Text>
         </div>
+        {manager && <Button variant="default" leftSection={<IconSettings size={16} />} onClick={() => setManaging(true)}>Manage lab tools</Button>}
         <TextInput leftSection={<IconSearch size={16} />} placeholder="Search: dilution, Stern–Volmer, pKa, qPCR…" value={q} onChange={(e) => { setQ(e.target.value); if (current) setParams({}) }} w={{ base: '100%', sm: 360 }} radius="xl" />
       </Group>
       <Grid gutter="lg">
         <Grid.Col span={{ base: 12, md: 3 }} visibleFrom="md">
           <Card padding="xs" style={{ position: 'sticky', top: 80 }}>
-            <NavLink component="button" label="All tools" active={!cat} onClick={() => pickCat(null)} rightSection={<Badge size="sm" variant="light" color="gray">{TOOLS.length}</Badge>} />
-            {CATEGORIES.map((c) => (
-              <NavLink component="button" key={c} label={c} active={cat === c} onClick={() => pickCat(c)} rightSection={<Badge size="sm" variant="light" color="gray">{TOOLS.filter((t) => t.category === c).length}</Badge>} />
+            <NavLink component="button" label="All tools" active={!cat} onClick={() => pickCat(null)} rightSection={<Badge size="sm" variant="light" color="gray">{all.length}</Badge>} />
+            {categories.map((c) => (
+              <NavLink component="button" key={c} label={c} active={cat === c} onClick={() => pickCat(c)} rightSection={<Badge size="sm" variant="light" color="gray">{all.filter((t) => t.category === c).length}</Badge>} />
             ))}
           </Card>
         </Grid.Col>
@@ -96,22 +125,29 @@ export default function Tools() {
           {/* small screens: categories as a scrollable chip row instead of a tall list above the results */}
           <ScrollArea type="never" hiddenFrom="md" mb="md">
             <Group gap={6} wrap="nowrap">
-              {[null, ...CATEGORIES].map((c) => (
+              {[null, ...categories].map((c) => (
                 <Chip key={c ?? 'all'} size="sm" checked={cat === c} onChange={() => pickCat(c)} variant="light">
                   {c ?? 'All tools'}
                 </Chip>
               ))}
             </Group>
           </ScrollArea>
+          {!current && !dq && !cat && favourites.length > 0 && (
+            <Group gap={6} mb="md">
+              <Text size="xs" c="dimmed" fw={600}><IconStar size={12} style={{ verticalAlign: -1 }} /> Your most used</Text>
+              {favourites.map((t) => <Button key={t.id} size="compact-sm" variant="light" radius="xl" onClick={() => openTool(t)}>{plainSub(t.name)}</Button>)}
+            </Group>
+          )}
           {current ? (
             <ToolPanel tool={current} onBack={back} />
           ) : (
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
               {list.map((t) => (
-                <UnstyledButton key={t.id} onClick={() => openTool(t.id)} style={{ display: 'block', height: '100%' }}>
+                <UnstyledButton key={t.id} onClick={() => openTool(t)} style={{ display: 'block', height: '100%' }}>
                   <Card padding="md" style={{ height: '100%' }}>
                     <Group gap={6} mb={4}>
-                      <Badge size="xs" variant="light" leftSection={ICON[t.kind]} color={t.kind === 'fit' ? 'grape' : t.kind === 'table' ? 'gray' : 'apple'}>{t.kind === 'fit' ? 'plot' : t.kind}</Badge>
+                      <Badge size="xs" variant="light" leftSection={ICON[t.kind]} color={t.kind === 'fit' ? 'grape' : t.kind === 'table' ? 'gray' : t.kind === 'link' ? 'blue' : 'apple'}>{t.kind === 'fit' ? 'plot' : t.kind}</Badge>
+                      {t.id.startsWith('lab:') && <Badge size="xs" variant="outline" color="orange">our lab</Badge>}
                       <Text size="10px" c="dimmed" tt="uppercase" fw={600}>{t.category}</Text>
                     </Group>
                     <Text fw={600} size="sm">{rich(t.name)}</Text>
@@ -124,6 +160,7 @@ export default function Tools() {
           )}
         </Grid.Col>
       </Grid>
+      {manager && <LabToolManager opened={managing} onClose={() => setManaging(false)} tools={lab.data ?? []} />}
     </Stack>
   )
 }

@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, post } from '../../api/client'
 import type { ComputeJob, StereoReport, StudioResult } from '../../api/modules'
 import type { Page } from '../../api/types'
+import { whileBusy } from './polling'
 import { useApp } from '../../components/context'
 import { notifyError, notifyOk } from '../../components/pickers'
 import StructureEditorModal from '../../components/StructureEditorModal'
@@ -144,7 +145,7 @@ function descriptorsOf(jobs: ComputeJob[], wf: string | null, radical: boolean):
 export default function ReactionBuilder() {
   const { config } = useApp()
   const qc = useQueryClient()
-  const jobsQ = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), refetchInterval: 5000 })
+  const jobsQ = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), refetchInterval: whileBusy(5000) })
   const jobs = jobsQ.data?.results ?? []
   const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ xtb: boolean; crest: boolean; stda: boolean }>('/api/chem/compute/availability/') })
   const [ra, setRa] = useState<Reactant>({ source: 'smiles', smiles: 'CBr', jobId: null, charge: null, mult: null })
@@ -397,7 +398,7 @@ export default function ReactionBuilder() {
 }
 
 function ProfileProgress({ workflow }: { workflow: string }) {
-  const jobs = useQuery({ queryKey: ['rxn-jobs', workflow], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), refetchInterval: 5000 })
+  const jobs = useQuery({ queryKey: ['rxn-jobs', workflow], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), refetchInterval: whileBusy(5000) })
   const mine = (jobs.data?.results ?? []).filter((j) => j.workflow === workflow).sort((a, b) => a.step - b.step)
   const scan = mine.find((j) => j.kind === 'xtb_scan')
   const mechId = scan?.results?.profile_mechanism

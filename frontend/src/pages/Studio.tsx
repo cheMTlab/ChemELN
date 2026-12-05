@@ -154,7 +154,10 @@ export default function Studio() {
 
   const [scanShown, setScanShown] = useState<ScanResult | null>(null)
   const [startGeom, setStartGeom] = useState<{ xyz: string; label: string; charge?: number; mult?: number } | null>(null)
-  const [calcTab, setCalcTab] = useState('conf')
+  const [calcTab, setCalcTabRaw] = useState('conf')
+  // a tab's panel is built the first time it is opened (then kept), not all five at once
+  const [seen, setSeen] = useState<Set<string>>(() => new Set(['conf']))
+  const setCalcTab = (t: string) => { setCalcTabRaw(t); setSeen((s) => (s.has(t) ? s : new Set([...s, t]))) }
   const m = result?.molecules[0]
   const structure = result?.xyz && m ? { molfile: m.molfile, xyz: result.xyz, charge: result.charge, mult: result.multiplicity } : null
   // ONE 3D geometry for every calculation: stereo and drawn conformations are in it, and every
@@ -326,16 +329,16 @@ export default function Studio() {
           </Tabs.Panel>
 
           <Tabs.Panel value="finder" pt="md">
-            <TsFinder key={locked?.smiles ?? 'none'} locked={locked} />
+            {seen.has('finder') && <TsFinder key={locked?.smiles ?? 'none'} locked={locked} />}
           </Tabs.Panel>
 
           <Tabs.Panel value="excited" pt="md">
             <Text size="sm" c="dimmed" mb="sm">Photocatalysis: redox potentials and triplet energy (excited-state potentials), UV-Vis and emission (sTDA), bond dissociation energies.</Text>
-            {structure ? <PropertiesPanel molfile={structure.molfile} xyz={structure.xyz} charge={structure.charge} mult={structure.mult} locked={locked} /> : needStructure('An excited-state property')}
+            {!seen.has('excited') ? null : structure ? <PropertiesPanel molfile={structure.molfile} xyz={structure.xyz} charge={structure.charge} mult={structure.mult} locked={locked} /> : needStructure('An excited-state property')}
           </Tabs.Panel>
 
           <Tabs.Panel value="dft" pt="md">
-            {structure || startGeom ? (
+            {!seen.has('dft') ? null : structure || startGeom ? (
               <Stack>
                 <Text size="sm" c="dimmed">From {startGeom ? <b>{startGeom.label}</b> : 'the drawn structure (RDKit/MMFF 3D)'}. Every finished calculation has the same panel for its optimised geometry (Your calculations → open it).</Text>
                 <DftInput key={startGeom?.xyz ?? structure!.xyz} xyz={startGeom?.xyz ?? structure!.xyz} charge={startGeom?.charge ?? structure!.charge} mult={startGeom?.mult ?? structure!.mult} title={startGeom?.label ?? m?.formula ?? 'structure'} />
@@ -350,14 +353,14 @@ export default function Studio() {
           </Tabs.Panel>
 
           <Tabs.Panel value="jobs" pt="md">
-            <JobsPanel
+            {seen.has('jobs') && <JobsPanel
               onUseGeometry={(xyz, label, c, mu) => {
                 setStartGeom({ xyz, label, charge: c, mult: mu })
                 setCalcTab('conf')
                 notifyOk('Geometry ready: build the next workflow, or prepare a DFT input')
               }}
               onShowCurve={(r) => { setScanShown(r); setCalcTab('conf') }}
-            />
+            />}
           </Tabs.Panel>
         </Tabs>
       </Card>

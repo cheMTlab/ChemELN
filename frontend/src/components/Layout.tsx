@@ -6,7 +6,9 @@ import {
   Badge,
   Box,
   Burger,
+  Center,
   Group,
+  Loader,
   Menu,
   NavLink,
   ScrollArea,
@@ -47,7 +49,7 @@ import {
   IconSparkles,
 } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, Suspense, useEffect, useState } from 'react'
 import { NavLink as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { logout } from '../api/auth'
@@ -330,7 +332,9 @@ export default function Layout({ config }: { config: InstanceConfig }) {
               {config.announcement}
             </Alert>
           )}
-          <Outlet context={{ config, me: me.data }} />
+          <Suspense fallback={<Center py="xl"><Loader size="sm" /></Center>}>
+            <Outlet context={{ config, me: me.data }} />
+          </Suspense>
         </Box>
         <AssistantFab isStaff={!!me.data?.is_staff} />
       </AppShell.Main>

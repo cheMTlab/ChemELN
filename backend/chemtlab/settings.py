@@ -209,6 +209,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "watched-folders": {"task": "core.scan_folders", "schedule": 60},
     "backups": {"task": "core.backup_if_due", "schedule": 60 * 60},
+    "calculations-autoclean": {"task": "chemistry.autoclean", "schedule": 60 * 60 * 6},
 }
 # Lab-book and inventory backups (frequency chosen in Settings) and instrument folders
 CHEMTLAB_BACKUP_DIR = env.path("CHEMTLAB_BACKUP_DIR", default=BASE_DIR / "backups")

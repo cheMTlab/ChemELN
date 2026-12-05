@@ -24,3 +24,12 @@ Anyone can click an item and report it as **running low** (consumables, gas, sol
 - Fume-hood occupancy before a new student arrives.
 - Instrument downtime visible where the instrument stands.
 - A consumables round: everything reported as running low, by lab.
+
+## Lab tools (lab managers)
+**Lab tools → Manage lab tools** adds tools for everyone on the instance:
+- **Calculators** with your own formulas. Inputs have names, units and defaults; results are formulas of the inputs and of earlier results. Allowed: `+ − * / ^`, `ln`, `log10`, `exp`, `sqrt`, `sin`, `cos`, `tan`, `abs`, `min`, `max`, `round(x, digits)`, and the constants `pi`, `e`, `R`, `NA`, `F`, `h`, `c`, `kB`, `T0`. The editor shows the result with the defaults as you type.
+- **Tables** pasted from Excel (the first row holds the column names).
+- **Links**: SOPs, booking pages, any page of CheMTlab.
+- **Hide** built-in tools nobody in the lab needs.
+
+Each person sees their most used tools first, with a "Your most used" row at the top. Usage counts stay in that person's own preferences.

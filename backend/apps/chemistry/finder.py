@@ -465,6 +465,95 @@ def on_finished(job: ComputeJob) -> None:
         after_irc(job)
 
 
+def original_request(jobs: list) -> dict | None:
+    """The finder's settings, rebuilt from its first scan (or TS guess) and its reactants, in
+    the shape POST /api/chem/ts-finder/ takes, so a finished search can be edited and re-run."""
+    first = [j for j in jobs if not (j.options or {}).get("rescue")]
+    scan = next((j for j in first if (j.options or {}).get("role") == "scan"), None)
+    guess = next(
+        (j for j in first if (j.options or {}).get("role") == "ts" and j.kind == "xtb_ts"), None
+    )
+    head = scan or guess
+    if head is None:
+        return None
+    o = head.options or {}
+    req: dict = {
+        "title": o.get("reaction_title") or "Reaction",
+        "complex_xyz": head.input_xyz,
+        "charge": int(o.get("charge", 0)),
+        "multiplicity": int(o.get("multiplicity", 1)),
+        "solvent": o.get("solvent") or "",
+        "method": o.get("method") or "gfn2",
+        "bonds": o.get("bonds") or [],
+        "reactants": [
+            {
+                "xyz": j.input_xyz,
+                "charge": int((j.options or {}).get("charge", 0)),
+                "multiplicity": int((j.options or {}).get("multiplicity", 1)),
+                "label": j.title.split(": ")[-1],
+                "smiles": j.smiles,
+                "status": j.status,
+            }
+            for j in first
+            if (j.options or {}).get("role") == "reactant"
+        ],
+    }
+    if scan is None:
+        req.update(approach="direct", atoms=o.get("ts_coordinate") or [])
+        return req
+    atoms = [int(x) for x in o.get("atoms") or []]
+    pairs = o.get("pairs") or []
+    if len(atoms) == 4:
+        approach = "dihedral"
+    elif len(pairs) > 1 or o.get("atoms2"):
+        approach = "concerted"
+    else:
+        approach = "bond"
+    if approach == "concerted" and not pairs:
+        pairs = [
+            {"atoms": atoms, "start": o.get("scan_start"), "end": o.get("scan_end")},
+            {
+                "atoms": o.get("atoms2"),
+                "start": o.get("scan_start2", o.get("scan_start")),
+                "end": o.get("scan_end2", o.get("scan_end")),
+            },
+        ]
+    req.update(
+        approach=approach,
+        atoms=atoms,
+        pairs=pairs if approach == "concerted" else [],
+        scan_start=o.get("scan_start"),
+        scan_end=o.get("scan_end"),
+        steps=int(o.get("scan_steps", 20)),
+    )
+    return req
+
+
+def clone_reactants(old_finder: str, new_options: dict, user) -> list:
+    """Copies of a finder's finished reactant calculations for a re-run (nothing recomputed)."""
+    import uuid
+
+    out = []
+    for j in ComputeJob.objects.filter(
+        options__finder=old_finder, options__role="reactant", status="done", user=user
+    ):
+        j.pk = None
+        j.id = uuid.uuid4()
+        j.workflow = uuid.uuid4()
+        j.parent = None
+        j.step = 0
+        j.options = {
+            **(j.options or {}),
+            "finder": new_options["finder"],
+            "reaction": new_options["reaction"],
+            "reaction_title": new_options["reaction_title"],
+            "reused_from": old_finder,
+        }
+        j.save(force_insert=True)
+        out.append(j)
+    return out
+
+
 def status(finder: str, user) -> dict:
     jobs = list(ComputeJob.objects.filter(options__finder=finder, user=user).order_by("created_at"))
     by_role: dict[str, list] = {}
@@ -513,4 +602,5 @@ def status(finder: str, user) -> dict:
             "budget": RESCUE_BUDGET,
         },
         "ts_id": str(ts.id) if ts else None,
+        "request": original_request(jobs),
     }

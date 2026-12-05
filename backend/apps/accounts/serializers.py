@@ -53,11 +53,18 @@ class MeSerializer(serializers.ModelSerializer):
             "memberships",
             "email_notifications",
             "daily_digest",
+            "preferences",
         ]
         read_only_fields = ["id", "email", "is_staff", "memberships"]
 
     def get_capabilities(self, user) -> list[str]:
         return effective_capabilities(user)
+
+    def validate_preferences(self, value):
+        if not isinstance(value, dict) or len(str(value)) > 20000:
+            raise serializers.ValidationError("A small JSON object.")
+        # merged into what is stored: one setting at a time, others kept
+        return {**(getattr(self.instance, "preferences", None) or {}), **value}
 
 
 class UserAdminSerializer(serializers.ModelSerializer):

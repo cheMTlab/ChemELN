@@ -104,3 +104,41 @@ def test_no_rescue_after_the_budget_is_spent(make_user, monkeypatch):
         user=u, kind="xtb_ts", input_xyz=xyz(-2.3), options={"finder": "f1", "auto_irc": True}
     )
     assert finder.rescue(ts, "No luck.") is False
+
+
+def test_a_finished_search_can_be_edited_and_rerun(api, make_user, monkeypatch):
+    monkeypatch.setattr(compute, "binary", lambda name: f"/opt/{name}")
+    monkeypatch.setattr(compute, "dispatch", lambda job: None)
+    api.force_authenticate(make_user())
+    body = {
+        "title": "Carbene + ethene",
+        "complex_xyz": xyz(-3.2),
+        "approach": "concerted",
+        "atoms": [5, 0],
+        "pairs": [
+            {"atoms": [5, 0], "start": 3.2, "end": 1.8},
+            {"atoms": [5, 1], "start": 3.4, "end": 1.9},
+        ],
+        "scan_start": 3.2,
+        "scan_end": 1.8,
+        "reactants": [{"xyz": xyz(-3.2), "label": "carbene", "charge": 0, "multiplicity": 1}],
+        "solvent": "thf",
+    }
+    old = api.post("/api/chem/ts-finder/", body, format="json").json()["finder"]
+    reactant = ComputeJob.objects.get(options__finder=old, options__role="reactant")
+    finish(reactant, energy_eh=-10.0)
+    req = api.get(f"/api/chem/ts-finder/{old}/").json()["request"]
+    assert req["approach"] == "concerted" and req["solvent"] == "thf"
+    assert [p["atoms"] for p in req["pairs"]] == [[5, 0], [5, 1]]
+    assert req["reactants"][0]["label"] == "carbene"
+
+    # edit a step (a longer second bond range, more points) and run again, reusing the reactant
+    req["pairs"][1]["end"] = 1.7
+    req["steps"] = 30
+    new = api.post("/api/chem/ts-finder/", {**req, "reuse_from": old}, format="json").json()[
+        "finder"
+    ]
+    reused = ComputeJob.objects.get(options__finder=new, options__role="reactant")
+    assert reused.status == "done" and reused.id != reactant.id
+    scan = ComputeJob.objects.get(options__finder=new, options__role="scan")
+    assert scan.options["pairs"][1]["end"] == 1.7 and scan.options["scan_steps"] == 30

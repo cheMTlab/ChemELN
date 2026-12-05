@@ -82,6 +82,7 @@ export interface Me {
   daily_digest: boolean
   capabilities: Capability[]
   memberships: { id: string; group_id: string; group_name: string; role: Role }[]
+  preferences?: { tool_usage?: Record<string, number>; compute_autoclean?: boolean; [k: string]: unknown }
 }
 
 /** JSON helpers on top of `api`. */

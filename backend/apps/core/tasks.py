@@ -20,6 +20,15 @@ def backup_if_due_task() -> str:
     return str(p) if p else ""
 
 
+@shared_task(name="chemistry.autoclean")
+def autoclean_task() -> int:
+    from apps.chemistry.studio_views import autoclean, purge_bin
+
+    moved = autoclean()
+    purge_bin()
+    return moved
+
+
 def tick(n: int) -> None:
     """One minute of the development ticker: folders every minute, backups every hour."""
     import contextlib
@@ -29,3 +38,5 @@ def tick(n: int) -> None:
     if n % 60 == 0:
         with contextlib.suppress(Exception):
             backup_if_due_task()
+        with contextlib.suppress(Exception):
+            autoclean_task()

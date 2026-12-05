@@ -62,3 +62,29 @@ def test_maps_seats_and_reports(api, make_user):
         api.patch(f"/api/lab-seats/{seat['id']}/", {"item": None}, format="json").status_code == 200
     )
     assert {p["email"] for p in api.get("/api/lab-seats/unplaced/").json()} >= {"o@example.org"}
+
+
+def test_lab_managers_edit_lab_tools(api, make_user):
+    boss = make_user("boss@example.org", capabilities=["lab_manager"])
+    member = make_user("member@example.org")
+    api.force_authenticate(boss)
+    calc = {
+        "kind": "calc",
+        "name": "Buffer",
+        "spec": {
+            "inputs": [{"key": "c", "label": "c", "default": 1}],
+            "outputs": [{"key": "m", "label": "mass", "expr": "c * 2 ^ 2"}],
+        },
+    }
+    assert api.post("/api/lab-tools/", calc, format="json").status_code == 201
+    bad = {**calc, "spec": {"inputs": [], "outputs": [{"label": "x", "expr": "__import__('os')"}]}}
+    assert api.post("/api/lab-tools/", bad, format="json").status_code == 400
+    assert (
+        api.post(
+            "/api/lab-tools/", {"kind": "hide", "builtin": "dilution"}, format="json"
+        ).status_code
+        == 201
+    )
+    api.force_authenticate(member)
+    assert len(api.get("/api/lab-tools/").json()) == 2
+    assert api.post("/api/lab-tools/", calc, format="json").status_code == 403

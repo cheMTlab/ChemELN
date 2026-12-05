@@ -44,3 +44,15 @@ def test_openapi_schema_builds(api, make_user):
     api.force_authenticate(make_user())
     res = api.get("/api/schema/")
     assert res.status_code == 200
+
+
+def test_preferences_merge_and_tool_usage(api, make_user):
+    u = make_user()
+    api.force_authenticate(u)
+    assert api.patch("/api/me/", {"preferences": {"a": 1}}, format="json").status_code == 200
+    api.patch("/api/me/", {"preferences": {"b": 2}}, format="json")
+    for t in ("dilution", "dilution", "molarity"):
+        assert api.post("/api/me/tool-used/", {"tool": t}, format="json").status_code == 200
+    prefs = api.get("/api/me/").json()["preferences"]
+    assert prefs["a"] == 1 and prefs["b"] == 2
+    assert prefs["tool_usage"] == {"dilution": 2, "molarity": 1}

@@ -1,9 +1,12 @@
 /** Interactive 3D view of an XYZ geometry (3Dmol.js): rotate, zoom, click atoms. */
-import { Box, Group, Loader, SegmentedControl, Slider, Switch, Text } from '@mantine/core'
+import { ActionIcon, Box, Group, Loader, Menu, SegmentedControl, Slider, Switch, Text, Tooltip } from '@mantine/core'
+import { IconDownload, IconMaximize } from '@tabler/icons-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
 
 import { api } from '../../api/client'
+import { saveFile } from '../../components/exporting'
+import { disposeViewer, downloadChimerax, downloadDataUrl, load3Dmol, safeName } from './molio'
 import { type NormalMode, parseG98Modes, xyzWithMode } from './xyz'
 
 type Model = {
@@ -23,11 +26,14 @@ type Viewer = {
   render: () => void
   resize: () => void
   setBackgroundColor: (c: string, a?: number) => void
+  pngURI: () => string
 }
+
+const MolStage = lazy(() => import('./MolStage'))
 
 export type AtomColour = { index: number; colour: string; radius?: number }
 
-export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, height = 300, labels: labelsDefault = false, mode, volume }: {
+export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, height = 300, labels: labelsDefault = false, mode, volume, name = 'molecule', tools = true }: {
   xyz: string
   /** animate this normal mode (displacements per atom) */
   mode?: NormalMode | null
@@ -38,6 +44,10 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
   onPick?: (index: number) => void
   height?: number
   labels?: boolean
+  /** file name for exports and the title of the full-page viewer */
+  name?: string
+  /** expand / export buttons */
+  tools?: boolean
 }) {
   const host = useRef<HTMLDivElement>(null)
   const viewer = useRef<Viewer | null>(null)
@@ -46,21 +56,28 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
   const [style, setStyle] = useState('ball')
   const [amp, setAmp] = useState(1)
   const [arrows, setArrows] = useState(true)
+  const [stage, setStage] = useState(false)
   const pick = useRef(onPick)
   pick.current = onPick
 
   useEffect(() => {
     let alive = true
-    import('3dmol').then((mod) => {
-      if (!alive || !host.current) return
-      const lib = (mod as unknown as { createViewer: (el: HTMLElement, o: object) => Viewer }).createViewer
-        ? (mod as unknown as { createViewer: (el: HTMLElement, o: object) => Viewer })
-        : ((mod as unknown as { default: { createViewer: (el: HTMLElement, o: object) => Viewer } }).default)
-      viewer.current = lib.createViewer(host.current, { backgroundColor: 'white', antialias: true })
+    const el = host.current
+    load3Dmol().then((lib) => {
+      if (!alive || !el) return
+      viewer.current = lib.createViewer(el, { backgroundColor: 'white', antialias: true }) as Viewer
       setReady(true)
     })
-    return () => { alive = false }
-  }, [])
+    // pause vibrations while scrolled out of sight, and give the WebGL context back on close
+    const io = new IntersectionObserver(([e]) => {
+      const v = viewer.current
+      if (!v || !mode) return
+      if (e.isIntersecting) v.animate({ loop: 'backAndForth', interval: 45 })
+      else v.stopAnimate()
+    })
+    if (el) io.observe(el)
+    return () => { alive = false; io.disconnect(); disposeViewer(viewer.current, el); viewer.current = null }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const v = viewer.current
@@ -99,7 +116,27 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
       <Box pos="relative" h={height} style={{ border: '1px solid var(--ct-line)', borderRadius: 12, overflow: 'hidden' }}>
         {!ready && <Group justify="center" pos="absolute" inset={0}><Loader size="sm" /></Group>}
         <div ref={host} style={{ width: '100%', height: '100%', position: 'relative' }} />
+        {tools && ready && (
+          <Group gap={2} pos="absolute" top={6} right={6} style={{ zIndex: 2 }}>
+            <Tooltip label="Open the full-page viewer (commands, import, surfaces)"><ActionIcon size="sm" variant="default" onClick={() => setStage(true)} aria-label="Full-page viewer"><IconMaximize size={13} /></ActionIcon></Tooltip>
+            <Menu position="bottom-end" withinPortal>
+              <Menu.Target><ActionIcon size="sm" variant="default" aria-label="Export"><IconDownload size={13} /></ActionIcon></Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item onClick={() => viewer.current && downloadDataUrl(viewer.current.pngURI(), `${safeName(name)}.png`)}>Picture (PNG)</Menu.Item>
+                <Menu.Item onClick={() => downloadChimerax(name, [{ name, data: xyz, format: 'xyz' }], volume?.cube ? [{ name: `${name} surface`, cube: volume.cube, iso: volume.iso, signed: volume.signed }] : [])}>ChimeraX (structure{volume?.cube ? ' + cube' : ''} + script)</Menu.Item>
+                <Menu.Item onClick={() => saveFile(`${safeName(name)}.xyz`, xyz, 'chemical/x-xyz')}>Structure (.xyz)</Menu.Item>
+                {volume?.cube && <Menu.Item onClick={() => saveFile(`${safeName(name)}.cube`, volume.cube, 'chemical/x-cube')}>Cube file (.cube)</Menu.Item>}
+              </Menu.Dropdown>
+            </Menu>
+          </Group>
+        )}
       </Box>
+      {stage && (
+        <Suspense fallback={null}>
+          <MolStage opened={stage} onClose={() => setStage(false)} title={name} models={[{ name, data: xyz, format: 'xyz' }]}
+            volumes={volume?.cube ? [{ name: `${name} surface`, cube: volume.cube, iso: volume.iso, signed: volume.signed }] : []} />
+        </Suspense>
+      )}
       <Group justify="space-between" mt={4} gap="xs">
         <Text size="10px" c="dimmed">Drag to rotate · scroll to zoom{onPick ? ' · click an atom to pick it' : ''}</Text>
         <Group gap="xs">
@@ -115,7 +152,7 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
 
 
 /** Frequencies as buttons; the chosen mode vibrates in 3D (imaginary modes in red). */
-export function ModeViewer({ xyz, g98, height = 300 }: { xyz: string; g98: string; height?: number }) {
+export function ModeViewer({ xyz, g98, height = 300, name = 'vibration' }: { xyz: string; g98: string; height?: number; name?: string }) {
   const modes = parseG98Modes(g98)
   const first = Math.max(0, modes.findIndex((m) => m.freq < 0))
   const [k, setK] = useState(first)
@@ -138,7 +175,7 @@ export function ModeViewer({ xyz, g98, height = 300 }: { xyz: string; g98: strin
         {m.ir != null && ` · IR ${m.ir.toFixed(1)} km/mol`}
         {m.freq < 0 && ' · imaginary: the motion along the reaction coordinate'}
       </Text>
-      <Viewer3D xyz={xyz} mode={m} height={height} />
+      <Viewer3D xyz={xyz} mode={m} height={height} name={name} />
     </Box>
   )
 }
@@ -150,6 +187,7 @@ type CubeResult = { cube: string; label: string; signed: boolean; nfod?: number 
 export function OrbitalPanel({ jobId, xyz, multiplicity }: { jobId: string; xyz: string; multiplicity: number }) {
   const [what, setWhat] = useState<string | null>(null)
   const [iso, setIso] = useState(0.05)
+  const [isoLive, setIsoLive] = useState(0.05)
   const q = useQuery({
     queryKey: ['cube', jobId, what],
     queryFn: () => api<CubeResult>(`/api/compute-jobs/${jobId}/cube/?what=${encodeURIComponent(what!)}`),
@@ -169,7 +207,7 @@ export function OrbitalPanel({ jobId, xyz, multiplicity }: { jobId: string; xyz:
         <Text fw={600} size="sm">Orbitals and densities</Text>
         <Group gap={4}>
           {options.map((o) => (
-            <Box key={o.value} component="button" onClick={() => { setWhat(o.value); setIso(defaultIso(o.value)) }} style={{
+            <Box key={o.value} component="button" onClick={() => { setWhat(o.value); setIso(defaultIso(o.value)); setIsoLive(defaultIso(o.value)) }} style={{
               border: '1px solid #d2d2d7', borderRadius: 999, padding: '2px 10px', fontSize: 12, cursor: 'pointer',
               background: what === o.value ? '#1d1d1f' : 'white', color: what === o.value ? 'white' : '#1d1d1f',
             }}>{o.label}</Box>
@@ -185,10 +223,10 @@ export function OrbitalPanel({ jobId, xyz, multiplicity }: { jobId: string; xyz:
             <Text size="xs" fw={600}>{q.data.label}{q.data.nfod != null ? ` · N_FOD = ${q.data.nfod.toFixed(3)}` : ''}</Text>
             <Group gap={6} w={260}>
               <Text size="xs" c="dimmed">isovalue</Text>
-              <Slider style={{ flex: 1 }} size="xs" min={0.001} max={0.15} step={0.001} value={iso} onChange={setIso} label={(v) => v.toFixed(3)} />
+              <Slider style={{ flex: 1 }} size="xs" min={0.001} max={0.15} step={0.001} value={isoLive} onChange={setIsoLive} onChangeEnd={setIso} label={(v) => v.toFixed(3)} />
             </Group>
           </Group>
-          <Viewer3D xyz={xyz} volume={{ cube: q.data.cube, iso, signed: q.data.signed }} height={320} />
+          <Viewer3D xyz={xyz} volume={{ cube: q.data.cube, iso, signed: q.data.signed }} height={320} name={`${q.data.label}`} />
           {fr && fr.levels.length > 0 && (
             <Group gap={6} mt={6}>
               {fr.levels.map((l) => (

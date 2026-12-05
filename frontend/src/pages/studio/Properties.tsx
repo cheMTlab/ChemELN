@@ -165,7 +165,53 @@ function SpinDensity({ jobId }: { jobId: string }) {
   const xyz = job.data?.result_xyz || job.data?.input_xyz
   if (q.isError) return <Text size="xs" c="dimmed">Spin density not available for this geometry.</Text>
   if (!q.data || !xyz) return <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">Computing the T<sub>1</sub> spin density…</Text></Group>
-  return <Viewer3D xyz={xyz} volume={{ cube: q.data.cube, iso: 0.004, signed: q.data.signed }} height={260} />
+  return <Viewer3D xyz={xyz} volume={{ cube: q.data.cube, iso: 0.004, signed: q.data.signed }} height={260} name="T1 spin density" />
+}
+
+const orbitalKey = (label: string) => label.toLowerCase().replace('−', '-').replace(/\s+/g, '')
+
+function OrbitalView({ jobId, what, label, xyz }: { jobId: string; what: string; label: string; xyz: string }) {
+  const q = useQuery({
+    queryKey: ['cube', jobId, what],
+    queryFn: () => api<{ cube: string; signed: boolean; label: string }>(`/api/compute-jobs/${jobId}/cube/?what=${encodeURIComponent(what)}`),
+    staleTime: Infinity,
+  })
+  return (
+    <Box>
+      <Text size="xs" fw={600} mb={2}>{label}</Text>
+      {q.isError ? <Text size="xs" c="dimmed">Not available for this geometry.</Text>
+        : !q.data ? <Group gap="xs" h={220} justify="center"><Loader size="xs" /><Text size="xs" c="dimmed">Computing the grid…</Text></Group>
+        : <Viewer3D xyz={xyz} volume={{ cube: q.data.cube, iso: 0.05, signed: q.data.signed }} height={220} name={label} />}
+    </Box>
+  )
+}
+
+/** The orbitals of the dominant S0→S1 excitations, drawn like the T1 spin density: the
+ * orbital the electron leaves and the one it goes to, at the S0 geometry. */
+function TransitionOrbitals({ jobId, transitions }: { jobId: string; transitions: Transition[] }) {
+  const [k, setK] = useState(0)
+  const job = useQuery({ queryKey: ['compute-job', jobId, 'geom'], queryFn: () => api<{ result_xyz: string; input_xyz: string }>(`/api/compute-jobs/${jobId}/`), staleTime: Infinity })
+  const xyz = job.data?.result_xyz || job.data?.input_xyz
+  const top = transitions.filter((x, i) => i === 0 || x.weight >= 5).slice(0, 3)
+  const t = top[Math.min(k, top.length - 1)]
+  if (!t) return null
+  return (
+    <Box>
+      {top.length > 1 && (
+        <Group gap={4} mb={6}>
+          {top.map((x, i) => (
+            <Button key={i} size="compact-xs" variant={i === k ? 'filled' : 'light'} color="gray" onClick={() => setK(i)}>{x.from} → {x.to} · {x.weight}%</Button>
+          ))}
+        </Group>
+      )}
+      {!xyz ? <Loader size="xs" /> : (
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+          <OrbitalView jobId={jobId} what={orbitalKey(t.from)} label={`${t.from}${t.from_type ? ` (${t.from_type})` : ''}: the electron leaves`} xyz={xyz} />
+          <OrbitalView jobId={jobId} what={orbitalKey(t.to)} label={`${t.to}${t.to_type ? ` (${t.to_type})` : ''}: the electron arrives`} xyz={xyz} />
+        </SimpleGrid>
+      )}
+    </Box>
+  )
 }
 
 export function ExcitedResults({ workflow }: { workflow: string }) {
@@ -209,6 +255,13 @@ export function ExcitedResults({ workflow }: { workflow: string }) {
             </Group>
           )}
           <Text size="10px" c="dimmed" mt={4}>(n,π*) states (carbonyls, aza-arenes) cross to triplets fast (El-Sayed) and do HAT; (π,π*) states fluoresce and do energy transfer. Character from the orbitals' out-of-plane π weight and in-plane lone-pair weight.</Text>
+        </Card>
+      )}
+      {d.s0_job && !!s1?.transitions?.length && (
+        <Card withBorder padding="sm">
+          <Text fw={600} size="sm" mb={4}>Orbitals of the main <St s="S" n={0} />→<St s="S" n={1} /> excitations (blue +, red −)</Text>
+          <TransitionOrbitals jobId={d.s0_job} transitions={s1.transitions} />
+          <Text size="10px" c="dimmed" mt={4}>Where the excitation moves charge: compare the two lobes (charge transfer when they sit on different parts of the molecule). GFN2-xTB orbitals at the S<sub>0</sub> geometry; the percentages are the sTDA weights.</Text>
         </Card>
       )}
       {d.t1_job && (

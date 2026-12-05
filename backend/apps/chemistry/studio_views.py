@@ -1207,19 +1207,75 @@ def _can_read_experiment(user, exp_id) -> bool:
 
 
 BIN_HOURS = 48
+AUTOCLEAN_DAYS = 7  # finished calculations untouched this long go to the bin...
+AUTOCLEAN_BIN_DAYS = 7  # ...and stay there this long (deleted by hand: 48 hours)
 
 
 def purge_bin() -> int:
-    """Calculations deleted more than 48 hours ago are removed for good."""
+    """Calculations deleted more than 48 hours ago (auto-cleaned: 7 days) are removed for good."""
     from datetime import timedelta
 
+    from django.db.models import Q
     from django.utils import timezone
 
-    old = ComputeJob.objects.filter(deleted_at__lt=timezone.now() - timedelta(hours=BIN_HOURS))
+    now = timezone.now()
+    old = ComputeJob.objects.filter(
+        Q(deleted_at__lt=now - timedelta(hours=BIN_HOURS), options__autocleaned__isnull=True)
+        | Q(deleted_at__lt=now - timedelta(days=AUTOCLEAN_BIN_DAYS))
+    )
     n = old.count()
     if n:
         old.delete()
     return n
+
+
+def autoclean(now=None) -> int:
+    """Weekly tidy-up of Your calculations: a workflow (or a reaction) whose calculations all
+    finished more than 7 days ago goes to the bin, unless it is linked to a lab book, marked
+    "keep", or its owner turned auto-clean off. Returns the number of calculations moved."""
+    from collections import defaultdict
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    now = now or timezone.now()
+    cutoff = now - timedelta(days=AUTOCLEAN_DAYS)
+    live = ComputeJob.objects.filter(deleted_at__isnull=True).select_related("user")
+    groups: dict = defaultdict(list)
+    for j in live.only(
+        "id", "user", "workflow", "options", "status", "created_at", "finished_at", "experiment"
+    ):
+        o = j.options or {}
+        groups[(j.user_id, o.get("reaction") or j.workflow or j.id)].append(j)
+    from .models import Mechanism
+
+    in_mechanisms = {
+        str(t.get("job"))
+        for m in Mechanism.objects.only("data")
+        for sp in (m.data or {}).get("species", [])
+        for t in sp.get("terms", [])
+    }
+    moved = 0
+    for jobs in groups.values():
+        owner = jobs[0].user
+        if any(str(j.id) in in_mechanisms for j in jobs):
+            continue
+        if owner.pref("compute_autoclean", True) is False:
+            continue
+        if any(
+            j.status not in ("done", "failed")
+            or j.experiment_id
+            or (j.options or {}).get("keep")
+            or (j.finished_at or j.created_at) > cutoff
+            for j in jobs
+        ):
+            continue
+        for j in jobs:
+            j.options = {**(j.options or {}), "autocleaned": True}
+            j.deleted_at = now
+            j.save(update_fields=["options", "deleted_at", "updated_at"])
+        moved += len(jobs)
+    return moved
 
 
 class ComputeJobViewSet(
@@ -1272,8 +1328,39 @@ class ComputeJobViewSet(
         group = ComputeJob.objects.filter(pk=job.pk)
         if job.workflow:
             group = ComputeJob.objects.filter(workflow=job.workflow, user=job.user)
-        group.update(deleted_at=None)
-        return Response({"restored": group.count()})
+        reaction = (job.options or {}).get("reaction")
+        if reaction:
+            group = group | ComputeJob.objects.filter(options__reaction=reaction, user=job.user)
+        n = 0
+        for j in group:
+            o = {k: v for k, v in (j.options or {}).items() if k != "autocleaned"}
+            ComputeJob.objects.filter(pk=j.pk).update(deleted_at=None, options=o)
+            n += 1
+        return Response({"restored": n})
+
+    @action(detail=True, methods=["post"])
+    def keep(self, request, pk=None):
+        """Keep (or stop keeping, {"keep": false}) a workflow or reaction out of the weekly
+        auto-clean."""
+        job = self.get_object()
+        on = request.data.get("keep", True) not in (False, "false", 0, "0")
+        group = ComputeJob.objects.filter(user=job.user)
+        reaction = (job.options or {}).get("reaction")
+        group = (
+            group.filter(options__reaction=reaction)
+            if reaction
+            else group.filter(workflow=job.workflow)
+            if job.workflow
+            else group.filter(pk=job.pk)
+        )
+        for j in group:
+            o = dict(j.options or {})
+            if on:
+                o["keep"] = True
+            else:
+                o.pop("keep", None)
+            ComputeJob.objects.filter(pk=j.pk).update(options=o)
+        return Response({"keep": on, "jobs": group.count()})
 
     @action(detail=True, methods=["post"])
     def link(self, request, pk=None):
@@ -1374,7 +1461,7 @@ class MechanismViewSet(viewsets.ModelViewSet):
         jobs = {str(j.id): j for j in ComputeJob.objects.filter(id__in=ids, user=request.user)}
         cache, out = {}, []
         for s in mech.data.get("species", []):
-            g = h = e = 0.0
+            g = h = e = g_rrho = h_rrho = e_zpe = 0.0
             ok, electronic_only, missing = True, False, []
             for tm in s.get("terms", []):
                 j = jobs.get(str(tm["job"]))
@@ -1390,11 +1477,18 @@ class MechanismViewSet(viewsets.ModelViewSet):
                 th = cache[j.id]
                 if th is None:
                     electronic_only = True
-                    g += coef * j.energy_eh
-                    h += coef * j.energy_eh
+                    for_all = coef * j.energy_eh
+                    g += for_all
+                    h += for_all
+                    g_rrho += for_all
+                    h_rrho += for_all
+                    e_zpe += for_all
                 else:
                     g += coef * th["g_qh"]
                     h += coef * th["h_qh"]
+                    g_rrho += coef * th["g"]
+                    h_rrho += coef * th["h"]
+                    e_zpe += coef * (j.energy_eh + th["zpe"])
                 e += coef * j.energy_eh
             out.append(
                 {
@@ -1407,12 +1501,22 @@ class MechanismViewSet(viewsets.ModelViewSet):
                     "g_eh": g,
                     "h_eh": h,
                     "e_eh": e,
+                    "g_rrho_eh": g_rrho,
+                    "h_rrho_eh": h_rrho,
+                    "e_zpe_eh": e_zpe,
                 }
             )
         k = 627.5094740631
         ref = next((x for x in out if x["ok"]), None)
         for x in out:
-            for key, rel in (("g_eh", "g"), ("h_eh", "h"), ("e_eh", "e")):
+            for key, rel in (
+                ("g_eh", "g"),
+                ("h_eh", "h"),
+                ("e_eh", "e"),
+                ("g_rrho_eh", "g_rrho"),
+                ("h_rrho_eh", "h_rrho"),
+                ("e_zpe_eh", "e_zpe"),
+            ):
                 x[rel] = round((x[key] - ref[key]) * k, 2) if ref and x["ok"] else None
         return Response({"temperature": t, "cutoff": cutoff, "concentration": conc, "species": out})
 
@@ -1610,6 +1714,8 @@ class FinderSerializer(serializers.Serializer):
     multiplicity = serializers.IntegerField(default=1, min_value=1)
     solvent = serializers.CharField(required=False, allow_blank=True, default="")
     method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
+    # re-run of an earlier search: reuse its finished reactant calculations
+    reuse_from = serializers.UUIDField(required=False, allow_null=True)
 
 
 @api_view(["POST"])
@@ -1662,7 +1768,12 @@ def start_finder(request):
     if approach == "direct":
         bonds = [list(map(int, b)) for b in d["bonds"]] or ([atoms] if len(atoms) == 2 else [])
     specs = []
-    for k, r in enumerate(d["reactants"]):
+    from .finder import clone_reactants
+
+    reused = (
+        clone_reactants(str(d["reuse_from"]), base, request.user) if d.get("reuse_from") else []
+    )
+    for k, r in enumerate([] if reused else d["reactants"]):
         rx = str(r.get("xyz", ""))
         if not rx.strip():
             continue
@@ -1752,7 +1863,7 @@ def start_finder(request):
             j.title = f"{title}: {sp['title']}"
             j.smiles = sp.get("smiles", "")  # the reactant's configuration is checked
             j.save(update_fields=["title", "smiles"])
-    return Response({"finder": finder, "jobs": [str(j.id) for j in jobs]}, status=201)
+    return Response({"finder": finder, "jobs": [str(j.id) for j in [*reused, *jobs]]}, status=201)
 
 
 @api_view(["GET"])
