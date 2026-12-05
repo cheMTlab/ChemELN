@@ -225,27 +225,124 @@ def parse_reaction(text: str) -> tuple[list[str], list[str], list[str]]:
     )
 
 
+def _canon(smi: str) -> str:
+    m = Chem.MolFromSmiles(smi or "")
+    return Chem.MolToSmiles(m) if m else (smi or "")
+
+
 def rxn_from_smiles(reaction_smiles: str) -> str:
     """MDL RXN (V2000, with 2D coordinates) for a reaction SMILES, so editors can load it
-    without a conversion service."""
+    without a conversion service. Laid out tidily on one line, starting materials left and
+    products right with room for the plus signs and the arrow between them. Reagents and
+    catalysts stay out of the drawing (they are written above the arrow by name)."""
     from rdkit.Chem import AllChem
 
-    try:
-        rxn = rdChemReactions.ReactionFromSmarts(reaction_smiles, useSmiles=True)
-    except Exception:  # noqa: BLE001
+    left, _, right = (reaction_smiles.split(">") + ["", "", ""])[:3]
+    rxn = rdChemReactions.ChemicalReaction()
+    x = 0.0
+
+    def place(smi: str, gap: float) -> Chem.Mol | None:
+        nonlocal x
+        m = Chem.MolFromSmiles(smi)
+        if m is None or not m.GetNumAtoms():
+            return None
+        AllChem.Compute2DCoords(m)
+        conf = m.GetConformer()
+        xs = [conf.GetAtomPosition(i).x for i in range(m.GetNumAtoms())]
+        ys = [conf.GetAtomPosition(i).y for i in range(m.GetNumAtoms())]
+        dx, dy = x - min(xs), -(min(ys) + max(ys)) / 2
+        for i in range(m.GetNumAtoms()):
+            pos = conf.GetAtomPosition(i)
+            conf.SetAtomPosition(i, (pos.x + dx, pos.y + dy, 0.0))
+        x += max(xs) - min(xs) + gap
+        return m
+
+    reactants = [s for s in left.split(".") if s]
+    for i, smi in enumerate(reactants):
+        m = place(smi, 5.0 if i == len(reactants) - 1 else 2.0)
+        if m is not None:
+            rxn.AddReactantTemplate(m)
+    for smi in (s for s in right.split(".") if s):
+        m = place(smi, 2.0)
+        if m is not None:
+            rxn.AddProductTemplate(m)
+    if not (rxn.GetNumReactantTemplates() or rxn.GetNumProductTemplates()):
         return ""
-    if rxn is None:
-        return ""
-    for m in list(rxn.GetReactants()) + list(rxn.GetAgents()) + list(rxn.GetProducts()):
-        try:
-            m.UpdatePropertyCache(strict=False)
-            AllChem.Compute2DCoords(m)
-        except Exception:  # noqa: BLE001, S112
-            continue
     try:
         return rdChemReactions.ReactionToRxnBlock(rxn)
     except Exception:  # noqa: BLE001
         return ""
+
+
+def _step_reaction(experiment: Experiment, step: int) -> tuple[str, str]:
+    if step == 1:
+        return experiment.reaction_smiles, experiment.reaction_rxn
+    d = (experiment.steps or [])[step - 2] if step - 2 < len(experiment.steps or []) else {}
+    return d.get("reaction_smiles", ""), d.get("reaction_rxn", "")
+
+
+def _set_step_reaction(experiment: Experiment, step: int, smiles: str, rxn: str) -> None:
+    if step == 1:
+        experiment.reaction_smiles, experiment.reaction_rxn = smiles, rxn
+        experiment.save(update_fields=["reaction_smiles", "reaction_rxn", "updated_at"])
+        return
+    steps = list(experiment.steps)
+    steps[step - 2] = {
+        **empty_step(),
+        **steps[step - 2],
+        "reaction_smiles": smiles,
+        "reaction_rxn": rxn,
+    }
+    experiment.steps = steps
+    experiment.save(update_fields=["steps", "updated_at"])
+
+
+SCHEME_SIDE = {
+    ComponentRole.REACTANT: 0,
+    ComponentRole.REAGENT: 1,
+    ComponentRole.CATALYST: 1,
+    ComponentRole.PRODUCT: 2,
+}
+
+
+def sync_scheme(experiment: Experiment, step: int, removed: tuple[str, str] | None = None) -> None:
+    """Keep a step's scheme in line with its reagent table: starting materials and products in
+    the table are drawn, reagents and catalysts go over the arrow (solvents under it, by name).
+    `removed` (role, SMILES) is a row that just left the table or changed: it leaves the scheme
+    unless another row still has it. Molecules drawn without a row stay; new ones are added at
+    the end. The drawing is only redrawn when its molecules change."""
+    if not 1 <= step <= step_count(experiment):
+        return
+    old_smiles, old_rxn = _step_reaction(experiment, step)
+    old = [[s for s in part.split(".") if s] for part in ((old_smiles or "") + ">>").split(">")[:3]]
+    rows: list[list[str]] = [[], [], []]
+    for c in experiment.components.filter(step=step).exclude(smiles="").order_by("position"):
+        if (side := SCHEME_SIDE.get(c.role)) is not None:
+            rows[side].append(c.smiles)
+    new = []
+    for side in range(3):
+        have = {_canon(s) for s in rows[side]}
+        gone = (
+            _canon(removed[1])
+            if removed and removed[1] and SCHEME_SIDE.get(removed[0]) == side
+            else None
+        )
+        seen, out = set(), []
+        for smi in [*old[side], *rows[side]]:
+            k = _canon(smi)
+            if k in seen or (k == gone and k not in have):
+                continue
+            seen.add(k)
+            out.append(smi)
+        new.append(out)
+    smiles = ">".join(".".join(p) for p in new) if any(new) else ""
+    if smiles == (old_smiles or ""):
+        return
+    same_drawing = all(
+        sorted(map(_canon, old[side])) == sorted(map(_canon, new[side])) for side in (0, 2)
+    )
+    rxn = old_rxn if same_drawing and old_rxn else (rxn_from_smiles(smiles) if smiles else "")
+    _set_step_reaction(experiment, step, smiles, rxn)
 
 
 @transaction.atomic
@@ -256,7 +353,18 @@ def import_reaction(experiment: Experiment, text: str, replace: bool = True, ste
     if not (reactants or products):
         raise ElnError("The drawing contains no reactants or products.")
     if replace:
-        experiment.components.filter(step=step, container__isnull=True, consumed=False).delete()
+        # molecules from the old drawing go; reagents, catalysts and solvents typed into the
+        # table (they are not part of the drawing) and rows with a bottle stay
+        experiment.components.filter(
+            step=step,
+            container__isnull=True,
+            consumed=False,
+            role__in=[ComponentRole.REACTANT, ComponentRole.PRODUCT],
+        ).delete()
+    kept: dict[str, set[str]] = {}
+    for c in experiment.components.filter(step=step).exclude(smiles=""):
+        side = "agent" if c.role in (ComponentRole.REAGENT, ComponentRole.CATALYST) else c.role
+        kept.setdefault(side, set()).add(_canon(c.smiles))
     pos = experiment.components.aggregate(m=Max("position"))["m"] or 0
     previous = {
         c.smiles: c
@@ -264,7 +372,9 @@ def import_reaction(experiment: Experiment, text: str, replace: bool = True, ste
         if c.smiles
     }
     carried = next((s for s in reactants if rdkit_utils.analyse(s).smiles in previous), None)
-    first = carried is None
+    first = (
+        carried is None and not experiment.components.filter(step=step, is_limiting=True).exists()
+    )
     for role, items in (
         (ComponentRole.REACTANT, reactants),
         (ComponentRole.REAGENT, agents),
@@ -273,6 +383,9 @@ def import_reaction(experiment: Experiment, text: str, replace: bool = True, ste
         for smi in items:
             pos += 1
             info = rdkit_utils.analyse(smi)
+            side = "agent" if role == ComponentRole.REAGENT else role
+            if _canon(info.smiles) in kept.get(side, set()) or _canon(smi) in kept.get(side, set()):
+                continue  # already in the table (e.g. taken from a bottle)
             compound = Compound.objects.filter(inchikey=info.inchikey).first()
             prev = previous.get(info.smiles) if role == ComponentRole.REACTANT else None
             is_carried = smi == carried
@@ -296,19 +409,8 @@ def import_reaction(experiment: Experiment, text: str, replace: bool = True, ste
             c.save()
     smiles = ".".join(reactants) + ">" + ".".join(agents) + ">" + ".".join(products)
     rxn = text if "$RXN" in (text or "") else rxn_from_smiles(smiles)
-    if step == 1:
-        experiment.reaction_smiles, experiment.reaction_rxn = smiles, rxn
-        experiment.save(update_fields=["reaction_smiles", "reaction_rxn", "updated_at"])
-    else:
-        steps = list(experiment.steps)
-        steps[step - 2] = {
-            **empty_step(),
-            **steps[step - 2],
-            "reaction_smiles": smiles,
-            "reaction_rxn": rxn,
-        }
-        experiment.steps = steps
-        experiment.save(update_fields=["steps", "updated_at"])
+    _set_step_reaction(experiment, step, smiles, rxn)
+    sync_scheme(experiment, step)  # bottles and typed-in reagents that stayed are drawn too
 
 
 @transaction.atomic

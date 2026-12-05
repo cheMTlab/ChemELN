@@ -601,6 +601,9 @@ class ComponentViewSet(viewsets.ModelViewSet):
 
     def _save(self, serializer):
         exp = serializer.validated_data.get("experiment") or serializer.instance.experiment
+        if serializer.instance is not None:
+            i = serializer.instance
+            serializer._old = (i.step, i.role, i.smiles)
         self._check(exp)
         step = serializer.validated_data.get("step")
         if step is not None and not 1 <= step <= services.step_count(exp):
@@ -614,6 +617,11 @@ class ComponentViewSet(viewsets.ModelViewSet):
         if "equivalents" in self.request.data:
             typed = ""  # equivalents typed: amounts follow from them
         services.recalculate(exp, typed=comp, typed_field=typed)
+        # the scheme follows the table
+        old = getattr(serializer, "_old", None)
+        if old and old != (comp.step, comp.role, comp.smiles):
+            services.sync_scheme(exp, old[0], removed=(old[1], old[2]))
+        services.sync_scheme(exp, comp.step)
         # bottles are booked out as soon as a row has an amount, whatever the status
         booking.sync_experiment(exp, self.request.user)
 
@@ -624,8 +632,10 @@ class ComponentViewSet(viewsets.ModelViewSet):
         self._check(comp.experiment)
         exp = comp.experiment
         booking.release_component(comp, self.request.user)
+        gone = (comp.step, comp.role, comp.smiles)
         comp.delete()
         services.recalculate(exp)
+        services.sync_scheme(exp, gone[0], removed=gone[1:])
         booking.sync_experiment(exp, self.request.user)
 
     @action(detail=True, methods=["post"])

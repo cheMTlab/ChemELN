@@ -20,6 +20,8 @@
    - not in the inventory? *Add it without a bottle* opens the plain form.
 
    Rows drawn in the scheme without a bottle have a **pick a bottle** link (also under ⚙): it opens the same search, already looking for that structure, best match first. Density, purity and molarity are filled in from the bottle.
+
+   The scheme follows the table. A new experiment already shows an arrow between empty *starting materials* and *product* boxes. Starting materials and products you add are drawn in, reagents and catalysts are written above the arrow (with their equivalents), and the solvent, temperature, time and atmosphere go under it, but only once you fill them in. Removing a row takes it out of the scheme. *Edit drawing* opens the same reaction, laid out on one line, and drawing it again keeps the bottles you picked without adding them twice.
 5. **Deduct from inventory** once you have weighed everything out. The used amounts are booked out of the bottles, once per row, and logged in each bottle's history.
 6. **Results.** Enter the isolated mass to get the yield, corrected for purity. Choose **To inventory** to register the product as a new barcoded container. Its lot number is the notebook code.
 7. **Procedure, observations, work-up, conclusion.** Write these in free text.

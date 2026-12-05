@@ -51,11 +51,12 @@ export type SchemeToken =
   | { kind: 'mol'; smiles: string; label?: string; number?: number | string }
   | { kind: 'plus' }
   | { kind: 'arrow'; above?: string; below?: string; caption?: string }
+  | { kind: 'slot'; label: string }
 
 const MAX_H = 150
 
 const arrowWidth = (above?: string, below?: string) =>
-  Math.min(220, Math.max(80, Math.max((above ?? '').length, (below ?? '').length) * 5.6))
+  Math.min(220, Math.max(110, Math.max((above ?? '').length, (below ?? '').length) * 5.6))
 
 function Arrow({ above, below, caption }: { above?: string; below?: string; caption?: string }) {
   const w = arrowWidth(above, below)
@@ -98,6 +99,12 @@ export function Scheme({ tokens, bond = 24 }: { tokens: SchemeToken[]; bond?: nu
       {tokens.map((t, k) => {
         if (t.kind === 'plus') return <Text key={k} fz={20} c="dimmed" style={{ marginBottom: 22, flexShrink: 0 }}>+</Text>
         if (t.kind === 'arrow') return <Box key={k} style={{ marginBottom: 22, flexShrink: 0 }}><Arrow {...t} /></Box>
+        if (t.kind === 'slot')
+          return (
+            <Box key={k} style={{ width: 110, height: 70, marginBottom: 22, flexShrink: 0, border: '1.5px dashed var(--mantine-color-gray-4)', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 6 }}>
+              <Text size="11px" c="dimmed" ta="center" lh={1.25}>{t.label}</Text>
+            </Box>
+          )
         const d = q.data?.[i++]
         const f = d && d.height > MAX_H ? MAX_H / d.height : 1
         const w = d ? Math.max(36, d.width * f) : 90
@@ -131,7 +138,8 @@ export function Scheme({ tokens, bond = 24 }: { tokens: SchemeToken[]; bond?: nu
 
 const split = (s: string) => (s ? s.split('.').filter(Boolean) : [])
 
-/** Reaction scheme from a reaction SMILES "A.B>C>D", with optional labels and conditions. */
+/** Reaction scheme from a reaction SMILES "A.B>C>D", with optional labels and conditions.
+ *  With `slots`, an empty side shows a dashed box instead, so the arrow is always there. */
 export function ReactionScheme({
   smiles,
   names = {},
@@ -139,6 +147,7 @@ export function ReactionScheme({
   above,
   below,
   caption,
+  slots,
 }: {
   smiles: string
   names?: Record<string, string>
@@ -146,13 +155,17 @@ export function ReactionScheme({
   above?: string
   below?: string
   caption?: string
+  slots?: [string, string]
 }) {
-  if (!smiles || !smiles.includes('>')) return null
-  const [left, , right] = smiles.split('>')
-  const side = (s: string) =>
-    split(s).flatMap((m, idx): SchemeToken[] => [
+  if (!slots && (!smiles || !smiles.includes('>'))) return null
+  const [left = '', , right = ''] = (smiles || '').split('>')
+  const side = (s: string, slot?: string): SchemeToken[] => {
+    const mols = split(s)
+    if (!mols.length) return slot ? [{ kind: 'slot', label: slot }] : []
+    return mols.flatMap((m, idx): SchemeToken[] => [
       ...(idx > 0 ? [{ kind: 'plus' } as const] : []),
       { kind: 'mol', smiles: m, label: names[m], number: numbers[m] },
     ])
-  return <Scheme tokens={[...side(left), { kind: 'arrow', above, below, caption }, ...side(right)]} />
+  }
+  return <Scheme tokens={[...side(left, slots?.[0]), { kind: 'arrow', above, below, caption }, ...side(right, slots?.[1])]} />
 }

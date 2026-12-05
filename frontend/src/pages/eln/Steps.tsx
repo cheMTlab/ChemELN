@@ -209,20 +209,24 @@ export default function ReactionSteps({
           )}
         </Group>
 
-        {d.reaction_smiles ? (
-          <Box py="xs">
-            <ReactionScheme smiles={d.reaction_smiles} names={L.names} numbers={numbers} above={L.above} below={L.below} />
-          </Box>
-        ) : (
-          <Stack align="center" py="lg" gap="xs">
-            <Text c="dimmed" size="sm">{step > 1 ? 'Draw what this step does to the previous product.' : 'No reaction drawn yet.'}</Text>
-            {editable && (
-              <Group gap="xs" justify="center">
-                <Button onClick={() => setDrawing(step)}>Open the structure editor</Button>
-                <TextInput placeholder={prevProduct ? `${prevProduct}>>…` : 'or paste reaction SMILES  A.B>>C'} value={pasted} onChange={(ev) => setPasted(ev.target.value)} onFocus={() => !pasted && prevProduct && setPasted(`${prevProduct}>>`)} w={300} />
-                <Button variant="default" disabled={!/>.*>?/.test(pasted) || pasted.trim().endsWith('>')} onClick={() => importRxn.mutate({ reaction: pasted, s: step })} loading={importRxn.isPending}>Import</Button>
-              </Group>
-            )}
+        <Box py="xs">
+          <ReactionScheme
+            smiles={d.reaction_smiles}
+            names={L.names}
+            numbers={numbers}
+            above={L.above}
+            below={L.below}
+            slots={[step > 1 ? 'Product of step ' + (step - 1) : 'Starting materials', 'Product']}
+          />
+        </Box>
+        {!d.reaction_smiles && editable && (
+          <Stack align="center" pb="xs" gap="xs">
+            <Text c="dimmed" size="xs">Reagents you add to the table below appear here by themselves. Or draw the reaction, or paste its SMILES.</Text>
+            <Group gap="xs" justify="center">
+              <Button size="xs" variant="light" onClick={() => setDrawing(step)}>Open the structure editor</Button>
+              <TextInput size="xs" placeholder={prevProduct ? `${prevProduct}>>…` : 'reaction SMILES  A.B>>C'} value={pasted} onChange={(ev) => setPasted(ev.target.value)} onFocus={() => !pasted && prevProduct && setPasted(`${prevProduct}>>`)} w={260} />
+              <Button size="xs" variant="default" disabled={!/>.*>?/.test(pasted) || pasted.trim().endsWith('>')} onClick={() => importRxn.mutate({ reaction: pasted, s: step })} loading={importRxn.isPending}>Import</Button>
+            </Group>
           </Stack>
         )}
         <Box mt="md">
