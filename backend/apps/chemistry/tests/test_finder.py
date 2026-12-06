@@ -179,7 +179,7 @@ def test_conformational_saddle_is_rejected_and_retried(api, make_user, monkeypat
         {"energy_eh": -10 + e / 627.5, "xyz": xyz(-3.2 + 0.12 * k)} for k, e in enumerate(energies)
     ]
     finish(scan, ensemble=frames, results={"ts_candidates": compute.ts_candidates(energies)})
-    ts = ComputeJob.objects.get(options__finder=fid, kind="xtb_ts")
+    ts = ComputeJob.objects.get(options__finder=fid, options__role="ts")
     first = ts.options["frame"]
     # a soft torsion: only hydrogens move, the C-Cl bond does not
     torsion = G98.replace("   3   1     0.00   0.00   0.00", "   3   1     0.90   0.00   0.00")
@@ -197,6 +197,7 @@ def test_conformational_saddle_is_rejected_and_retried(api, make_user, monkeypat
     )
     ts.refresh_from_db()
     assert ts.options["role"] == "ts_rejected" and "conformational" in ts.results["finder_note"]
-    retry = ComputeJob.objects.get(options__finder=fid, kind="xtb_ts", options__role="ts")
+    # the next candidate (started as a spare alongside the first) takes over
+    retry = ComputeJob.objects.get(options__finder=fid, kind="xtb_ts", options__attempt=1)
     assert retry.options["attempt"] == 1 and retry.options["frame"] != first
     assert not ComputeJob.objects.filter(options__irc_of=str(ts.id)).exists()

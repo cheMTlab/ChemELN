@@ -9,7 +9,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, post } from '../../api/client'
 import type { ComputeJob } from '../../api/modules'
 import { notifyError, notifyOk } from '../../components/pickers'
-import { bondChange, fragments, type Move, moveFragments, NO_MOVE, type Pair, parseXyzMol, RADII, shiftToDistance, toXyz, type Vec } from './rxngeom'
+import { fragments, type Move, moveFragments, NO_MOVE, type Pair, pairChanges, parseXyzMol, RADII, shiftToDistance, toXyz, type Vec } from './rxngeom'
+import { type Depth, estimateSeconds, formatDuration } from './searchtime'
+import GridMap, { type Grid, type GridAnalysis, KIND_TEXT } from './GridMap'
 import Viewer3D from './Viewer3D'
 
 export type Approach = 'bond' | 'concerted' | 'dihedral' | 'direct'
@@ -18,6 +20,7 @@ export type FinderRequest = {
   title: string; complex_xyz: string; charge: number; multiplicity: number; solvent: string; method: 'gfn2' | 'gfn1'
   bonds: number[][]; reactants: { xyz: string; charge: number; multiplicity: number; label: string; smiles: string; status: string }[]
   approach: Approach; atoms: number[]; pairs?: ScanPair[]; scan_start?: number | null; scan_end?: number | null; steps?: number
+  grid?: number | null; depth?: Depth; on_bonded?: OnBonded
 }
 export type Geometries = { ts?: string; rc?: string; pc?: string }
 export const SOLVENTS = ['acetonitrile', 'water', 'methanol', 'dmso', 'dmf', 'ch2cl2', 'chcl3', 'thf', 'toluene', 'benzene', 'hexane']
@@ -41,6 +44,9 @@ function directBody(req: FinderRequest, xyz: string, title: string, pairs: Pair[
     approach: 'direct', atoms, bonds: pairs,
     reactants: req.reactants.map(({ xyz: rx, charge, multiplicity, label, smiles }) => ({ xyz: rx, charge, multiplicity, label, smiles })),
     reuse_from: canReuse ? finder : null,
+    // the bonds of the TS's two sides are judged against the structure the search started from
+    reference_xyz: req.complex_xyz,
+    ...(req.depth ? { depth: req.depth } : {}), ...(req.on_bonded ? { on_bonded: req.on_bonded } : {}),
     ...extra,
   }
 }
@@ -94,7 +100,8 @@ export function ScanProfile({ scanId, finder, req, tsFrame, failed, onStarted, o
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['compute-job', scanId], queryFn: () => api<ComputeJob>(`/api/compute-jobs/${scanId}/`), staleTime: 60_000 })
   const job = q.data
-  const r = (job?.results ?? {}) as { linear_points?: { x: number }[]; unit?: string; ts_candidates?: number[] }
+  const r = (job?.results ?? {}) as { linear_points?: { x: number }[]; unit?: string; ts_candidates?: number[]; scan_type?: string; grid?: Grid; grid_analysis?: GridAnalysis }
+  const grid = r.scan_type === 'grid2d' && r.grid ? r.grid : null
   const points = useMemo<Point[]>(() => {
     const ens = job?.ensemble ?? []
     const base = ens[0]?.energy_eh
@@ -104,86 +111,182 @@ export function ScanProfile({ scanId, finder, req, tsFrame, failed, onStarted, o
       x: r.linear_points?.length === ens.length ? r.linear_points[i].x : f.angle ?? f.x ?? i + 1,
     }]))
   }, [job, r.linear_points])
-  const top = points.length ? points.reduce((b, p, k) => (p.e > points[b].e ? k : b), 0) : 0
+  // the top: the highest point of a 1D scan; on a 2D map, the highest saddle of the lowest path
+  const saddle = grid ? r.grid_analysis?.saddles?.[0] : undefined
+  const top = saddle ? Math.max(0, points.findIndex((pt) => pt.i === saddle.frame))
+    : points.length ? points.reduce((b, p, k) => (p.e > points[b].e ? k : b), 0) : 0
   const [sel, setSel] = useState<number | null>(null)
   const k = sel ?? top
   const p = points[k]
   const pairs = requestPairs(req)
   const unit = r.unit ?? (req.approach === 'dihedral' ? '°' : r.linear_points ? 'Å' : '')
   const run = useMutation({
-    mutationFn: () => post<{ finder: string }>('/api/chem/ts-finder/', directBody(req, p.xyz, `${req.title} (scan point ${p.i + 1})`, pairs, finder)),
+    mutationFn: () => {
+      // on a 2D map the TS follows the bond that changes most across the chosen saddle
+      const sd = grid ? r.grid_analysis?.saddles.find((x) => x.frame === p.i) : undefined
+      const lead = sd && grid ? grid.bonds[(sd.bond ?? 1) - 1] : null
+      const ordered = lead ? [lead as Pair, ...pairs.filter(([a, b]) => !(a === lead[0] && b === lead[1]))] : pairs
+      return post<{ finder: string }>('/api/chem/ts-finder/', directBody(req, p.xyz, `${req.title} (${cell ? `cell ${cell.i + 1}, ${cell.j + 1}` : `scan point ${p.i + 1}`})`, ordered, finder))
+    },
     onSuccess: (res) => { notifyOk('Optimising that point as the TS…'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }); onStarted(res.finder) },
     onError: notifyError,
   })
   if (q.isLoading) return null
   if (points.length < 3) return null
   const parsed = parseXyzMol(p.xyz)
-  const atEnd = top === points.length - 1 || top === 0
+  const atEnd = !grid && (top === points.length - 1 || top === 0)
+  const bondLabel = (ab?: number[]) => (ab ? `${parsed.sym[ab[0]]}${ab[0] + 1}···${parsed.sym[ab[1]]}${ab[1] + 1}` : '')
+  const cell = grid ? { i: Math.floor(p.i / grid.n), j: p.i % grid.n } : null
   return (
     <Card withBorder radius="lg">
       <Group justify="space-between" mb={4} wrap="wrap">
-        <Text fw={600}>Scan profile</Text>
-        <Text size="xs" c="dimmed">Tap a point to see it · orange = chosen · white = tried by the TS search</Text>
+        <Text fw={600}>{grid ? '2D scan: energy map' : 'Scan profile'}</Text>
+        <Text size="xs" c="dimmed">{grid ? 'Tap a cell to see it · ◆ saddle (TS guess) · I intermediate · dashed = lowest path · ○ tried' : 'Tap a point to see it · orange = chosen · white = tried by the TS search'}</Text>
       </Group>
       {failed && <Text size="sm" mb="xs">No clean TS came out of the search. Try the highest point of the scan as your TS guess, or any point you think is closer to the top.</Text>}
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
         <Box>
-          <ScanCurve points={points} unit={unit} selected={k} onSelect={setSel} tried={r.ts_candidates ?? []} from={tsFrame} />
+          {grid && r.grid_analysis && (
+            <Group gap="xs" mb={6} wrap="nowrap" align="flex-start">
+              <Badge color={r.grid_analysis.kind === 'stepwise' ? 'grape' : r.grid_analysis.kind === 'barrierless' ? 'gray' : 'teal'} variant="light" style={{ flexShrink: 0 }}>{r.grid_analysis.kind}</Badge>
+              <Text size="xs">{KIND_TEXT[r.grid_analysis.kind]}</Text>
+            </Group>
+          )}
+          {grid
+            ? <GridMap grid={grid} analysis={r.grid_analysis} selected={p.i} labels={[bondLabel(grid.bonds[0]), bondLabel(grid.bonds[1])]} tried={r.ts_candidates ?? []}
+                onSelect={(f) => { const at = points.findIndex((pt) => pt.i === f); if (at >= 0) setSel(at) }} />
+            : <ScanCurve points={points} unit={unit} selected={k} onSelect={setSel} tried={r.ts_candidates ?? []} from={tsFrame} />}
           <Group gap="xs" mt={4} wrap="wrap">
-            <Badge variant="light" size="lg" style={{ textTransform: 'none' }}>Point {p.i + 1} of {points.length}: {p.e.toFixed(1)} kcal/mol{k === top ? ' (maximum)' : ''}</Badge>
+            <Badge variant="light" size="lg" style={{ textTransform: 'none' }}>
+              {cell ? `Cell ${cell.i + 1}, ${cell.j + 1}` : `Point ${p.i + 1} of ${points.length}`}: {p.e.toFixed(1)} kcal/mol{k === top ? (grid ? ' (highest saddle)' : ' (maximum)') : ''}
+            </Badge>
             {pairs.map(([a, b]) => (
               <Badge key={`${a}-${b}`} variant="outline" size="lg" style={{ textTransform: 'none' }}>
                 {parsed.sym[a]}{a + 1}···{parsed.sym[b]}{b + 1} {dist(parsed.pos[a], parsed.pos[b]).toFixed(2)} Å
               </Badge>
             ))}
-            {k !== top && <Button size="compact-sm" variant="subtle" onClick={() => setSel(top)}>Go to the maximum</Button>}
+            {k !== top && <Button size="compact-sm" variant="subtle" onClick={() => setSel(top)}>{grid ? 'Go to the highest saddle' : 'Go to the maximum'}</Button>}
+            {grid && r.grid_analysis?.kind === 'stepwise' && r.grid_analysis.saddles.map((sd) => (
+              <Button key={sd.frame} size="compact-sm" variant="subtle" onClick={() => { const at = points.findIndex((pt) => pt.i === sd.frame); if (at >= 0) setSel(at) }}>TS{sd.step}</Button>
+            ))}
           </Group>
           {atEnd && <Alert color="orange" mt="xs" p="xs">The highest point is at the {top === 0 ? 'start' : 'end'} of the scan, so the real top may be beyond it. Extend the scan range in Edit and re-run.</Alert>}
         </Box>
         <Viewer3D xyz={p.xyz} labels highlight={pairs.flat()} height={260} name={`${req.title} scan point ${p.i + 1}`} />
       </SimpleGrid>
       <Group justify="flex-end" mt="sm" gap="xs">
-        <Button variant="default" leftSection={<IconEdit size={16} />} onClick={() => onEdit({ xyz: p.xyz, label: `scan point ${p.i + 1}` })}>Edit this point first</Button>
+        <Button variant="default" leftSection={<IconEdit size={16} />} onClick={() => onEdit({ xyz: p.xyz, label: cell ? `scan cell ${cell.i + 1}, ${cell.j + 1}` : `scan point ${p.i + 1}` })}>Edit this point first</Button>
         <Button leftSection={<IconBolt size={16} />} loading={run.isPending} onClick={() => run.mutate()}>Use as TS guess and optimise</Button>
       </Group>
     </Card>
   )
 }
 
-type From = 'original' | 'rc' | 'ts' | 'scan'
+type From = 'original' | 'rc' | 'ts' | 'scan' | 'pc'
+/** A further search from the product side of a TS (an intermediate, or a product that reacts on). */
+export type NextStep = { job: string; intermediate: boolean; pairs: number[][]; fragments: number; charge: number; multiplicity: number }
+
+/** "Map both bonds (2D scan)": every combination of the two distances is optimised (n × n points),
+ * which shows whether the reaction is concerted, asynchronous or stepwise. */
+export function GridOption({ on, setOn, n, setN }: { on: boolean; setOn: (v: boolean) => void; n: number; setN: (v: number) => void }) {
+  return (
+    <Card withBorder padding="sm">
+      <Checkbox checked={on} onChange={(e) => setOn(e.currentTarget.checked)} label="Map both bonds (2D scan)"
+        description="Scans the two bonds independently on a grid instead of together: finds the real lowest path, and tells a concerted reaction from an asynchronous or stepwise one. Slower." />
+      {on && (
+        <Box mt="xs">
+          <Text size="sm">Grid: {n} × {n} = {n * n} optimisations</Text>
+          <Slider min={6} max={12} step={1} value={n} onChange={setN} marks={[{ value: 6 }, { value: 8 }, { value: 10 }, { value: 12 }]} />
+        </Box>
+      )}
+    </Card>
+  )
+}
+
+export type { Depth }
+export type OnBonded = 'ask' | 'auto'
+export type SearchPrefs = { depth: Depth; on_bonded: OnBonded }
+const PREFS_KEY = 'ct-ts-search-prefs'
+
+/** The search settings, remembered between searches (on this device). */
+export function useSearchPrefs(initial?: Partial<SearchPrefs>): [SearchPrefs, (p: SearchPrefs) => void] {
+  const [prefs, setPrefs] = useState<SearchPrefs>(() => {
+    let saved: Partial<SearchPrefs> = {}
+    try { saved = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') } catch { /* ignore */ }
+    return { depth: 'thorough', on_bonded: 'ask', ...saved, ...initial }
+  })
+  const set = (p: SearchPrefs) => { setPrefs(p); localStorage.setItem(PREFS_KEY, JSON.stringify(p)) }
+  return [prefs, set]
+}
+
+/** Search depth and what to do when the reaction complex bonds, with the expected time. */
+export function SearchSettings({ prefs, setPrefs, nAtoms, grid, direct }: { prefs: SearchPrefs; setPrefs: (p: SearchPrefs) => void; nAtoms: number; grid?: number | null; direct?: boolean }) {
+  const t = estimateSeconds(nAtoms, { grid, depth: prefs.depth, direct })
+  return (
+    <Card withBorder padding="sm">
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+        <Box>
+          <Text size="sm" fw={500} mb={4}>Search depth</Text>
+          <SegmentedControl fullWidth size="sm" value={prefs.depth} onChange={(v) => setPrefs({ ...prefs, depth: v as Depth })}
+            data={[{ value: 'quick', label: 'Quick' }, { value: 'thorough', label: 'Thorough' }]} />
+          <Text size="xs" c="dimmed" mt={4}>
+            {prefs.depth === 'quick'
+              ? 'A first look: a coarser scan and one TS attempt. If that is not a clean TS, it says so and stops.'
+              : 'Tries every candidate point of the scan (two at a time when a worker is free) and retries with other settings if they all fail.'}
+          </Text>
+        </Box>
+        <Box>
+          <Text size="sm" fw={500} mb={4}>If the reaction complex forms a bond</Text>
+          <SegmentedControl fullWidth size="sm" value={prefs.on_bonded} onChange={(v) => setPrefs({ ...prefs, on_bonded: v as OnBonded })}
+            data={[{ value: 'ask', label: 'Ask me' }, { value: 'auto', label: 'Fix it automatically' }]} />
+          <Text size="xs" c="dimmed" mt={4}>
+            {prefs.on_bonded === 'ask'
+              ? 'You see what happened and choose whether to re-optimise it as a complex.'
+              : 'It is re-optimised as a complex straight away (bonds held apart, then released); the result says what was done.'}
+          </Text>
+        </Box>
+      </SimpleGrid>
+      <Text size="sm" mt="xs">Expected time: <b>{formatDuration(t.typical)}</b>{' '}<Text span size="xs" c="dimmed">(up to {formatDuration(t.slow)} if it has to retry; {nAtoms} atoms{grid ? `, ${grid} × ${grid} map` : ''})</Text></Text>
+    </Card>
+  )
+}
 
 /** Change anything before the TS step and run the search again. The start geometry is shown in
  * 3D and can be edited as when the search was set up: tap the bonds that form or break, move a
  * piece by hand, bring two pieces to a distance. Finished reactants are reused when nothing that
  * changes them was touched. */
-export function RerunForm({ finder, req, geometries, scanPoint, onStarted }: { finder: string; req: FinderRequest; geometries: Geometries; scanPoint?: { xyz: string; label: string } | null; onStarted: (finder: string) => void }) {
+export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted }: { finder: string; req: FinderRequest; geometries: Geometries; scanPoint?: { xyz: string; label: string } | null; next?: NextStep | null; onStarted: (finder: string) => void }) {
   const qc = useQueryClient()
-  const [title, setTitle] = useState(`${req.title} (re-run)`)
+  const [title, setTitle] = useState(next ? `${req.title} (next step)` : `${req.title} (re-run)`)
   const [method, setMethod] = useState<'gfn2' | 'gfn1'>(req.method)
   const [solvent, setSolvent] = useState<string | null>(req.solvent || null)
-  const [charge, setCharge] = useState(req.charge)
-  const [mult, setMult] = useState(req.multiplicity)
+  const [charge, setCharge] = useState(next?.charge ?? req.charge)
+  const [mult, setMult] = useState(next?.multiplicity ?? req.multiplicity)
   const [steps, setSteps] = useState(req.steps ?? 20)
-  const [from, setFrom] = useState<From>(scanPoint ? 'scan' : 'original')
+  const [prefs, setPrefs] = useSearchPrefs({ ...(req.depth ? { depth: req.depth } : {}), ...(req.on_bonded ? { on_bonded: req.on_bonded } : {}) })
+  const [from, setFrom] = useState<From>(next ? 'pc' : scanPoint ? 'scan' : 'original')
   useEffect(() => { if (scanPoint) setFrom('scan') }, [scanPoint])
-  const dihedral = req.approach === 'dihedral'
-  const direct = from === 'ts' || from === 'scan' || req.approach === 'direct'
-  const startXyz = from === 'rc' ? geometries.rc : from === 'ts' ? geometries.ts : from === 'scan' ? scanPoint?.xyz : req.complex_xyz
+  const onward = from === 'pc'  // a new step: the product side is the start, the profile starts there
+  const dihedral = req.approach === 'dihedral' && !onward
+  const direct = !onward && (from === 'ts' || from === 'scan' || req.approach === 'direct')
+  const startXyz = from === 'rc' ? geometries.rc : from === 'ts' ? geometries.ts : from === 'scan' ? scanPoint?.xyz : onward ? geometries.pc : req.complex_xyz
   const mol = useMemo(() => (startXyz ? parseXyzMol(startXyz) : null), [startXyz])
   const frags = useMemo(() => (mol ? fragments(mol.sym, mol.pos) : []), [mol])
   const [moves, setMoves] = useState<Move[]>([])
   const [piece, setPiece] = useState(0)
   const [mode, setMode] = useState<'move' | 'bonds'>('move')
-  const [taps, setTaps] = useState<number[]>(() => (dihedral ? req.atoms.slice(0, 4) : requestPairs(req).flat()))
-  const [ranges, setRanges] = useState<Record<number, { start?: number | ''; end?: number | '' }>>(() =>
-    Object.fromEntries((req.pairs?.length ? req.pairs : [{ atoms: req.atoms, start: req.scan_start, end: req.scan_end }]).map((p, k) => [k, { start: p.start ?? '', end: p.end ?? '' }])))
+  const [taps, setTaps] = useState<number[]>(() => (next ? next.pairs.flat() : dihedral ? req.atoms.slice(0, 4) : requestPairs(req).flat()))
+  const [ranges, setRanges] = useState<Record<number, { start?: number | ''; end?: number | '' }>>(() => (next ? {} :
+    Object.fromEntries((req.pairs?.length ? req.pairs : [{ atoms: req.atoms, start: req.scan_start, end: req.scan_end }]).map((p, k) => [k, { start: p.start ?? '', end: p.end ?? '' }]))))
+  const [useGrid, setUseGrid] = useState(!!req.grid && !next)
+  const [gridN, setGridN] = useState(req.grid ?? 8)
   const [dRange, setDRange] = useState<[number | '', number | '']>([req.scan_start ?? '', req.scan_end ?? ''])
   useEffect(() => { setMoves(frags.map(() => NO_MOVE)); setPiece(0) }, [frags])
   const pos = useMemo(() => (mol ? moveFragments(mol.pos, frags, moves) : []), [mol, frags, moves])
   const edited = moves.some((m) => m && m !== NO_MOVE && Object.values(m).some((v) => v !== 0))
   const xyz = mol ? (edited ? toXyz(mol.sym, pos, `${req.title} edited`) : startXyz!) : ''
   const pairs: Pair[] = dihedral ? [] : Array.from({ length: Math.floor(taps.length / 2) }, (_, k) => [taps[2 * k], taps[2 * k + 1]] as Pair)
-  const changes = mol ? pairs.map(([a, b]) => bondChange(mol.sym, pos, a, b, RADII)) : []
+  const changes = mol ? pairChanges(mol.sym, pos, pairs, RADII) : []
   const fragOf = (i: number) => frags.findIndex((f) => f.includes(i))
   const label = (i: number) => (mol ? `${mol.sym[i]}${i + 1}` : '')
   const bondsChanged = JSON.stringify(dihedral ? taps : pairs) !== JSON.stringify(dihedral ? req.atoms.slice(0, 4) : requestPairs(req))
@@ -212,15 +315,16 @@ export function RerunForm({ finder, req, geometries, scanPoint, onStarted }: { f
   }
 
   const levelChanged = method !== req.method || (solvent ?? '') !== req.solvent || charge !== req.charge || mult !== req.multiplicity
-  const canReuse = req.reactants.length > 0 && req.reactants.every((r) => r.status === 'done') && !levelChanged
+  const canReuse = !onward && req.reactants.length > 0 && req.reactants.every((r) => r.status === 'done') && !levelChanged
   const [reuse, setReuse] = useState(true)
   const ready = !!xyz && (dihedral ? taps.length === 4 : pairs.length > 0 && taps.length % 2 === 0)
   const run = useMutation({
     mutationFn: () => {
       const common = {
         title, complex_xyz: xyz, charge, multiplicity: mult, solvent: solvent ?? '', method,
-        reactants: req.reactants.map(({ xyz: rx, charge: c, multiplicity: m, label: l, smiles }) => ({ xyz: rx, charge: c, multiplicity: m, label: l, smiles })),
+        reactants: onward ? [] : req.reactants.map(({ xyz: rx, charge: c, multiplicity: m, label: l, smiles }) => ({ xyz: rx, charge: c, multiplicity: m, label: l, smiles })),
         reuse_from: reuse && canReuse ? finder : null,
+        depth: prefs.depth, on_bonded: prefs.on_bonded,
       }
       let body: Record<string, unknown>
       if (direct) body = { ...directBody({ ...req, atoms: dihedral ? taps : req.atoms }, xyz, title, pairs, finder), ...common }
@@ -230,6 +334,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, onStarted }: { f
         body = {
           ...common, approach: ps.length > 1 ? 'concerted' : 'bond', atoms: ps[0].atoms, atoms2: ps[1]?.atoms ?? [],
           pairs: ps.length > 1 ? ps : [], scan_start: ps[0].start, scan_end: ps[0].end, steps,
+          ...(useGrid && ps.length === 2 ? { grid: gridN } : {}),
         }
       }
       return post<{ finder: string }>('/api/chem/ts-finder/', body)
@@ -249,9 +354,17 @@ export function RerunForm({ finder, req, geometries, scanPoint, onStarted }: { f
             { value: 'original', label: 'Original geometry' },
             { value: 'rc', label: 'Reaction complex found', disabled: !geometries.rc },
             { value: 'ts', label: 'TS found (refine it)', disabled: !geometries.ts },
+            ...(geometries.pc ? [{ value: 'pc', label: next?.intermediate ? 'Intermediate found (next step)' : 'Product found (next step)' }] : []),
             ...(scanPoint ? [{ value: 'scan', label: `The ${scanPoint.label}` }] : []),
           ]}
         />
+        {onward && (
+          <Alert color="grape" p="xs">
+            A new search starting from the {next?.intermediate ? 'intermediate' : 'product'}: its own scan, TS and profile.
+            {next && next.pairs.length > 0 ? ' The bonds still to change are picked already; change them if you like.' : ' Tap the bonds that change in the next step.'}
+            {frags.length > 1 ? ` It is ${frags.length} separate molecules: move them, or bring two together with the distance slider, before scanning.` : ' It is one molecule (an intramolecular step).'}
+          </Alert>
+        )}
         {mol && (
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
             <Box>
@@ -325,12 +438,14 @@ export function RerunForm({ finder, req, geometries, scanPoint, onStarted }: { f
             <NumberInput label="Scan to (°)" decimalScale={1} step={5} value={dRange[1]} onChange={(v) => setDRange([dRange[0], v === '' ? '' : Number(v)])} placeholder="automatic" />
           </Group>
         )}
-        {!direct && (
+        {!direct && !dihedral && pairs.length === 2 && <GridOption on={useGrid} setOn={setUseGrid} n={gridN} setN={setGridN} />}
+        {!direct && !(useGrid && pairs.length === 2) && (
           <Box>
             <Text size="sm">Scan points: {steps}</Text>
             <Slider min={8} max={60} step={1} value={steps} onChange={setSteps} />
           </Box>
         )}
+        {mol && <SearchSettings prefs={prefs} setPrefs={setPrefs} nAtoms={mol.sym.length} grid={!direct && useGrid && pairs.length === 2 ? gridN : null} direct={direct} />}
         {direct && <Text size="sm" c="dimmed">This structure is optimised straight away as the TS (no scan), following the first bond, then checked and followed down to both sides.</Text>}
         <Group grow>
           <Select label="Method" data={[{ value: 'gfn2', label: 'GFN2-xTB' }, { value: 'gfn1', label: 'GFN1-xTB' }]} value={method} onChange={(v) => setMethod((v as 'gfn2' | 'gfn1') ?? 'gfn2')} />
@@ -338,7 +453,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, onStarted }: { f
           <NumberInput label="Charge" value={charge} onChange={(v) => setCharge(Number(v) || 0)} />
           <NumberInput label="Multiplicity" min={1} value={mult} onChange={(v) => setMult(Math.max(1, Number(v) || 1))} />
         </Group>
-        {req.reactants.length > 0 && (
+        {req.reactants.length > 0 && !onward && (
           <Checkbox checked={reuse && canReuse} disabled={!canReuse} onChange={(e) => setReuse(e.currentTarget.checked)}
             label={canReuse ? 'Reuse the finished reactant calculations (faster)' : 'Reactants are recalculated (level, solvent, charge or spin changed)'} />
         )}

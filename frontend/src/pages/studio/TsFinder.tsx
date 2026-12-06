@@ -14,10 +14,10 @@ import { useApp } from '../../components/context'
 import { notifyError, notifyOk } from '../../components/pickers'
 import ReactionProfile from './ReactionProfile'
 import { type Reactant, ReactantCard, useGeometry } from './ReactionBuilder'
-import { type Mol, type Move, NO_MOVE, parseXyzMol, bondChange, type Pair, placeBeside, placeForPairs, RADII, toXyz, transformFragment, type Vec } from './rxngeom'
+import { type Mol, type Move, NO_MOVE, parseXyzMol, pairChanges, type Pair, placeBeside, placeForPairs, RADII, moveFragments, splitPieces, toXyz, type Vec } from './rxngeom'
 import Viewer3D, { ModeViewer } from './Viewer3D'
 import type { Locked } from './locked'
-import { type Approach, type FinderRequest, RerunForm, ScanProfile, SOLVENTS } from './TsRerun'
+import { type Approach, type FinderRequest, GridOption, type NextStep, RerunForm, ScanProfile, SearchSettings, SOLVENTS, useSearchPrefs } from './TsRerun'
 
 type Start = 'pair' | 'single' | 'complex' | 'guess'
 const MAX_PAIRS = 4
@@ -74,7 +74,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const gb = useGeometry(rb, jobs, locked)
   const gc = useGeometry(rc, jobs, locked)
   const gd = useGeometry(rd, jobs, locked)
-  const [moves, setMoves] = useState<Move[]>([NO_MOVE, NO_MOVE, NO_MOVE, NO_MOVE])
+  const [moves, setMoves] = useState<Move[]>([])  // one per separate molecule (pieces below)
   const [frag, setFrag] = useState('0')
   const [taps, setTaps] = useState<number[]>([])
   const [d0, setD0] = useState(3.2)
@@ -82,6 +82,9 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const [ends, setEnds] = useState<Record<number, number | ''>>({})
   const [solvent, setSolvent] = useState<string | null>(null)
   const [title, setTitle] = useState('')
+  const [useGrid, setUseGrid] = useState(false)
+  const [prefs, setPrefs] = useSearchPrefs()
+  const [gridN, setGridN] = useState(8)
   const [finder, setFinderState] = useState<string | null>(() => localStorage.getItem('ct-ts-finder'))
   const setFinder = (f: string | null) => { setFinderState(f); if (f) localStorage.setItem('ct-ts-finder', f); else localStorage.removeItem('ct-ts-finder') }
 
@@ -97,10 +100,20 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const minTaps = approach === 'concerted' || approach === 'dihedral' ? 4 : 2
   const pairs = useMemo<Pair[]>(() => (isPairs ? Array.from({ length: Math.floor(taps.length / 2) }, (_, k) => [taps[2 * k], taps[2 * k + 1]] as Pair) : []), [taps, isPairs])
 
+  // every separate molecule moves on its own: a partner that is a complex or an ion pair (or a
+  // computed complex used as the start) gives several pieces
+  const pieces = useMemo(() => {
+    if (!A) return []
+    if (start !== 'pair') return splitPieces([{ name: '', mol: A }])
+    return splitPieces(([['A', A], ['B', B], ['C', C], ['D', D]] as [string, Mol | null][]).filter((x): x is [string, Mol] => !!x[1]).map(([name, mol]) => ({ name, mol })))
+  }, [A, B, C, D, start])
+  useEffect(() => { setMoves([]); setFrag('0') }, [pieces])
+
   // the structure the user taps on
   const structure = useMemo(() => {
     if (!A) return null
-    if (start !== 'pair') return { sym: A.sym, pos: transformFragment(A.pos, moves[0]) }
+    const atoms = pieces.map((pc) => pc.atoms)
+    if (start !== 'pair') return { sym: A.sym, pos: moveFragments(A.pos, atoms, moves) }
     if (!B) return null
     // A and B face each other along the bonds between them (head-on, apex or face to face)
     let pos = pairs.length ? placeForPairs(A, B, pairs, d0, (deg * Math.PI) / 180) : null
@@ -108,19 +121,16 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       const w = Math.max(...A.pos.map((p) => p[0])) - Math.min(...B.pos.map((p) => p[0])) + 4
       pos = B.pos.map((p) => [p[0] + w, p[1], p[2]] as Vec)
     }
-    // each fragment as placed, then as you moved it
-    const posA = transformFragment(A.pos, moves[0])
-    const posB = transformFragment(pos, moves[1])
+    // each partner as placed, then every molecule as you moved it
     let sym = [...A.sym, ...B.sym]
-    let all = [...posA, ...posB]
+    let all = [...A.pos, ...pos]
     ;[C, D].forEach((M, k) => {
       if (!M) return
-      const placed = transformFragment(placeBeside([...A.pos, ...pos], M.pos, k), moves[2 + k])
       sym = [...sym, ...M.sym]
-      all = [...all, ...placed]
+      all = [...all, ...placeBeside([...A.pos, ...pos], M.pos, k)]
     })
-    return { sym, pos: all }
-  }, [A, B, C, D, start, pairs, d0, deg, moves])
+    return { sym, pos: moveFragments(all, atoms, moves) }
+  }, [A, B, C, D, start, pairs, d0, deg, moves, pieces])
   const xyz = structure ? toXyz(structure.sym, structure.pos, 'reaction complex') : ''
 
   const fragOf = (i: number) => (i < nA ? 'A' : i < nA + nB ? 'B' : 'extra')
@@ -146,21 +156,25 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
     setTaps(next)
   }
   // each bond: forming or breaking, and a sensible end distance
-  const changes = useMemo(() => (structure ? pairs.map(([a, b]) => bondChange(structure.sym, structure.pos, a, b, RADII)) : []), [structure, pairs])
+  const changes = useMemo(() => (structure ? pairChanges(structure.sym, structure.pos, pairs, RADII) : []), [structure, pairs])
   const coord = changes[0] ?? null
   const endOf = (k: number) => Number(ends[k] || changes[k]?.target)
   const partners = start === 'pair' ? [ga, gb, ...(C ? [gc] : []), ...(D ? [gd] : [])] : [ga]
   const charge = partners.reduce((q, g) => q + g.charge, 0)
   const mult = partners.reduce((m, g) => m + g.mult - 1, 0) + 1
-  const nudge = (k: keyof Move, v: number) => setMoves((ms) => ms.map((m, i) => (i === Number(frag) ? { ...m, [k]: m[k] + v } : m)))
+  const nudge = (k: keyof Move, v: number) => setMoves((ms) => pieces.map((_, i) => { const m = ms[i] ?? NO_MOVE; return i === Number(frag) ? { ...m, [k]: m[k] + v } : m }))
   const label = (i: number) => (structure ? `${structure.sym[i]}${i + 1}` : '')
   const ready = !!xyz && taps.length >= minTaps && (isPairs ? taps.length % 2 === 0 : taps.length === 4)
+  const gridOk = approach !== 'direct' && approach !== 'dihedral' && pairs.length === 2
+  const grid = useGrid && gridOk ? gridN : null
   const describe = (k: number) => `${label(pairs[k][0])}···${label(pairs[k][1])} ${changes[k]?.breaking ? 'stretched' : 'brought together'} ${changes[k]?.now}→${endOf(k)} Å`
   const plan = !ready ? '' : approach === 'dihedral'
     ? `Rotate ${taps.map(label).join('–')} through 360°, optimise the TS at the top of the barrier, then follow it down to both minima.`
     : approach === 'direct'
       ? `Optimise your guess as a TS following ${label(taps[0])}···${label(taps[1])}, check it has one imaginary mode, then follow it down to both sides.`
-      : `Scan ${pairs.length > 1 ? 'together: ' : ''}${pairs.map((_, k) => describe(k)).join('; ')}. Then optimise the TS at the top, check it, and follow it down to the reaction complex and the product.`
+      : grid
+        ? `Map both bonds on a ${grid} × ${grid} grid: ${pairs.map((_, k) => describe(k)).join('; ')}. Then find the lowest path across the map, optimise the TS at its highest saddle, check it, and follow it down to both sides.`
+        : `Scan ${pairs.length > 1 ? 'together: ' : ''}${pairs.map((_, k) => describe(k)).join('; ')}. Then optimise the TS at the top, check it, and follow it down to the reaction complex and the product.`
 
   const run = useMutation({
     mutationFn: () => post<{ finder: string }>('/api/chem/ts-finder/', {
@@ -175,6 +189,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       scan_start: approach === 'dihedral' ? -180 : coord?.now,
       scan_end: approach === 'dihedral' ? undefined : endOf(0),
       steps: 20, charge, multiplicity: mult, solvent: solvent ?? '',
+      ...(grid ? { grid } : {}),
+      depth: prefs.depth, on_bonded: prefs.on_bonded,
     }),
     onSuccess: (r) => { setFinder(r.finder); setActive(3); notifyOk('Looking for the TS…'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
@@ -270,9 +286,10 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
               )}
               {xyz && (
                 <Card withBorder padding="sm">
-                  <Text size="sm" fw={500} mb={4}>Move a fragment by hand</Text>
-                  <SegmentedControl size="sm" fullWidth value={frag} onChange={setFrag}
-                    data={(start === 'pair' ? ['A', 'B', ...(C ? ['C'] : []), ...(D ? ['D'] : [])] : ['Molecule']).map((l, i) => ({ value: String(i), label: l }))} />
+                  <Text size="sm" fw={500} mb={4}>{pieces.length > 1 ? `Move a molecule by hand (${pieces.length} separate molecules)` : 'Move it by hand'}</Text>
+                  {pieces.length > 4
+                    ? <Select size="sm" value={frag} onChange={(v) => setFrag(v ?? '0')} allowDeselect={false} data={pieces.map((pc, i) => ({ value: String(i), label: `${pc.label} (${pc.atoms.length} atoms)` }))} />
+                    : <SegmentedControl size="sm" fullWidth value={frag} onChange={setFrag} data={pieces.map((pc, i) => ({ value: String(i), label: pc.label }))} />}
                   <SimpleGrid cols={3} spacing={6} mt="xs">
                     {([['dx', 'x'], ['dy', 'y'], ['dz', 'z']] as const).map(([k, l]) => (
                       <Group key={k} gap={4} justify="center" wrap="nowrap">
@@ -289,7 +306,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                   </SimpleGrid>
                   <Group justify="space-between" mt={6}>
                     <Text size="xs" c="dimmed">Shift 0.25 Å, turn 15° per tap{taps.length >= 2 && structure ? ` · ${label(taps[0])}···${label(taps[1])} now ${dist(structure.pos[taps[0]], structure.pos[taps[1]]).toFixed(2)} Å` : ''}</Text>
-                    <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setMoves((ms) => ms.map((m, i) => (i === Number(frag) ? NO_MOVE : m)))}>Reset</Button>
+                    <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setMoves((ms) => ms.map((m, i) => (i === Number(frag) ? NO_MOVE : m)))}>Reset this one</Button>
                   </Group>
                 </Card>
               )}
@@ -300,12 +317,13 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                     {changes.map((c, k) => (
                       <Group key={k} gap="xs" wrap="nowrap">
                         <Text size="sm" w={150} component="div">{label(pairs[k][0])}···{label(pairs[k][1])} <Text span c="dimmed" size="xs">{c.breaking ? 'breaks' : 'forms'}, now {c.now} Å</Text></Text>
-                        <NumberInput size="sm" step={0.05} decimalScale={2} min={0.5} max={6} placeholder={String(c.target)} value={ends[k] ?? ''} onChange={(x) => setEnds({ ...ends, [k]: x === '' ? '' : Number(x) })} w={110} />
+                        <NumberInput size="sm" step={0.05} decimalScale={2} min={0.5} max={10} placeholder={String(c.target)} value={ends[k] ?? ''} onChange={(x) => setEnds({ ...ends, [k]: x === '' ? '' : Number(x) })} w={110} />
                       </Group>
                     ))}
                   </Stack>
                 </Card>
               )}
+              {gridOk && <GridOption on={useGrid} setOn={setUseGrid} n={gridN} setN={setGridN} />}
               <Text size="sm" c="dimmed">Charge {charge}, multiplicity {mult}{mult > 1 ? ' (open shell, spin-polarised)' : ''}</Text>
             </Stack>
           </SimpleGrid>
@@ -322,8 +340,9 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 <Text fw={600} mb={4}>The plan</Text>
                 <Text>{plan || 'Go back and tap the atoms.'}</Text>
                 {start === 'pair' && <Text size="sm" c="dimmed" mt={4}>The separated reactants are optimised too, so the profile starts from A + B.</Text>}
-                <Text size="sm" c="dimmed" mt={4}>Every structure is checked: no imaginary mode for minima, exactly one for the TS. If the search fails, it retries by itself once with other settings or slightly moved geometries (up to 10 min).</Text>
+                <Text size="sm" c="dimmed" mt={4}>Every structure is checked: no imaginary mode for minima, exactly one for the TS.{prefs.depth === 'thorough' ? ' If the search fails, it retries by itself once with other settings or slightly moved geometries (up to 10 min).' : ''}</Text>
               </Paper>
+              {structure && <SearchSettings prefs={prefs} setPrefs={setPrefs} nAtoms={structure.sym.length} grid={grid} direct={approach === 'direct'} />}
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
                 <Select size="md" label="Solvent" placeholder="gas phase" clearable data={SOLVENTS} value={solvent} onChange={setSolvent} />
                 <Select size="md" label="Name" searchable placeholder={start === 'pair' ? `${ga.label} + ${gb.label}` : 'my reaction'} data={title ? [title] : []} value={title || null} onSearchChange={setTitle} />
@@ -342,12 +361,28 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
 
 type Brief = { id: string; kind: string; status: string; error: string; imaginary: number | null; imaginary_freqs: number[]; verified: boolean | null; note: string; energy_eh: number | null }
 export type { FinderRequest }
-type Status = { stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null; rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null }
+type PairState = { atoms: number[]; change: string; distance: number }
+type Check = { rc_bonded: PairState[]; rc_bonded_before: PairState[]; intermediate: PairState[]; extra_rc: { atoms: number[]; change: string }[]; extra_pc: { atoms: number[]; change: string }[]; pc_fragments: number | null }
+type Status = {
+  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null
+  rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null
+  check?: Check | null; rc_fix?: { status: 'running' | 'done' | 'failed'; note?: string; auto?: boolean } | null; next_step?: NextStep | null
+}
 
 /** Progress and result of one TS search: stages, the reaction complex / TS / product side by
  * side, the energy profile, and "Edit and re-run" with any earlier setting changed. */
 export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onNew?: () => void; onRerun?: (finder: string) => void }) {
-  const q = useQuery({ queryKey: ['finder', finder], queryFn: () => api<Status>(`/api/chem/ts-finder/${finder}/`), refetchInterval: (qq) => ((qq.state.data as Status | undefined)?.complete ? false : 5000) })
+  const qc = useQueryClient()
+  const q = useQuery({
+    queryKey: ['finder', finder], queryFn: () => api<Status>(`/api/chem/ts-finder/${finder}/`),
+    refetchInterval: (qq) => { const d = qq.state.data as Status | undefined; return d?.complete && d.rc_fix?.status !== 'running' ? false : 5000 },
+  })
+  const keep = useMutation({
+    mutationFn: () => post<{ job: string }>(`/api/chem/ts-finder/${finder}/keep-complex/`, {}),
+    onSuccess: () => { notifyOk('Holding the complex apart…'); qc.invalidateQueries({ queryKey: ['finder', finder] }) },
+    onError: notifyError,
+  })
+  const [next, setNext] = useState<NextStep | null>(null)
   const ts = useQuery({ queryKey: ['compute-job', q.data?.ts_id], queryFn: () => api<ComputeJob>(`/api/compute-jobs/${q.data!.ts_id}/`), enabled: !!q.data?.ts_id && !!q.data?.geometries.ts })
   const [editing, setEditing] = useState(false)
   const [scanPoint, setScanPoint] = useState<{ xyz: string; label: string } | null>(null)
@@ -365,6 +400,13 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const req = q.data?.request
   const scanDone = [...(s.scan ?? [])].reverse().find((b) => b.status === 'done')
   const tsFailed = !!q.data?.complete && !q.data?.mechanism
+  const check = q.data?.check
+  const fix = q.data?.rc_fix
+  const nextStep = q.data?.next_step
+  const atomsOf = (xyz?: string) => (xyz ? parseXyzMol(xyz).sym : [])
+  const symTs = atomsOf(q.data?.geometries.ts ?? req?.complex_xyz)
+  const bondName = (ab: number[]) => `${symTs[ab[0]] ?? ''}${ab[0] + 1}–${symTs[ab[1]] ?? ''}${ab[1] + 1}`
+  const bondList = (ps: PairState[]) => ps.map((p) => `${bondName(p.atoms)} ${p.change || 'unchanged'} (${p.distance.toFixed(2)} Å)`).join(', ')
   return (
     <Stack gap="md" mt="md">
       <Group gap="xs">
@@ -380,6 +422,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
           {!!rescue?.attempts && `Automatic rescue: ${rescue.attempts} extra attempt${rescue.attempts === 1 ? '' : 's'} with other settings or slightly moved geometries, ${Math.round(rescue.seconds / 60)} of ${rescue.budget / 60} min used.`}
         </Text>
       )}
+      {!tsB && scanDone?.note && <Alert color="gray" radius="lg">{scanDone.note}</Alert>}
       {tsB?.status === 'done' && (
         <Alert color={tsB.imaginary === 1 ? 'teal' : 'orange'} radius="lg">
           {tsB.imaginary === 1 ? `Transition state found: one imaginary mode at ${Math.abs(tsB.imaginary_freqs[0] ?? 0).toFixed(0)}i cm⁻¹.` : tsB.note || 'The TS search did not give a clean saddle point.'}
@@ -397,24 +440,61 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
           ))}
         </SimpleGrid>
       )}
+      {check && check.rc_bonded.length > 0 && fix?.status !== 'running' && (
+        <Alert color="orange" radius="lg" title="The reaction complex is not a complex">
+          <Text size="sm">Going down from the TS towards the reactants, {bondList(check.rc_bonded)} already: the structure fell into a product or an intermediate instead of stopping at a loose complex. The barrier and the profile are then measured from the wrong minimum.</Text>
+          {fix?.status === 'failed' && <Text size="sm" mt={4}>The last attempt to keep it apart failed{fix.note ? `: ${fix.note}` : ''}.</Text>}
+          {req && onRerun && (
+            <Group mt="xs" gap="xs">
+              <Button size="sm" color="orange" loading={keep.isPending} onClick={() => keep.mutate()}>Keep it a complex</Button>
+              <Text size="xs" c="dimmed">Re-optimises it with those bonds held apart, then lets go: if it stays apart that complex is used, if it bonds again the held structure is kept (marked as constrained).</Text>
+            </Group>
+          )}
+        </Alert>
+      )}
+      {fix?.status === 'running' && <Alert color="blue" radius="lg">{fix.auto ? 'The reaction complex formed a bond (you chose to fix it automatically). ' : ''}Keeping the reaction complex a complex: optimising with the new bonds held apart, then released…</Alert>}
+      {fix?.status === 'done' && <Alert color="teal" radius="lg">{fix.auto ? 'Fixed automatically: the complex had formed a picked bond. ' : ''}{fix.note || 'The reaction complex was re-optimised as a complex; the profile now starts from it.'}</Alert>}
+      {check && (check.extra_rc.length > 0 || check.extra_pc.length > 0) && (
+        <Alert color="yellow" radius="lg">
+          Other bonds changed than the ones you picked: {[...check.extra_rc.map((b) => `${bondName(b.atoms)} ${b.change} (complex side)`), ...check.extra_pc.map((b) => `${bondName(b.atoms)} ${b.change} (product side)`)].join(', ')}. Check the structures: the TS may belong to another reaction.
+        </Alert>
+      )}
+      {nextStep && q.data?.mechanism && req && onRerun && (
+        <Card withBorder radius="lg" bg={nextStep.intermediate ? 'var(--mantine-color-grape-light)' : undefined}>
+          <Group justify="space-between" wrap="wrap" gap="xs">
+            <Box style={{ flex: 1, minWidth: 240 }}>
+              <Text fw={600}>{nextStep.intermediate ? 'The product is an intermediate' : 'A further step?'}</Text>
+              <Text size="sm">
+                {nextStep.intermediate
+                  ? `${check ? bondList(check.intermediate) : 'Some bonds you picked'}: not changed yet, so another step follows. `
+                  : 'If the product reacts on (a rearrangement, a second addition), start the next search from it. '}
+                {nextStep.fragments > 1 ? `It is ${nextStep.fragments} separate molecules (a bimolecular next step).` : 'It is one molecule (an intramolecular next step).'}
+              </Text>
+            </Box>
+            <Button variant={nextStep.intermediate ? 'filled' : 'light'} color="grape" leftSection={<IconTarget size={16} />}
+              onClick={() => { setNext(nextStep); setScanPoint(null); setEditing(true) }}>Find the next TS from it</Button>
+          </Group>
+        </Card>
+      )}
       {scanDone && req && onRerun && (
         <ScanProfile scanId={scanDone.id} finder={finder} req={req} tsFrame={ts.data?.options?.frame as number | undefined} failed={tsFailed}
-          onStarted={onRerun} onEdit={(p) => { setScanPoint(p); setEditing(true) }} />
+          onStarted={onRerun} onEdit={(p) => { setScanPoint(p); setNext(null); setEditing(true) }} />
       )}
       {q.data?.mechanism && (
         <Card withBorder radius="lg">
-          <ReactionProfile mechanism={q.data.mechanism} refresh={String(q.data.complete)} name={req?.title ?? 'TS profile'} />
+          <ReactionProfile mechanism={q.data.mechanism} refresh={`${q.data.complete}-${fix?.status ?? ''}`} name={req?.title ?? 'TS profile'} />
           <Text size="xs" c="dimmed" mt={4}>Saved in Mechanisms. GFN2-xTB energies: refine the three structures with DFT for publication numbers.</Text>
         </Card>
       )}
       {!q.data?.complete && <Text size="sm" c="dimmed">Working: each step starts by itself when the previous one is done. You can leave this page; everything stays in Your calculations.</Text>}
       <Group>
-        {req && onRerun && <Button variant={editing ? 'filled' : 'light'} size="md" leftSection={<IconEdit size={16} />} onClick={() => setEditing((e) => !e)}>Edit and re-run</Button>}
+        {req && onRerun && <Button variant={editing ? 'filled' : 'light'} size="md" leftSection={<IconEdit size={16} />} onClick={() => { if (next) { setNext(null); setEditing(true) } else setEditing((e) => !e) }}>Edit and re-run</Button>}
         {onNew && <Button variant="default" size="md" onClick={onNew}>Find another TS</Button>}
       </Group>
       {req && onRerun && (
         <Collapse in={editing}>
-          <RerunForm key={scanPoint?.xyz ?? 'plain'} finder={finder} req={req} geometries={q.data?.geometries ?? {}} scanPoint={scanPoint} onStarted={(f) => { setEditing(false); onRerun(f) }} />
+          <RerunForm key={next ? `next-${next.job}` : scanPoint?.xyz ?? 'plain'} finder={finder} req={req} geometries={q.data?.geometries ?? {}} scanPoint={next ? null : scanPoint} next={next}
+            onStarted={(f) => { setEditing(false); setNext(null); onRerun(f) }} />
         </Collapse>
       )}
     </Stack>

@@ -11,6 +11,8 @@ from .models import ComputeJob, Mechanism
 from .rdkit_utils import InvalidStructure
 
 OUTPUTS = {"ids", "xyz", "orca", "gaussian", "xtb", "crest"}
+# bond scans: an intramolecular reaction drawn in an extended conformer can start ~8 Å apart
+MAX_SCAN_DISTANCE = 10.0
 
 
 def _valid_smiles(smiles: str) -> str:
@@ -191,8 +193,10 @@ def check_scan(o: dict, n_atoms: int | None = None) -> None:
             a, b = float(o["scan_start"]), float(o["scan_end"])
         except (KeyError, TypeError, ValueError) as e:
             raise ValidationError({"options": "Give the start and end of the scan."}) from e
-        if len(atoms) == 2 and not (0.5 <= min(a, b) and max(a, b) <= 6):
-            raise ValidationError({"options": "Bond scans run between 0.5 and 6 Å."})
+        if len(atoms) == 2 and not (0.5 <= min(a, b) and max(a, b) <= MAX_SCAN_DISTANCE):
+            raise ValidationError(
+                {"options": f"Bond scans run between 0.5 and {MAX_SCAN_DISTANCE:.0f} Å."}
+            )
     if len(atoms) == 2 and int(atoms[0]) == int(atoms[1]):
         raise ValidationError({"options": "A bond needs two different atoms."})
     second = o.get("atoms2")
@@ -209,8 +213,10 @@ def check_scan(o: dict, n_atoms: int | None = None) -> None:
                 a, b = float(p["start"]), float(p["end"])
             except (KeyError, TypeError, ValueError) as e:
                 raise ValidationError({"options": "Each bond needs a start and an end."}) from e
-            if not (0.5 <= min(a, b) and max(a, b) <= 6):
-                raise ValidationError({"options": "Bond scans run between 0.5 and 6 Å."})
+            if not (0.5 <= min(a, b) and max(a, b) <= MAX_SCAN_DISTANCE):
+                raise ValidationError(
+                    {"options": f"Bond scans run between 0.5 and {MAX_SCAN_DISTANCE:.0f} Å."}
+                )
 
 
 def _check_pairs(pairs, n_atoms=None):
@@ -1716,6 +1722,17 @@ class FinderSerializer(serializers.Serializer):
     method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
     # re-run of an earlier search: reuse its finished reactant calculations
     reuse_from = serializers.UUIDField(required=False, allow_null=True)
+    # two bonds mapped on an n × n grid (2D scan) instead of moving them together
+    grid = serializers.IntegerField(required=False, allow_null=True, min_value=5, max_value=15)
+    # TS guess: the structure before the reaction, to tell the complex from the product
+    reference_xyz = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    # quick: one TS attempt from a coarser scan, no rescue; thorough: every candidate, rescues
+    depth = serializers.ChoiceField(choices=["quick", "thorough"], default="thorough")
+    # a reaction complex that formed a picked bond: flag it (ask) or re-optimise it at once (auto)
+    on_bonded = serializers.ChoiceField(choices=["ask", "auto"], default="ask")
+
+
+QUICK_STEPS = 12  # scan points of a quick search (a thorough one uses what the user set, 20)
 
 
 @api_view(["POST"])
@@ -1747,7 +1764,13 @@ def start_finder(request):
     )
     if approach != "dihedral" and pair_list:
         try:
-            _check_pairs(pair_list + list(d["bonds"]) if approach == "direct" else pair_list, n)
+            if approach == "direct":
+                # the bond followed is usually one of the bonds watched: each list on its own
+                _check_pairs(list(d["bonds"]) or pair_list, n)
+                if len(atoms) == 2:
+                    _check_pairs([atoms], n)
+            else:
+                _check_pairs(pair_list, n)
         except ValidationError as e:
             raise ValidationError({"atoms": e.detail["options"]}) from e
     finder = str(uuid.uuid4())
@@ -1761,7 +1784,11 @@ def start_finder(request):
         "finder": finder,
         "reaction": finder,
         "reaction_title": d["title"] or "Reaction",
+        "depth": d["depth"],
+        "on_bonded": d["on_bonded"],
     }
+    if d["depth"] == "quick":
+        d["steps"] = min(d["steps"], QUICK_STEPS)
     bonds = []
     if approach in ("bond", "concerted"):
         bonds = [list(map(int, pr)) for pr in pair_list]
@@ -1809,6 +1836,7 @@ def start_finder(request):
                     "independent": True,
                     "ts_coordinate": atoms or None,
                     "bonds": bonds,
+                    **({"reference_xyz": d["reference_xyz"]} if d.get("reference_xyz") else {}),
                 },
             }
         )
@@ -1843,6 +1871,20 @@ def start_finder(request):
                     scan["atoms2"] = [int(x) for x in d["pairs"][1]["atoms"]]
                 else:
                     scan["atoms2"] = d["atoms2"]
+        if d.get("grid"):
+            if approach not in ("bond", "concerted") or len(pair_list) != 2:
+                raise ValidationError({"grid": "A 2D scan maps exactly two bonds."})
+            scan["grid"] = d["grid"]
+            if len(scan.get("pairs") or []) < 2:
+                scan["pairs"] = [
+                    {"atoms": [int(x) for x in pr], "start": None, "end": None} for pr in pair_list
+                ]
+                scan["pairs"][0].update(start=d["scan_start"], end=d["scan_end"])
+                if d.get("pairs"):
+                    for k, p in enumerate(d["pairs"][:2]):
+                        scan["pairs"][k].update(start=p["start"], end=p["end"])
+                if scan["pairs"][1]["start"] is None:
+                    raise ValidationError({"grid": "Give the start and end of both bonds."})
         check_scan(scan, n)
         specs.append(
             {
@@ -1871,6 +1913,29 @@ def finder_status(request, finder):
     from . import finder as f
 
     return Response(f.status(str(finder), request.user))
+
+
+@api_view(["POST"])
+def finder_keep_complex(request, finder):
+    """The reaction complex of a search formed a bond it should not have: re-optimise it with
+    that bond held apart, then released (kept held if it bonds again)."""
+    from . import finder as f
+
+    ts = (
+        ComputeJob.objects.filter(
+            options__finder=str(finder), options__role="ts", user=request.user, status="done"
+        )
+        .order_by("-created_at")
+        .first()
+    )
+    if ts is None or not (ts.results or {}).get("irc_rc"):
+        raise ValidationError("This search has no reaction complex yet.")
+    if ((ts.results or {}).get("rc_fix") or {}).get("status") == "running":
+        raise ValidationError("Already re-optimising the complex.")
+    job = f.start_keep_complex(ts)
+    if job is None:
+        raise ValidationError("The reaction complex has no bond to hold apart.")
+    return Response({"job": str(job.id)}, status=201)
 
 
 @api_view(["GET", "POST"])

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { type Mol, placeForPairs } from './rxngeom'
+import { formula, type Mol, pairChanges, placeForPairs, RADII, splitPieces, type Vec } from './rxngeom'
 
 const carbene: Mol = { sym: ['C', 'Cl', 'Cl'], pos: [[0, 0, 0], [1.3, 1.0, 0], [-1.3, 1.0, 0]], charge: 0, mult: 1, label: '' }
 const ethene: Mol = { sym: ['C', 'C', 'H', 'H', 'H', 'H'], pos: [[0, 0, 0], [1.33, 0, 0], [-0.55, 0.93, 0], [-0.55, -0.93, 0], [1.88, 0.93, 0], [1.88, -0.93, 0]], charge: 0, mult: 1, label: '' }
@@ -23,5 +23,38 @@ describe('placing partners for any reaction', () => {
     const mid = [0.665, 0, 0]
     expect(d(pos[0], mid)).toBeCloseTo(2.5, 5)
     expect(placeForPairs(ethene, carbene, [[0, 1]], 2.5)).toBeNull()
+  })
+})
+
+describe('scan ends for bonds that break', () => {
+  // vinylidene H2C=C: → HC≡CH: H2 moves from C1 to C0 (C0=C1 bonded)
+  const sym = ['C', 'C', 'H', 'H']
+  const pos: Vec[] = [[0, 0.65, 0], [0, -0.65, 0], [0, -1.2, 0.95], [0, -1.2, -0.95]]
+  it('a 1,2-shift ends near the geminal distance, not 1.6 Å further', () => {
+    const [form, brk] = pairChanges(sym, pos, [[2, 0], [1, 2]], RADII)
+    expect(form.breaking).toBe(false)
+    expect(brk.breaking).toBe(true)
+    expect(brk.target).toBeGreaterThan(1.9)
+    expect(brk.target).toBeLessThan(2.3)
+  })
+  it('a transfer between two partners keeps the full stretch', () => {
+    // H3C–H···CH3 (HAT): the two carbons are not bonded
+    const s2 = ['C', 'H', 'C']
+    const p2: Vec[] = [[0, 0, 0], [1.09, 0, 0], [3.8, 0, 0]]
+    const [brk] = pairChanges(s2, p2, [[0, 1], [1, 2]], RADII)
+    expect(brk.target).toBeCloseTo(1.09 + 1.6, 1)
+  })
+})
+
+describe('pieces to move one by one', () => {
+  it('splits a partner that holds several molecules', () => {
+    const water = { sym: ['O', 'H', 'H'], pos: [[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]] as Vec[] }
+    const pair = { sym: ['O', 'H', 'H', 'Cl'], pos: [[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0], [3.5, 0, 0]] as Vec[] }
+    const pieces = splitPieces([{ name: 'A', mol: water }, { name: 'B', mol: pair }])
+    expect(pieces.map((p) => p.label)).toEqual(['A', 'B: H2O', 'B: Cl'])
+    expect(pieces[2].atoms).toEqual([6])
+    const two = { sym: [...water.sym, ...water.sym], pos: [...water.pos, ...water.pos.map((p) => [p[0] + 4, p[1], p[2]] as Vec)] }
+    expect(splitPieces([{ name: '', mol: two }]).map((p) => p.label)).toEqual(['H2O (1)', 'H2O (2)'])
+    expect(formula(['H', 'C', 'Cl', 'C', 'H'])).toBe('C2H2Cl')
   })
 })

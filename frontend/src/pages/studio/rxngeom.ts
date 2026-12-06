@@ -148,6 +148,30 @@ export function bondChange(sym: string[], pos: Vec[], i: number, j: number, radi
   return { now: +now.toFixed(2), target: breaking ? +(now + 1.6).toFixed(2) : +(1.05 * bonded).toFixed(2), breaking }
 }
 
+/** bondChange for every picked bond, with the end of a 1,2-shift's breaking bond set by the
+ * geometry: the migrating atom M stays next to its old partner A (A–B bonded, M moves from A to
+ * B), so A···M ends near the geminal distance, not 1.6 Å further. Scanning it further pulls M
+ * off the molecule (an atom loss instead of the shift). */
+export function pairChanges(sym: string[], pos: Vec[], pairs: Pair[], radii: Record<string, number>) {
+  const ch = pairs.map(([a, b]) => bondChange(sym, pos, a, b, radii))
+  const bondLen = (i: number, j: number) => (radii[sym[i]] ?? 0.8) + (radii[sym[j]] ?? 0.8)
+  return ch.map((c, k) => {
+    if (!c.breaking) return c
+    const [x, y] = pairs[k]
+    for (const [m, a] of [[x, y], [y, x]]) {
+      const f = pairs.findIndex(([p, q], kk) => kk !== k && !ch[kk].breaking && (p === m || q === m) && p !== a && q !== a)
+      if (f < 0) continue
+      const b = pairs[f][0] === m ? pairs[f][1] : pairs[f][0]
+      const dab = dist(pos[a], pos[b])
+      if (dab > 1.3 * bondLen(a, b)) continue  // A and B not bonded: a transfer between partners
+      const r = ch[f].target
+      const geminal = Math.sqrt(r * r + dab * dab - 2 * r * dab * Math.cos((115 * Math.PI) / 180))
+      return { ...c, target: +Math.max(c.now + 0.4, geminal).toFixed(2) }
+    }
+    return c
+  })
+}
+
 /** Rotation about the approach axis that brings a second pair of atoms closest (concerted). */
 export function bestTheta(A: Mol, B: Mol, a: number, b: number, d: number, a2: number, b2: number) {
   let best = 0, bd = Infinity
@@ -233,4 +257,36 @@ export function shiftToDistance(pos: Vec[], a: number, b: number, d: number): Ve
   const v = sub(pos[b], pos[a])
   const now = Math.hypot(...v) || 1
   return mul(v, (d - now) / now)
+}
+
+/** Molecular formula of some atoms, Hill order (C, H, then alphabetical): "C2H4", "Cl". */
+export function formula(sym: string[]): string {
+  const n: Record<string, number> = {}
+  sym.forEach((s) => { n[s] = (n[s] ?? 0) + 1 })
+  const keys = Object.keys(n).sort((a, b) => (a === 'C' ? -1 : b === 'C' ? 1 : a === 'H' ? -1 : b === 'H' ? 1 : a.localeCompare(b)))
+  return keys.map((k) => `${k}${n[k] > 1 ? n[k] : ''}`).join('')
+}
+
+/** Every separate molecule of the partners (in the order their atoms are joined), to move one by
+ * one: a partner that is itself a complex or an ion pair gives several pieces. Labels: the
+ * partner's name when it is one molecule, else its name and each molecule's formula. */
+export function splitPieces(parts: { name: string; mol: { sym: string[]; pos: Vec[] } }[]): { label: string; atoms: number[] }[] {
+  const out: { label: string; atoms: number[] }[] = []
+  let offset = 0
+  for (const { name, mol } of parts) {
+    const frs = fragments(mol.sym, mol.pos)
+    const seen: Record<string, number> = {}
+    for (const f of frs) {
+      let label = name || 'Molecule'
+      if (frs.length > 1) {
+        const fm = formula(f.map((i) => mol.sym[i]))
+        seen[fm] = (seen[fm] ?? 0) + 1
+        const dup = frs.filter((g) => formula(g.map((i) => mol.sym[i])) === fm).length > 1
+        label = `${name ? `${name}: ` : ''}${fm}${dup ? ` (${seen[fm]})` : ''}`
+      }
+      out.push({ label, atoms: f.map((i) => i + offset) })
+    }
+    offset += mol.sym.length
+  }
+  return out
 }

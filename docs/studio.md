@@ -223,7 +223,7 @@ With `stda` and `xtb4stda` installed (official Linux binaries from github.com/gr
 **Calculations → Find a TS** finds a transition state in four touch-friendly steps:
 1. **What do you have?** Two reactants (draw, type or pick from your calculations), one molecule (intramolecular), a reaction complex you already computed, or a TS guess.
 2. **How to look for it?** Bonds that form or break (one or several, concerted), rotate around a bond (a dihedral), or optimise the guess directly.
-3. **Tap the atoms** in 3D, two per bond, up to four bonds. CheMTlab works out whether each bond forms or breaks and proposes its end distance (editable per bond); for two reactants, sliders set their distance and orientation.
+3. **Tap the atoms** in 3D, two per bond, up to four bonds. CheMTlab works out whether each bond forms or breaks and proposes its end distance (editable per bond); for two reactants, sliders set their distance and orientation. **Move a molecule by hand** shifts or turns one molecule at a time: every separate molecule is its own piece, also when one partner (or the computed complex you start from) holds several, such as an ion pair, a complex or a solvent molecule. Structures typed as several molecules (`C=C.[CH3]`) are built side by side, 3 Å apart, not on top of each other.
 4. **Find it.** One button runs the whole chain, each step starting by itself:
    - the separated reactants (for the profile);
    - a relaxed scan;
@@ -250,6 +250,17 @@ An atom may be in more than one bond, which is what carbenes, nitrenes and other
 | 1,2-shift / rearrangement | migrating atom···new partner (forms), migrating atom–old partner (breaks) |
 | C–H insertion (carbene) | carbene C···C, carbene C···H (the same carbene atom twice) |
 
+### Search settings
+Two settings on the last step (and in Edit and re-run), remembered between searches:
+- **Search depth.**
+  - **Thorough** (the default) tries every candidate point of the scan and starts the retries below if they all fail. With a free worker, the second candidate is optimised alongside the first, so when the first is rejected the next is already running.
+  - **Quick** is a first look: a coarser scan (12 points) and one TS attempt. If that is not a clean TS, it says so and stops.
+- **If the reaction complex forms a bond**:
+  - **Ask me** (the default) flags it, and you decide whether to keep it a complex (see below);
+  - **Fix it automatically** re-optimises it as a complex straight away, and the result says it was done. Useful when running many searches: in the benchmark about a quarter of the reaction complexes bonded.
+
+The step also shows the expected time, from the atom count, the map size and the depth: a typical run and a slow one (retries).
+
 ### Retries when a search fails
 If the scan or the TS search fails (no maximum, a minimum instead of a TS, a TS whose mode does not move the bonds, a crashed job), CheMTlab tries once more, automatically, with different settings and slightly moved geometries:
 - the guess jittered by about 0.05 Å and followed along its lowest mode, with more P-RFO steps;
@@ -262,6 +273,18 @@ These retries stop at 10 minutes of calculation in total and run only once per s
 How CheMTlab avoids false TSs:
 - **The TS guess** is the last local maximum before the steepest energy drop, where the bond really forms. An earlier, higher maximum is usually a conformational change (e.g. a chain folding over) and is only a fallback.
 - **A TS whose imaginary mode barely moves the bond** (a torsion, a rotor) is rejected, and the next candidate point is tried automatically.
+- **A saddle whose two sides end in the same structure** is not the reaction's TS. CheMTlab compares the picked bonds on both sides:
+  - if nothing changed on either side, it was a conformational change (a chain folding over);
+  - if both sides are the product and the mode is soft (below 100i cm⁻¹), it was a rotor in a loose complex.
+
+  Either way the next candidate is tried. If none is left, the search says the reaction may have no barrier at this level.
+- **Equivalent atoms count as the picked one.** An E2 base may take the other H of the same CH₂, or an H of another methyl of a tert-butyl group; a nucleophile may use the other O of a carboxylate. Atoms are equivalent when they are topologically the same at the start (same element, and neighbours that are equivalent in turn). This is not reported as an unexpected reaction.
+- **1,2-shifts**: the breaking bond's scan ends near the geminal distance (about 2.2 Å for a C–H), because the migrating atom stays next to its old partner. Stretching it the usual 1.6 Å further would pull the atom off the molecule.
+- **Broken scan points are dropped.** When xtb's SCF fails to converge it can carry on with an energy hundreds of kcal/mol off. Points more than 400 kcal/mol from the scan's median are removed before the TS guess is picked.
+- **SCF trouble** (near-degenerate orbitals: singlet carbenes and nitrenes, diradicals, stretched bonds, diffuse anions): any xtb run that stops because its SCF did not converge is repeated once with Fermi smearing (electronic temperature 2000 K) and more iterations. The job log says so. With a normal HOMO–LUMO gap the smearing changes the energy negligibly. Within one TS optimisation, once a step has needed it, the following steps use it from the start: no failed SCF at every step, and all of the optimisation's energies on the same surface.
+- **A TS far above the scan** (more than 15 kcal/mol above its highest point) is another saddle point, not the scanned reaction's, and the next candidate is tried. A relaxed scan's top is close to an upper bound of the barrier along that path.
+- **The TS optimiser gives up early** when it has lost the saddle point: no negative curvature for 30 steps in a row (it slid into a minimum). Without this, such runs went on to 120–150 steps; in the benchmark they used 38% of all compute.
+- **No barrier**: a 2D map whose lowest path never rises above the start ends the search with "no barrier". A kept complex that lies above the TS is labelled the same way. Both are common for singlet dihalocarbenes and radical–radical steps at the GFN2-xTB level.
 
 Worked example, the 5-hexenyl radical 5-exo cyclisation (open shell):
 - **TS:** C···C 2.47 Å, 168i cm⁻¹, the mode on the forming bond.
@@ -300,6 +323,49 @@ If the highest point is at the start or end of the scan, the real top may lie be
 - level (GFN2/GFN1), solvent, charge and spin.
 
 Finished reactant calculations are reused when nothing that affects them changed. The new search is a new card; the old one stays.
+
+### Map both bonds (2D scan)
+With exactly two bonds picked, **Map both bonds (2D scan)** (in step 3, or in Edit and re-run) scans them independently on a grid (6 × 6 to 12 × 12) instead of moving them together. Every cell is a constrained optimisation. Each row starts from the row before it, so a grid costs about n² scan points.
+- The map shows the **lowest path** from the start corner to the product corner: the way over the mountain pass whose highest point is lowest. It also shows the path's **saddle points** (◆, the TS guesses) and its **intermediates** (I).
+- The reaction is called:
+  - **concerted** if one saddle has both bonds about equally far;
+  - **asynchronous** if one saddle has one bond clearly ahead;
+  - **stepwise** if an intermediate sits between two saddles;
+  - **barrierless** if nothing on the path rises above the start.
+- The TS search starts from the highest saddle and follows the bond that changes most across it. Further saddles are tried if it fails.
+- Tap any cell to see it in 3D and use it as a TS guess. **TS1/TS2** jump to the saddles of a stepwise path.
+
+Use it when moving both bonds together would force a synchronous path the reaction does not take, for example:
+- triplet carbenes (one bond forms, the diradical turns, then the ring closes);
+- polar [2+2] and [3+2] reactions with a zwitterion;
+- a [2+1] that seems to give only a single adduct.
+
+### When the reaction complex is not a complex
+The two sides of a TS are told apart by their **bonds**, not by their distances. For each bond you picked, CheMTlab compares both sides with the start structure:
+- The **reaction complex** must have every picked bond as at the start.
+- The **product** has them changed.
+
+A shallow complex well (common for carbene, radical and cycloaddition complexes) often lets the downhill optimisation run straight into a product. The result is then flagged: *"The reaction complex is not a complex"*, with the bonds that formed already. Nothing is changed until you choose:
+- **Keep it a complex** re-optimises that side with the new bonds held apart (at the TS distance + 0.5 Å, and at least 1.4 × the bond length), then releases them:
+  - if it stays apart, that free complex is used;
+  - if it bonds again, there is no complex minimum at this level, so the held structure (frequencies computed while held) is kept and labelled as constrained.
+
+  The profile and the reaction-complex card update by themselves.
+- Or leave it as it is, or use Edit and re-run (for example, start further apart, or use the 2D scan).
+
+Bonds that change outside the ones you picked (an unexpected reaction) are listed too.
+
+### Intermediates: the next step
+If the product side still has picked bonds unchanged (a single adduct instead of the cyclopropane, a zwitterion, a carbocation), it is an **intermediate**. The result says so, and **Find the next TS from it** opens Edit and re-run with:
+- the intermediate as the start;
+- the bonds still to change already picked;
+- charge and spin carried over.
+
+It adapts to what the intermediate is:
+- **one molecule**: an intramolecular step, scanned as it is;
+- **separate molecules** (an ion pair, a radical and a molecule): move them, or bring two together with the distance slider, before scanning.
+
+The new search has its own scan, TS and profile, starting from the intermediate. The same button is offered on any finished search ("A further step?") for a product that reacts on.
 
 ## Exporting
 - **Charts** (profiles, plots): *Export* gives the numbers as CSV (every energy type for profiles) or the picture as PNG or SVG.

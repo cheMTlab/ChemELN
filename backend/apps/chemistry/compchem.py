@@ -80,6 +80,7 @@ def embed_3d(mol: Chem.Mol, n_conf: int = 10, seed: int = 42, torsions=None) -> 
         ids = list(AllChem.EmbedMultipleConfs(mh, numConfs=n_conf, params=params))
     if not ids:
         raise InvalidStructure("Could not generate 3D coordinates for this structure.")
+    _spread_fragments(mh, ids)
     method = "MMFF94"
     if torsions:
         energies = _constrained(mh, ids, torsions)
@@ -98,6 +99,33 @@ def embed_3d(mol: Chem.Mol, n_conf: int = 10, seed: int = 42, torsions=None) -> 
     out.RemoveAllConformers()
     out.AddConformer(Chem.Conformer(conf), assignId=True)
     return Geometry(out, energies[best] if energies else None, method, len(ids))
+
+
+FRAGMENT_GAP = 3.0  # Å between the closest atoms of two separate molecules, side by side
+
+
+def _spread_fragments(mh: Chem.Mol, ids: list[int]) -> None:
+    """Separate molecules (a salt, a complex written as A.B) are embedded each on its own,
+    centred on the origin, so they land on top of each other. Line them up along x instead,
+    FRAGMENT_GAP apart, before the force field (which would otherwise start from overlapping
+    atoms), so each can be seen and moved on its own."""
+    frags = Chem.GetMolFrags(mh)
+    if len(frags) < 2:
+        return
+    for cid in ids:
+        conf = mh.GetConformer(cid)
+        pos = conf.GetPositions()
+        edge = None
+        for atoms in frags:
+            xyz = pos[list(atoms)]
+            centre = xyz.mean(axis=0)
+            shift = -centre
+            if edge is not None:
+                shift[0] += edge + FRAGMENT_GAP - (xyz[:, 0].min() - centre[0])
+            for i in atoms:
+                x, y, z = pos[i] + shift
+                conf.SetAtomPosition(i, (float(x), float(y), float(z)))
+            edge = float((xyz[:, 0] + shift[0]).max())
 
 
 def _constrained(mh: Chem.Mol, ids: list[int], torsions) -> list[float]:

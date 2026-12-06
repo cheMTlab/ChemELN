@@ -19,15 +19,35 @@ from django.conf import settings
 from django.db import close_old_connections, transaction
 from django.utils import timezone
 
+SCF_RESCUE = ["--etemp", "2000", "--iterations", "1000"]
+# xtb's own SCF and the tblite one (spin-polarised open shells) word the failure differently
+SCF_FAILED = ("Self consistent charge iterator did not converge", "SCF not converged")
+SCF_NOTE = "the SCF did not converge: run again with Fermi smearing"
+
 
 def _run_low(args, **kw):
     """Run a calculation at reduced CPU priority, so the website and the local assistant stay
-    responsive while xtb is busy (below-normal on Windows, nice 10 elsewhere)."""
+    responsive while xtb is busy (below-normal on Windows, nice 10 elsewhere).
+
+    When xtb stops because its SCF did not converge (near-degenerate orbitals: singlet
+    carbenes and nitrenes, diradicals, stretched bonds, diffuse anions), it is run once more
+    with Fermi smearing (electronic temperature 2000 K) and more SCF iterations. With a normal
+    HOMO–LUMO gap the smearing changes the energy negligibly; the log says it was used."""
     if os.name == "nt":
         kw.setdefault("creationflags", 0x00004000)  # BELOW_NORMAL_PRIORITY_CLASS
     else:
         kw.setdefault("preexec_fn", lambda: os.nice(10))  # noqa: PLW1509
-    return subprocess.run(args, **kw)  # noqa: S603 - callers pass fixed argument lists
+    proc = subprocess.run(args, **kw)  # noqa: S603 - callers pass fixed argument lists
+    out = proc.stdout if isinstance(proc.stdout, str) else ""
+    is_xtb = bool(args) and Path(str(args[0])).stem.lower() == "xtb"
+    failed_scf = any(m in out for m in SCF_FAILED)
+    if proc.returncode != 0 and is_xtb and failed_scf and "--etemp" not in args:
+        again = subprocess.run([*args, *SCF_RESCUE], **kw)  # noqa: S603
+        note = f"\n--- {SCF_NOTE} ({' '.join(SCF_RESCUE)}) ---\n"
+        if isinstance(again.stdout, str):
+            again.stdout = out[-3000:] + note + again.stdout
+        return again
+    return proc
 
 
 MAX_ATOMS = 200
@@ -130,6 +150,102 @@ def scan_input(o: dict) -> str:
     )
 
 
+def constraint_input(constraints: list[dict]) -> str:
+    """xtb input holding distances: [{"atoms": [i, j], "value": Å}] (0-based atoms)."""
+    rows = "".join(
+        f" distance: {int(c['atoms'][0]) + 1},{int(c['atoms'][1]) + 1},{float(c['value']):.4f}\n"
+        for c in constraints
+    )
+    return f"$constrain\n force constant=1.0\n{rows}$end\n"
+
+
+def grid_values(start: float, end: float, n: int) -> list[float]:
+    return [round(start + (end - start) * k / (n - 1), 4) for k in range(n)]
+
+
+def _run_grid_scan(job, work: Path) -> None:
+    """2D relaxed scan of two bonds: a grid of n × n constrained optimisations, row by row
+    (bond 1 held at each value while bond 2 is scanned), each row starting from the first
+    point of the previous one. The map shows whether the reaction is concerted, asynchronous or
+    stepwise; its saddle points are the TS guesses."""
+    import time
+
+    from . import reactpath
+
+    o = job.options or {}
+    pairs = scan_pairs(o)[:2]
+    if len(pairs) != 2:
+        raise RuntimeError("A 2D scan needs two bonds.")
+    n = max(4, min(int(o.get("grid", 8)), 15))
+    (a1, b1), s1, e1 = pairs[0]
+    (a2, b2), s2, e2 = pairs[1]
+    d1, d2 = grid_values(s1, e1, n), grid_values(s2, e2, n)
+    t0 = time.monotonic()
+    geom = job.input_xyz
+    rows: list[list[dict]] = []
+    log = []
+    for i in range(n):
+        sub = work / f"row{i}"
+        sub.mkdir()
+        (sub / "input.xyz").write_text(geom, encoding="utf-8")
+        (sub / "scan.inp").write_text(
+            "$constrain\n force constant=1.0\n"
+            f" distance: {a1 + 1},{b1 + 1},{d1[i]:.4f}\n"
+            f" distance: {a2 + 1},{b2 + 1},{d2[0]:.4f}\n"
+            f"$scan\n 2: {d2[0]:.4f},{d2[-1]:.4f},{n}\n$end\n"
+        )
+        left = TIMEOUT["xtb_scan"] - (time.monotonic() - t0)
+        if left <= 0:
+            raise subprocess.TimeoutExpired("xtb", TIMEOUT["xtb_scan"])
+        proc = _run_low(  # noqa: S603 - fixed argument list
+            _args(job),
+            cwd=sub,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=left,
+            env={**os.environ, "OMP_STACKSIZE": "1G"},
+        )
+        log.append(
+            f"--- row {i + 1}/{n}: bond 1 at {d1[i]:.3f} Å ---\n" + (proc.stdout or "")[-4000:]
+        )
+        frames = [f for f in _read_ensemble(sub / "xtbscan.log", 200) if f["energy_eh"] is not None]
+        if proc.returncode != 0 or len(frames) < n:
+            raise RuntimeError(f"Row {i + 1} of the 2D scan failed (bond 1 at {d1[i]:.2f} Å).")
+        rows.append(frames[:n])
+        geom = frames[0]["xyz"]
+    e00 = rows[0][0]["energy_eh"]
+    E = [
+        [round((rows[i][j]["energy_eh"] - e00) * EH_TO_KCAL, 3) for j in range(n)] for i in range(n)
+    ]
+    ana = reactpath.analyse_grid(E, d1, d2)
+    job.ensemble = [
+        {"energy_eh": rows[i][j]["energy_eh"], "xyz": rows[i][j]["xyz"], "i": i, "j": j,
+         "d1": d1[i], "d2": d2[j]}
+        for i in range(n)
+        for j in range(n)
+    ]  # fmt: skip
+    # no barrier along the lowest path: nothing to optimise (a cell can still be picked by hand)
+    cands = [] if ana["kind"] == "barrierless" else [s["frame"] for s in ana["saddles"]][:4]
+    job.results = {
+        "method": METHOD_LABEL.get(o.get("method", "gfn2")),
+        "scan_type": "grid2d",
+        "unit": "Å",
+        "grid": {"n": n, "d1": d1, "d2": d2, "energy": E, "bonds": [[a1, b1], [a2, b2]]},
+        "grid_analysis": ana,
+        "ts_candidates": cands,
+        "candidate_bonds": [[[a1, b1], [a2, b2]][s["bond"] - 1] for s in ana["saddles"]][:4],
+        "barrier_kcal": ana["barrier"],
+        "reaction_kcal": E[-1][-1],
+    }
+    low = min(job.ensemble, key=lambda f: f["energy_eh"])
+    job.result_xyz = low["xyz"]
+    job.energy_eh = e00
+    job.log = "\n".join(log)[-200_000:]
+    job.status = "done"
+
+
 def binary(name: str) -> str | None:
     env = os.environ.get(f"CHEMTLAB_{name.upper()}")
     if env and Path(env).exists():
@@ -167,6 +283,8 @@ def _args(job) -> list[str]:
             "xtb_fukui": ["--vfukui"],
             "xtb_ipea": ["--vipea"],
         }[job.kind]
+        if o.get("constraints") and job.kind in ("xtb_opt", "xtb_hess"):
+            task = [*task, "--input", "fix.inp"]  # distances held (a complex kept apart)
         return [
             binary("xtb"),
             "input.xyz",
@@ -346,9 +464,30 @@ def ts_candidates(energies: list[float]) -> list[int]:
     return out[:4]
 
 
+IMPLAUSIBLE_KCAL = 400.0  # a scan point this far from the scan's median energy is broken
+
+
+def plausible_frames(frames: list[dict]) -> list[dict]:
+    """Drop scan points whose energy cannot be real: when xtb's SCF does not converge it can go
+    on with an energy hundreds of kcal/mol off, and such a point must not become a TS guess."""
+    es = sorted(f["energy_eh"] for f in frames if f.get("energy_eh") is not None)
+    if len(es) < 3:
+        return frames
+    mid = es[len(es) // 2]
+    return [
+        f
+        for f in frames
+        if f.get("energy_eh") is not None
+        and abs(f["energy_eh"] - mid) * EH_TO_KCAL <= IMPLAUSIBLE_KCAL
+    ]
+
+
 def _read_linear_scan(frames: list[dict], kind: str, atoms: list[int], o: dict) -> dict:
     """A bond or angle scan from reactant towards product: barrier from the start, reaction
     energy to the end, and the highest point as the TS guess."""
+    n_read = len(frames)
+    frames = plausible_frames(frames) or frames
+    dropped = n_read - len(frames)
     e0 = frames[0]["energy_eh"]
     pts = []
     for i, f in enumerate(frames):
@@ -377,6 +516,7 @@ def _read_linear_scan(frames: list[dict], kind: str, atoms: list[int], o: dict) 
         "min_index": i_min,
         "xyz_max": frames[i_max]["xyz"],
         "xyz_min": frames[i_min]["xyz"],
+        **({"dropped_frames": dropped} if dropped else {}),
         "_frames": [
             {"energy_eh": f["energy_eh"], "xyz": f["xyz"], "x": p["x"]}
             for f, p in zip(frames, pts, strict=True)
@@ -773,10 +913,13 @@ def _run_ts_optimisation(job, work: Path) -> None:
     from . import tsopt
 
     base = [a for a in _args(job)[2:] if a != "--hess"]  # method, charge, spin, solvent...
+    # once one step needed the SCF rescue, the next ones (nearby geometries, same trouble) start
+    # with it: no failed SCF per step, and every energy of the optimisation on one surface
+    gentle: list[str] = []
 
     def run_xtb(extra: list[str]) -> str:
         proc = _run_low(  # noqa: S603 - fixed argument list
-            [binary("xtb"), "geom.xyz", *extra, *base],
+            [binary("xtb"), "geom.xyz", *extra, *base, *gentle],
             cwd=work,
             capture_output=True,
             text=True,
@@ -787,6 +930,8 @@ def _run_ts_optimisation(job, work: Path) -> None:
         )
         if proc.returncode != 0:
             raise RuntimeError(f"xtb failed during the TS search: {proc.stdout[-300:]}")
+        if not gentle and SCF_NOTE in proc.stdout:
+            gentle.extend(SCF_RESCUE)
         return proc.stdout
 
     o = job.options or {}
@@ -931,8 +1076,13 @@ def run_job(job_id) -> None:
         if job.kind == "xtb_confs":
             _run_confsearch(job, work)
             return
+        if job.kind == "xtb_scan" and (job.options or {}).get("grid"):
+            _run_grid_scan(job, work)
+            return
         if job.kind == "xtb_scan":
             (work / "scan.inp").write_text(scan_input(job.options or {}))
+        if (job.options or {}).get("constraints") and job.kind in ("xtb_opt", "xtb_hess"):
+            (work / "fix.inp").write_text(constraint_input(job.options["constraints"]))
         proc = _run_low(  # noqa: S603 - args are a fixed list built above
             _args(job),
             cwd=work,

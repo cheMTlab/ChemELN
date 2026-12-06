@@ -16,13 +16,22 @@ If the search fails (a scan or TS optimisation crashes, no candidate point gives
 saddle, or the saddle is a conformational one), a rescue round starts once: new attempts with
 other settings or slightly moved geometries, up to RESCUE_BUDGET seconds of calculations. A
 rescue never starts another rescue round.
+
+Settings of a search (in every job's options): depth "quick" (one TS attempt from a coarser
+scan, no rescue) or "thorough" (default); on_bonded "ask" (default: a reaction complex that
+formed a picked bond is flagged and the user decides) or "auto" (it is re-optimised as a complex
+straight away). A thorough search with a thread worker also starts the second candidate point
+as a spare, alongside the first: when the first is rejected, the spare is already running.
 """
 
 from __future__ import annotations
 
 import math
+import threading
 
-from . import compute
+from django.conf import settings
+
+from . import compute, reactpath
 from .models import ComputeJob, Mechanism
 
 IRC_STEP = 0.6  # Å, largest atomic displacement along the imaginary mode
@@ -49,6 +58,8 @@ BASE_KEYS = (
     "finder",
     "reaction",
     "reaction_title",
+    "depth",
+    "on_bonded",
 )
 
 
@@ -143,7 +154,7 @@ def _strategies(o: dict, scan: ComputeJob | None, best_xyz: str) -> list[tuple[s
                 {"ts_max_iter": 150},
             )
         )
-    if scan and scan.ensemble and len(scan.ensemble) > 2:
+    if scan and scan.ensemble and len(scan.ensemble) > 2 and not (scan.options or {}).get("grid"):
         energies = [f["energy_eh"] for f in scan.ensemble]
         k = max(range(1, len(energies) - 1), key=lambda i: energies[i])
         side = k + 1 if energies[k + 1] >= energies[k - 1] else k - 1
@@ -162,7 +173,7 @@ def rescue(job: ComputeJob, why: str) -> bool:
     already used up, budget spent, or nothing to try)."""
     o = job.options or {}
     finder = o.get("finder")
-    if not finder:
+    if not finder or o.get("depth") == "quick":
         return False
     used = int(o.get("rescue") or 0)
     if (
@@ -179,7 +190,10 @@ def rescue(job: ComputeJob, why: str) -> bool:
         scan = job
     elif o.get("scan_id"):
         scan = ComputeJob.objects.filter(id=o["scan_id"]).first()
-    if scan and scan.status == "done" and scan.ensemble:
+    if scan and scan.status == "done" and scan.ensemble and (scan.options or {}).get("grid"):
+        cands = (scan.results or {}).get("ts_candidates") or []
+        best_xyz = scan.ensemble[cands[0]]["xyz"] if cands else job.input_xyz
+    elif scan and scan.status == "done" and scan.ensemble:
         energies = [f["energy_eh"] for f in scan.ensemble]
         best_xyz = scan.ensemble[max(range(len(energies)), key=lambda i: energies[i])]["xyz"]
     else:
@@ -245,10 +259,28 @@ def after_scan(scan: ComputeJob) -> None:
         return
     n = len(scan.ensemble)
     r = scan.results or {}
-    default = max(range(n), key=lambda k: scan.ensemble[k]["energy_eh"])
-    cands = r.get("ts_candidates") or [int(r.get("ts_index", default))]
-    cands = [min(max(int(c), 1), n - 2) if n > 2 else int(c) for c in cands]
     _kind, atoms = compute.scan_atoms(o)
+    coords: list = []
+    if o.get("grid"):
+        # 2D scan: the saddle points of the map, each following the bond that changes most there
+        cands = [int(c) for c in r.get("ts_candidates") or []]
+        coords = r.get("candidate_bonds") or []
+        if not cands:
+            scan.options = {**o, "_ts_started": True}
+            scan.results = {
+                **r,
+                "finder_note": "The 2D scan shows no barrier between the start and the end: "
+                "no TS to look for at this level (or try other ranges).",
+            }
+            scan.save(update_fields=["options", "results"])
+            return
+        atoms = coords[0] if coords else atoms
+    else:
+        default = max(range(n), key=lambda k: scan.ensemble[k]["energy_eh"])
+        cands = r.get("ts_candidates") or [int(r.get("ts_index", default))]
+        cands = [min(max(int(c), 1), n - 2) if n > 2 else int(c) for c in cands]
+    if o.get("depth") == "quick":
+        cands, coords = cands[:1], coords[:1]
     opts = {
         "role": "ts",
         "auto_irc": True,
@@ -258,11 +290,75 @@ def after_scan(scan: ComputeJob) -> None:
         "bonds": o.get("bonds", []),
         "scan_id": str(scan.id),
         "candidates": cands,
+        "candidate_coords": coords,
         "attempt": 0,
     }
     _start_ts(scan.user, scan.title, _base(o), scan.ensemble[cands[0]]["xyz"], opts)
+    if len(cands) > 1 and spares_allowed(o):
+        spare = {**opts, "role": "ts_spare", "frame": cands[1], "attempt": 1}
+        if len(coords) > 1:
+            spare["ts_coordinate"] = coords[1]
+        _start_ts(scan.user, scan.title, _base(o), scan.ensemble[cands[1]]["xyz"], spare)
     scan.options = {**o, "_ts_started": True}
     scan.save(update_fields=["options"])
+
+
+# --- the spare: the next candidate point, optimised alongside the first -------------------
+# Rejected TS attempts took 38% of the compute of the 115-reaction benchmark, each tried only
+# after the previous one had failed. With a free worker the second candidate runs at the same
+# time; it is used only if the first is rejected. The worker saves a whole job when it ends, so
+# a running spare is never written to: the rejected TS carries the hand-over ("spare_takes_over")
+# and the lock keeps the hand-over and the spare's end from passing each other.
+
+_spare_lock = threading.Lock()
+
+
+def spares_allowed(o: dict) -> bool:
+    return (
+        o.get("depth", "thorough") == "thorough"
+        and getattr(settings, "CHEMTLAB_COMPUTE", "thread") == "thread"
+        and compute.MAX_PARALLEL >= 2
+    )
+
+
+def _promote(spare: ComputeJob) -> None:
+    spare.options = {**(spare.options or {}), "role": "ts"}
+    spare.save(update_fields=["options"])
+
+
+def _hand_to_spare(ts: ComputeJob, attempt: int) -> bool:
+    """The rejected TS hands over to the spare of this attempt, if one was started. True when
+    the spare takes over (now, if it has finished; when it finishes, otherwise)."""
+    o = ts.options or {}
+    with _spare_lock:
+        spare = ComputeJob.objects.filter(
+            options__finder=o.get("finder"),
+            options__role="ts_spare",
+            options__scan_id=o.get("scan_id"),
+            options__attempt=attempt,
+        ).first()
+        if spare is None:
+            return False
+        ts.options = {**(ts.options or {}), "spare_takes_over": str(spare.id)}
+        ts.save(update_fields=["options"])
+        finished = spare.status in ("done", "failed")
+        if finished:
+            _promote(spare)
+    if finished:
+        after_ts(spare)
+    return True
+
+
+def _spare_finished(job: ComputeJob) -> None:
+    with _spare_lock:
+        spare = ComputeJob.objects.filter(id=job.id).first()
+        if spare is None or (spare.options or {}).get("role") != "ts_spare":
+            return  # already handed over
+        waiting = ComputeJob.objects.filter(options__spare_takes_over=str(job.id)).exists()
+        if waiting:
+            _promote(spare)
+    if waiting:
+        after_ts(spare)
 
 
 def mode_moves_bonds(xyz: str, vectors: list[tuple], bonds: list[list[int]]) -> float:
@@ -291,6 +387,8 @@ def _retry_ts(ts: ComputeJob, why: str) -> bool:
     ts.save(update_fields=["options", "results"])
     if not scan or attempt >= len(cands):
         return rescue(ts, why.split(" Trying")[0])
+    if _hand_to_spare(ts, attempt):
+        return True
     nxt = cands[attempt]
     opts = {
         **{k: v for k, v in o.items() if not k.startswith("_")},
@@ -298,13 +396,42 @@ def _retry_ts(ts: ComputeJob, why: str) -> bool:
         "frame": nxt,
         "attempt": attempt,
     }
+    coords = o.get("candidate_coords") or []
+    if attempt < len(coords):
+        opts["ts_coordinate"] = coords[attempt]
     _start_ts(ts.user, ts.title, _base(o), scan.ensemble[nxt]["xyz"], opts)
     return True
+
+
+ABOVE_SCAN = 15.0  # kcal/mol: a TS this far above the scan's top is not the scanned reaction's
+
+
+def above_scan(ts: ComputeJob) -> float | None:
+    """How far (kcal/mol) the TS lies above the highest point of its relaxed scan (on a 2D map:
+    above the saddle it started from). The scan's top is close to an upper bound of the barrier
+    along that path; a TS far above it is another saddle point (vinylidene's 1,2-H shift
+    optimised onto an H loss 60 kcal/mol higher, in the benchmark)."""
+    o = ts.options or {}
+    scan = ComputeJob.objects.filter(id=o.get("scan_id")).first() if o.get("scan_id") else None
+    if ts.energy_eh is None or scan is None or not scan.ensemble:
+        return None
+    energies = [f.get("energy_eh") for f in scan.ensemble if f.get("energy_eh") is not None]
+    if not energies:
+        return None
+    frame = o.get("frame")
+    if (scan.options or {}).get("grid") and frame is not None and frame < len(scan.ensemble):
+        top = scan.ensemble[int(frame)].get("energy_eh") or max(energies)
+    else:
+        top = max(energies)
+    return (ts.energy_eh - top) * 627.509
 
 
 def after_ts(ts: ComputeJob) -> None:
     o = ts.options or {}
     r = ts.results or {}
+    if o.get("role") == "ts_spare":
+        _spare_finished(ts)
+        return
     if o.get("_irc_started"):
         return
     if ts.status == "failed":
@@ -330,6 +457,18 @@ def after_ts(ts: ComputeJob) -> None:
                 "finder_note": why + " No more candidates: try another scan range or approach.",
             }
             ts.save(update_fields=["options", "results"])
+        return
+    above = above_scan(ts)
+    if above is not None and above > ABOVE_SCAN:
+        why = (
+            f"The optimised TS lies {above:.0f} kcal/mol above the highest point of the scan: "
+            "the optimiser went to another, higher saddle point."
+        )
+        if _retry_ts(ts, why + " Trying the next candidate point of the scan."):
+            return
+        ts.options = {**(ts.options or {}), "role": "ts"}
+        ts.results = {**(ts.results or {}), "finder_note": why + " No more candidates."}
+        ts.save(update_fields=["options", "results"])
         return
     g98 = (ts.files or {}).get("normal-modes.g98.out", "")
     modes = [m for m in compute.parse_g98_modes(g98) if m["freq"] < -10]
@@ -373,6 +512,9 @@ def after_ts(ts: ComputeJob) -> None:
     ts.save(update_fields=["options"])
 
 
+_sides_lock = threading.Lock()
+
+
 def after_irc(job: ComputeJob) -> None:
     o = job.options or {}
     ts_id = o.get("irc_of")
@@ -381,15 +523,51 @@ def after_irc(job: ComputeJob) -> None:
     sides = list(ComputeJob.objects.filter(options__irc_of=ts_id))
     if len(sides) < 2 or any(s.status not in ("done", "failed") for s in sides):
         return
-    ts = ComputeJob.objects.filter(id=ts_id).first()
-    if ts is None or (ts.results or {}).get("profile_mechanism"):
-        return
+    with _sides_lock:
+        # both sides end close together (in inline mode the second runs inside the first's
+        # chain): only the first caller goes on, or the TS would be judged (and retried) twice
+        ts = ComputeJob.objects.filter(id=ts_id).first()
+        if ts is None or (ts.options or {}).get("_sides_judged"):
+            return
+        ts.options = {**(ts.options or {}), "_sides_judged": True}
+        ts.save(update_fields=["options"])
     done = [s for s in sides if s.status == "done"]
     bonds = o.get("bonds") or []
     rc = pc = None
+    check = None
     if len(done) == 2:
-        if bonds:
-            # the reaction complex has the forming bond(s) still long
+        ref = reference_geometry(ts)
+        if bonds and ref:
+            # told apart by their bonds: the complex keeps the picked pairs as at the start
+            a, b = done
+            check = reactpath.classify_sides(
+                ref, a.result_xyz or a.input_xyz, b.result_xyz or b.input_xyz, bonds
+            )
+            rc, pc = (a, b) if check["rc"] == "a" else (b, a)
+            freq = abs(((ts.results or {}).get("imaginary_freqs") or [0])[0])
+            unchanged = not any(q["change"] for q in check.get("rc_pairs", []))
+            if same_sides(check) and (freq < SOFT_MODE or unchanged):
+                # e.g. a rotor in a loose complex: both minimisations run on to the same side
+                why = (
+                    f"Both sides of this saddle point ({freq:.0f}i cm⁻¹) end in the same structure "
+                    "by the bonds you picked"
+                    + (
+                        " (no picked bond changed): a conformational change, not the reaction's TS."
+                        if unchanged
+                        else ": a soft conformational mode, not the reaction's TS."
+                    )
+                )
+                if _retry_ts(ts, why + " Trying the next candidate point of the scan."):
+                    return
+                ts.options = {**(ts.options or {}), "role": "ts"}
+                ts.results = {
+                    **(ts.results or {}),
+                    "finder_note": why + " No more candidates: the reaction may have no barrier "
+                    "at this level (it runs downhill from the complex).",
+                }
+                ts.save(update_fields=["options", "results"])
+        elif bonds:
+
             def stretch(j):
                 return sum(_distance(j.result_xyz or j.input_xyz, b) for b in bonds)
 
@@ -435,7 +613,7 @@ def after_irc(job: ComputeJob) -> None:
         species.append(
             {
                 "id": "pc",
-                "label": "product",
+                "label": "intermediate" if check and check["pc_unchanged"] else "product",
                 "kind": "int",
                 "terms": [{"job": str(pc.id), "coef": 1}],
             }
@@ -448,8 +626,230 @@ def after_irc(job: ComputeJob) -> None:
         "profile_mechanism": str(mech.id),
         "irc_rc": str(rc.id) if rc else None,
         "irc_pc": str(pc.id) if pc else None,
+        **({"irc_check": check} if check else {}),
     }
     ts.save(update_fields=["results"])
+    if check and check.get("rc_changed") and o.get("on_bonded") == "auto":
+        # the user chose not to be asked: re-optimise the complex with the bonds held apart
+        start_keep_complex(ts, auto=True)
+
+
+SOFT_MODE = 100.0  # cm⁻¹: below this a saddle whose two sides agree is a soft mode, not the TS
+
+
+def same_sides(check: dict) -> bool:
+    """Both sides of the TS made the same changes to the picked bonds."""
+    a = [p["change"] for p in check.get("rc_pairs", [])]
+    return bool(a) and a == [p["change"] for p in check.get("pc_pairs", [])]
+
+
+def reference_geometry(ts: ComputeJob) -> str:
+    """The structure the search started from (before any bond changed): the scan's start, or
+    the reference given with a TS guess."""
+    o = ts.options or {}
+    if o.get("reference_xyz"):
+        return o["reference_xyz"]
+    if o.get("scan_id"):
+        scan = ComputeJob.objects.filter(id=o["scan_id"]).first()
+        if scan:
+            return scan.input_xyz
+    finder = o.get("finder")
+    if finder:
+        first = (
+            ComputeJob.objects.filter(options__finder=finder, options__role="scan")
+            .order_by("created_at")
+            .first()
+        )
+        if first:
+            return first.input_xyz
+    return ""
+
+
+# --- keeping a reaction complex a complex -------------------------------------------------
+
+HOLD_MARGIN = 0.5  # Å beyond the TS for a forming bond that closed on the complex side
+
+
+def hold_constraints(ts: ComputeJob, rc: ComputeJob) -> list[dict]:
+    """Distances that keep the complex from bonding: each picked bond that the complex formed
+    is held HOLD_MARGIN Å longer than in the TS (at least past bonding distance); each picked
+    bond it broke is held at its length in the starting structure."""
+    check = (ts.results or {}).get("irc_check") or {}
+    ref = reference_geometry(ts)
+    sym_t, pos_t = reactpath.parse_xyz(ts.result_xyz or ts.input_xyz)
+    sym_r, pos_r = reactpath.parse_xyz(ref) if ref else (sym_t, pos_t)
+    out = []
+    for p in check.get("rc_changed", []):
+        a, b = p["atoms"]
+        if p["change"] == "formed":
+            bond_len = reactpath.RADII.get(sym_t[a], 0.8) + reactpath.RADII.get(sym_t[b], 0.8)
+            value = max(math.dist(pos_t[a], pos_t[b]) + HOLD_MARGIN, 1.4 * bond_len)
+        else:
+            value = math.dist(pos_r[a], pos_r[b])
+        out.append({"atoms": [a, b], "value": round(value, 3)})
+    return out
+
+
+def start_keep_complex(ts: ComputeJob, auto: bool = False) -> ComputeJob | None:
+    """Re-optimise the reaction complex with the bonds it wrongly formed held apart: first held
+    (xtb_opt with constraints), then released; if it bonds again, the held structure is kept."""
+    r = ts.results or {}
+    rc = ComputeJob.objects.filter(id=r.get("irc_rc")).first()
+    cons = hold_constraints(ts, rc) if rc else []
+    if not rc or not cons:
+        return None
+    # saved first: in inline mode (tests, benchmarks) the whole chain runs inside _chain
+    ts.results = {**r, "rc_fix": {"status": "running", "constraints": cons, "auto": auto}}
+    ts.save(update_fields=["results"])
+    # held from the structure the search started from: the bonds are near their held lengths
+    # there already, so the optimiser need not pull a bonded product apart (which can derail
+    # the SCF); the collapsed complex only if there is no such structure
+    ref = reference_geometry(ts)
+    start = (
+        ref
+        if ref
+        and len(reactpath.parse_xyz(ref)[0])
+        == len(reactpath.parse_xyz(rc.result_xyz or rc.input_xyz)[0])
+        else ""
+    )
+    _wf, jobs = _chain(
+        ts.user,
+        [
+            {
+                "kind": "xtb_opt",
+                "xyz": start or rc.result_xyz or rc.input_xyz,
+                "options": {
+                    "role": "rc_hold",
+                    "fix_of": str(ts.id),
+                    "independent": True,
+                    "constraints": cons,
+                    "level": "normal",
+                    "bonds": (ts.options or {}).get("bonds") or [],
+                },
+            }
+        ],
+        ts.title,
+        _base(ts.options or {}),
+    )
+    return jobs[0]
+
+
+def _rc_still_bonded(ts: ComputeJob, xyz: str) -> list[dict]:
+    ref = reference_geometry(ts)
+    bonds = (ts.options or {}).get("bonds") or []
+    if not ref or not bonds:
+        return []
+    return [p for p in reactpath.pair_states(ref, xyz, bonds) if p["change"]]
+
+
+def after_keep_complex(job: ComputeJob) -> None:
+    o = job.options or {}
+    ts = ComputeJob.objects.filter(id=o.get("fix_of")).first()
+    if ts is None:
+        return
+    role = o.get("role")
+    base = _base(o)
+    fix = dict((ts.results or {}).get("rc_fix") or {})
+    if job.status != "done":
+        fix.update(status="failed", note=f"The re-optimisation failed: {job.error}")
+        ts.results = {**(ts.results or {}), "rc_fix": fix}
+        ts.save(update_fields=["results"])
+        return
+    geom = job.result_xyz or job.input_xyz
+    if role == "rc_hold":
+        # released: a free optimisation + frequencies from the held structure
+        _chain(
+            job.user,
+            [{"kind": "xtb_hess", "xyz": geom, "options": {**_fix_opts(o), "role": "rc_free"}}],
+            job.title,
+            base,
+        )
+    elif role == "rc_free":
+        if _rc_still_bonded(ts, geom):
+            # no complex minimum at this level: keep the held structure (frequencies with the
+            # distances still held)
+            held = ComputeJob.objects.filter(
+                options__fix_of=str(ts.id), options__role="rc_hold"
+            ).first()
+            _chain(
+                job.user,
+                [
+                    {
+                        "kind": "xtb_hess",
+                        "xyz": held.result_xyz if held else job.input_xyz,
+                        "options": {
+                            **_fix_opts(o),
+                            "role": "rc_held",
+                            "constraints": held.options.get("constraints") if held else [],
+                            "verify": False,
+                        },
+                    }
+                ],
+                job.title,
+                base,
+            )
+        else:
+            _adopt_complex(ts, job, "Re-optimised as a complex: it stays unbonded without help.")
+    elif role == "rc_held":
+        cons = o.get("constraints") or []
+        held = ", ".join(
+            f"{c['atoms'][0] + 1}···{c['atoms'][1] + 1} at {c['value']:.2f} Å" for c in cons
+        )
+        _adopt_complex(
+            ts,
+            job,
+            "No complex minimum at this level: released, it bonds again. Kept with "
+            f"{held} held (its frequencies include the held distances).",
+        )
+
+
+def _fix_opts(o: dict) -> dict:
+    return {
+        "fix_of": o.get("fix_of"),
+        "independent": True,
+        "level": "tight",
+        "bonds": o.get("bonds") or [],
+    }
+
+
+def _adopt_complex(ts: ComputeJob, job: ComputeJob, note: str) -> None:
+    """Use this structure as the reaction complex of the search (profile included)."""
+    r = dict(ts.results or {})
+    old = ComputeJob.objects.filter(id=r.get("irc_rc")).first()
+    if old:
+        old.options = {**(old.options or {}), "species": "rc_replaced"}
+        old.save(update_fields=["options"])
+    job.options = {**(job.options or {}), "species": "rc"}
+    job.save(update_fields=["options"])
+    if (
+        job.energy_eh is not None
+        and ts.energy_eh is not None
+        and job.options.get("constraints")
+        and job.energy_eh > ts.energy_eh
+    ):
+        note += (
+            " The held complex lies above the TS: at this level the reaction has no barrier "
+            "from the complex (it runs downhill once the partners meet)."
+        )
+    check = dict(r.get("irc_check") or {})
+    check["rc_changed_before"] = check.get("rc_changed", [])
+    check["rc_changed"] = []
+    r.update(
+        irc_rc=str(job.id),
+        irc_check=check,
+        rc_fix={**(r.get("rc_fix") or {}), "status": "done", "note": note, "job": str(job.id)},
+    )
+    ts.results = r
+    ts.save(update_fields=["results"])
+    mech = Mechanism.objects.filter(id=r.get("profile_mechanism")).first()
+    if mech:
+        data = dict(mech.data or {})
+        for sp in data.get("species", []):
+            if sp.get("id") == "rc":
+                sp["terms"] = [{"job": str(job.id), "coef": 1}]
+                sp["label"] = "reaction complex"
+        mech.data = data
+        mech.save(update_fields=["data"])
 
 
 def on_finished(job: ComputeJob) -> None:
@@ -463,6 +863,8 @@ def on_finished(job: ComputeJob) -> None:
         after_ts(job)
     elif job.kind == "xtb_hess" and o.get("irc_of"):
         after_irc(job)
+    elif o.get("fix_of"):
+        after_keep_complex(job)
 
 
 def original_request(jobs: list) -> dict | None:
@@ -485,6 +887,8 @@ def original_request(jobs: list) -> dict | None:
         "solvent": o.get("solvent") or "",
         "method": o.get("method") or "gfn2",
         "bonds": o.get("bonds") or [],
+        "depth": o.get("depth") or "thorough",
+        "on_bonded": o.get("on_bonded") or "ask",
         "reactants": [
             {
                 "xyz": j.input_xyz,
@@ -525,6 +929,7 @@ def original_request(jobs: list) -> dict | None:
         scan_start=o.get("scan_start"),
         scan_end=o.get("scan_end"),
         steps=int(o.get("scan_steps", 20)),
+        grid=o.get("grid") or None,
     )
     return req
 
@@ -594,6 +999,7 @@ def status(finder: str, user) -> dict:
             and (
                 any(j.status == "failed" for j in jobs)
                 or bool(ts and (ts.results or {}).get("finder_note"))
+                or any((j.results or {}).get("finder_note") for j in jobs if j.kind == "xtb_scan")
             )
         ),
         "rescue": {
@@ -603,4 +1009,41 @@ def status(finder: str, user) -> dict:
         },
         "ts_id": str(ts.id) if ts else None,
         "request": original_request(jobs),
+        "check": _check_summary(ts),
+        "rc_fix": (ts.results or {}).get("rc_fix") if ts else None,
+        "next_step": _next_step(ts, jobs),
+    }
+
+
+def _check_summary(ts) -> dict | None:
+    """What the bond check found on the two sides of the TS, for the page."""
+    c = (ts.results or {}).get("irc_check") if ts else None
+    if not c:
+        return None
+    return {
+        "rc_bonded": c.get("rc_changed", []),
+        "rc_bonded_before": c.get("rc_changed_before", []),
+        "intermediate": c.get("pc_unchanged", []),
+        "extra_rc": c.get("extra_rc", []),
+        "extra_pc": c.get("extra_pc", []),
+        "pc_fragments": c.get("pc_fragments"),
+    }
+
+
+def _next_step(ts, jobs) -> dict | None:
+    """A new search can start from the product side (an intermediate when picked bonds are
+    still to change): its geometry, the bonds left, and whether it is one molecule or more."""
+    r = (ts.results or {}) if ts else {}
+    pc = next((j for j in jobs if str(j.id) == r.get("irc_pc") and j.status == "done"), None)
+    if pc is None:
+        return None
+    c = r.get("irc_check") or {}
+    o = pc.options or {}
+    return {
+        "job": str(pc.id),
+        "intermediate": bool(c.get("pc_unchanged")),
+        "pairs": [p["atoms"] for p in c.get("pc_unchanged", [])],
+        "fragments": c.get("pc_fragments") or 1,
+        "charge": int(o.get("charge", 0)),
+        "multiplicity": int(o.get("multiplicity", 1)),
     }

@@ -23,6 +23,13 @@ SOFT_MODES = 4
 SPURIOUS = -2e-4  # clearly negative curvature (Eh/bohr²), for the step log
 # a 30i cm⁻¹ methyl rotor is only ~ -3e-5 Eh/bohr² in Cartesian units
 CLEANUP = -8e-6
+# Giving up early. In the 115-reaction benchmark most TS runs that ended rejected had slid into a
+# minimum: no negative curvature for their last 20+ steps, while they ran on to the 120-150 step
+# cap. Runs that ended as good TSs keep their negative mode. Stop after this many such steps:
+LOST_STEPS = 30
+# (Stopping when the followed mode's overlap with the reaction coordinate stays small was tried
+# and dropped: in the benchmark it cut short runs that went on to good TSs. The overlap is kept
+# in the step log, "coordinate_overlap", for a better rule later.)
 
 
 def read_xyz(text: str) -> tuple[list[str], np.ndarray]:
@@ -192,6 +199,8 @@ def optimise_ts(
     first_converged = None
     it = 0
     since_hess = 0
+    lost = 0
+    stopped = ""
     for it in range(1, max_iter + 1):
         geom = write_xyz(sym, (x * BOHR).reshape(-1, 3), f"TS optimisation step {it}")
         (work / "geom.xyz").write_text(geom, encoding="utf-8")
@@ -224,6 +233,10 @@ def optimise_ts(
         dx = v @ dx_int
         xmax = float(np.max(np.abs(dx)))
         n_neg = int(np.sum(b_all < SPURIOUS))
+        lost = lost + 1 if n_neg == 0 else 0
+        overlap = None
+        if exact and coordinate:
+            overlap = float(abs(follow @ coordinate_direction(x, coordinate)))
         trace.append(
             {
                 "step": it,
@@ -233,6 +246,7 @@ def optimise_ts(
                 "max_step": xmax,
                 "negative_modes": n_neg,
                 "mode_eigenvalue": float(b_k),
+                **({"coordinate_overlap": round(overlap, 3)} if overlap is not None else {}),
             }
         )
         log.append(
@@ -265,9 +279,17 @@ def optimise_ts(
                 continue
             converged = True
             break
+        if lost >= LOST_STEPS and first_converged is None:
+            stopped = (
+                f"Stopped early: no negative curvature for {lost} steps (the optimiser slid "
+                "into a minimum, there is no saddle point near this guess)."
+            )
+            break
         x_old, g_old = x.copy(), g.copy()
         x = x + dx
-    note = ""
+    note = stopped
+    if stopped:
+        log.append("  " + stopped)
     if not converged and first_converged is not None:
         # the clean-up of a leftover soft mode did not converge: keep the converged TS
         x, converged = first_converged[0], True
@@ -277,6 +299,7 @@ def optimise_ts(
     return {
         "xyz": final,
         "converged": converged,
+        "stopped_early": bool(stopped),
         "note": note,
         "iterations": it,
         "trace": trace,
