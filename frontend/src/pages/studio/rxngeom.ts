@@ -191,3 +191,46 @@ export function placeBeside(existing: Vec[], frag: Vec[], k: number): Vec[] {
   const target = add(c0, mul(dirs[k % dirs.length], r0 + r1 + 2.5))
   return frag.map((p) => add(sub(p, c1), target))
 }
+
+/** Separate molecules in a structure (atoms joined by bonds), from covalent radii. */
+export function fragments(sym: string[], pos: Vec[]): number[][] {
+  const n = sym.length
+  const seen = new Array<boolean>(n).fill(false)
+  const out: number[][] = []
+  for (let s = 0; s < n; s++) {
+    if (seen[s]) continue
+    const part: number[] = []
+    const stack = [s]
+    seen[s] = true
+    while (stack.length) {
+      const i = stack.pop()!
+      part.push(i)
+      for (let j = 0; j < n; j++) {
+        if (seen[j]) continue
+        const r = (RADII[sym[i]] ?? 0.8) + (RADII[sym[j]] ?? 0.8)
+        if (dist(pos[i], pos[j]) < 1.25 * r) { seen[j] = true; stack.push(j) }
+      }
+    }
+    out.push(part.sort((a, b) => a - b))
+  }
+  return out
+}
+
+/** The structure with each fragment moved by hand (rotation about its own centre, then a shift). */
+export function moveFragments(pos: Vec[], frags: number[][], moves: Move[]): Vec[] {
+  const out = pos.slice()
+  frags.forEach((f, k) => {
+    const m = moves[k]
+    if (!m) return
+    const moved = transformFragment(f.map((i) => pos[i]), m)
+    f.forEach((i, t) => { out[i] = moved[t] })
+  })
+  return out
+}
+
+/** Shift that brings atoms a and b to distance d by moving b's side along a→b. */
+export function shiftToDistance(pos: Vec[], a: number, b: number, d: number): Vec {
+  const v = sub(pos[b], pos[a])
+  const now = Math.hypot(...v) || 1
+  return mul(v, (d - now) / now)
+}

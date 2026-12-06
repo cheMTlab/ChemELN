@@ -282,11 +282,21 @@ The choice is remembered and applies to every profile. Low-frequency modes make 
 ## Find a TS: results, editing and re-running
 In **Your calculations**, a TS search is one coloured reaction card. **Energy profile and structures** opens what the search page shows at the end:
 - the reaction complex, TS (with its imaginary mode animated) and product side by side;
-- the profile.
+- the profile;
+- the **scan profile**: energy against the scan, in scan order. Points the TS search tried are white.
 
-**Edit and re-run** reopens the search's settings with everything filled in. You can change:
-- where to start: the original geometry, the reaction complex found, or the TS found refined directly;
-- each bond's scan range and the number of scan points;
+**Pick your own TS guess from the scan.** If no clean TS came out, or you don't trust the one found, tap the highest point of the scan (or any point nearer the top) to see it in 3D with the bond lengths. Then:
+- **Use as TS guess and optimise**: P-RFO from that point, checked for one imaginary mode, then followed down to both sides;
+- **Edit this point first**: opens it in Edit and re-run.
+
+If the highest point is at the start or end of the scan, the real top may lie beyond it, so extend the scan range.
+
+**Edit and re-run** reopens the search with everything filled in and the start structure in 3D, with the same tools as when you set it up:
+- where to start: the original geometry, the reaction complex found, the TS found (refined directly) or a scan point;
+- **Move a piece**: tap an atom to choose its molecule, then shift or turn it;
+- **Change the bonds** (or the dihedral): tap the atoms again;
+- a slider per bond between two pieces brings them to the distance you want;
+- each bond's scan range (it starts from the distance in the structure unless you type another) and the number of scan points;
 - level (GFN2/GFN1), solvent, charge and spin.
 
 Finished reactant calculations are reused when nothing that affects them changed. The new search is a new card; the old one stays.
