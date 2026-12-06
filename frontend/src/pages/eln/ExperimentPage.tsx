@@ -36,6 +36,8 @@ import {
   IconSignature,
   IconTrash,
   IconMapPin,
+  IconDeviceMobile,
+  IconRoute,
 } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -205,6 +207,23 @@ export default function ExperimentPage() {
             <Button variant={gathering ? 'filled' : 'light'} color="cyan" leftSection={<IconMapPin size={16} />} onClick={toggleGather}>
               Gather reagents
             </Button>
+          )}
+          {linked.length > 0 && (
+            <Menu position="bottom-end" shadow="md" width={250}>
+              <Menu.Target>
+                <Button variant="light" color="teal" leftSection={<IconRoute size={16} />} rightSection={<IconChevronDown size={14} />}>Pick-up round</Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Label>{linked.length} bottles, shortest way on the lab maps</Menu.Label>
+                <Menu.Item leftSection={<IconDeviceMobile size={15} />} onClick={async () => {
+                  try {
+                    await post(`/api/experiments/${id}/send-pick-list/`)
+                    notifyOk('Sent: open CheMTlab on your phone (Phone home or the bell) to start')
+                  } catch (err) { notifyError(err) }
+                }}>Send to my phone</Menu.Item>
+                <Menu.Item leftSection={<IconRoute size={15} />} onClick={() => navigate(`/pick/${id}`)}>Start here</Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
           )}
           <Button variant="default" onClick={() => setCloning(true)}>Clone</Button>
           {e.reaction_smiles && canWrite && (

@@ -459,6 +459,67 @@ class ExperimentViewSet(viewsets.ModelViewSet):
         """Rule-based hazard warnings for the reaction (GHS data, structures, conditions)."""
         return Response(safety.assess(self.get_object()))
 
+    @action(detail=True, methods=["get"], url_path="pick-list")
+    def pick_list(self, request, pk=None):
+        """The bottles this reaction needs, in the order that walks least on the lab maps (in
+        the table's order when the maps are not set up). Each stop lists other bottles of the
+        same compound, for when this one is not found."""
+        from apps.inventory.models import USABLE_STATUSES
+        from apps.inventory.views import visible_containers
+        from apps.labs.route import plan
+
+        exp = self.get_object()
+        rows = (
+            exp.components.exclude(role=ComponentRole.PRODUCT)
+            .filter(container__isnull=False)
+            .select_related("compound", "container__location", "container__status_by")
+            .order_by("step", "position")
+        )
+        out = plan(list(rows), request.user)
+        picked = {s["container"]["id"] for s in out["stops"]}
+        for s in out["stops"]:
+            cid = s["container"]["compound"]
+            others = (
+                visible_containers(request.user)
+                .filter(compound_id=cid, status__in=USABLE_STATUSES, trashed_at__isnull=True)
+                .exclude(id__in=picked)
+                .select_related("location")[:3]
+                if cid
+                else []
+            )
+            s["others"] = [
+                {
+                    "id": str(o.id),
+                    "place": " · ".join(
+                        x for x in [o.location.path if o.location_id else "", o.compartment] if x
+                    ),
+                    "amount": f"{o.amount.normalize()} {o.unit}",
+                    "label_code": o.label_code,
+                }
+                for o in others
+            ]
+        unlinked = exp.components.exclude(role=ComponentRole.PRODUCT).filter(container__isnull=True)
+        out["unlinked"] = [c.name for c in unlinked if c.name]
+        out["experiment"] = {"id": str(exp.id), "code": exp.code, "title": exp.title}
+        return Response(out)
+
+    @action(detail=True, methods=["post"], url_path="send-pick-list")
+    def send_pick_list(self, request, pk=None):
+        """Put the pick-up round on your phone: a notification that opens it there."""
+        from apps.notifications.services import notify
+
+        exp = self.get_object()
+        n = exp.components.exclude(role=ComponentRole.PRODUCT).filter(container__isnull=False)
+        notify(
+            request.user,
+            "pick_list",
+            f"Pick up {n.count()} bottles for {exp.code}",
+            exp.title,
+            url=f"/pick/{exp.id}",
+            email=False,
+        )
+        return Response({"url": f"/pick/{exp.id}"})
+
     @action(detail=True, methods=["get"])
     def cost(self, request, pk=None):
         """Reagent costs (bottle used, else cheapest known price) and cost per gram of product."""

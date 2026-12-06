@@ -10,6 +10,13 @@ $env:DATABASE_URL = "sqlite:///$((Join-Path $data 'dev.sqlite3') -replace '\\','
 $env:CHEMTLAB_MEDIA_ROOT = Join-Path $data 'media'
 $env:CHEMTLAB_BACKUP_DIR = Join-Path $data 'backups'
 $env:DJANGO_DEBUG = 'true'
+# dev.ps1 -Phone: the frontend passes the phone's Host header (this PC's Wi-Fi address) through
+if ($env:CHEMTLAB_DEV_PHONE -eq '1') {
+  $lan = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { $_.PrefixOrigin -in 'Dhcp', 'Manual' -and $_.IPAddress -notlike '169.254.*' } |
+    Select-Object -ExpandProperty IPAddress
+  $env:DJANGO_ALLOWED_HOSTS = (@('localhost', '127.0.0.1') + $lan) -join ','
+}
 # CAS numbers / names not in your inventory are looked up in PubChem (only that term is sent).
 # Set to 'false' to keep every lookup on this machine.
 if (-not $env:CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS) { $env:CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS = 'true' }

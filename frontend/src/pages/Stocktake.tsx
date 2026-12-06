@@ -19,7 +19,7 @@ import {
 import { IconCheck, IconQuestionMark, IconX } from '@tabler/icons-react'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { api, post } from '../api/client'
 import BarcodeScanner from '../components/BarcodeScanner'
@@ -41,7 +41,8 @@ function load(): { location: string | null; codes: string[] } {
 
 export default function Stocktake() {
   const navigate = useNavigate()
-  const [mode, setMode] = useState('lookup')
+  const [params] = useSearchParams()
+  const [mode, setMode] = useState(params.get('mode') === 'stocktake' ? 'stocktake' : 'lookup')
   const [input, setInput] = useState('')
   const [lookupMsg, setLookupMsg] = useState<string | null>(null)
   const saved = load()

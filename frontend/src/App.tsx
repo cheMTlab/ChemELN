@@ -16,6 +16,8 @@ const PlatePage = lazy(() => import('./pages/bio/Plates').then((m) => ({ default
 const Registry = lazy(() => import('./pages/bio/Registry'))
 const ContainerDetail = lazy(() => import('./pages/ContainerDetail'))
 const ExperimentPage = lazy(() => import('./pages/eln/ExperimentPage'))
+const PickRound = lazy(() => import('./pages/eln/PickRound'))
+const PhoneHome = lazy(() => import('./pages/PhoneHome'))
 const LabBooks = lazy(() => import('./pages/eln/LabBooks'))
 const LabBookPage = lazy(() => import('./pages/eln/LabBooks').then((m) => ({ default: m.LabBookPage })))
 const Notebook = lazy(() => import('./pages/eln/Notebook'))
@@ -75,6 +77,8 @@ export default function App() {
         <Route path="eln" element={<Notebook />} />
         <Route path="eln/compare" element={<Compare />} />
         <Route path="eln/:id" element={<ExperimentPage />} />
+        <Route path="pick/:id" element={<PickRound />} />
+        <Route path="phone" element={<PhoneHome />} />
         <Route path="screening" element={<Campaigns />} />
         <Route path="screening/:id" element={<CampaignPage />} />
         <Route path="bio" element={<Registry />} />

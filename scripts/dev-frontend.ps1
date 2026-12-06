@@ -2,4 +2,5 @@
 $repo = Split-Path -Parent $PSScriptRoot
 $env:VITE_API_PROXY = 'http://localhost:8765'
 Set-Location (Join-Path $repo 'frontend')
-npm run dev
+# dev.ps1 -Phone: listen on the local network too, so a phone on the same Wi-Fi can open it
+if ($env:CHEMTLAB_DEV_PHONE -eq '1') { npm run dev -- --host } else { npm run dev }

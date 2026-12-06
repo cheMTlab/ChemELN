@@ -331,3 +331,42 @@ a.mantine-Card-root:hover,
   outline: 2px dashed var(--mantine-color-teal-5);
   outline-offset: -2px;
 }
+
+/* Phone app: tabs along the bottom (below the "sm" breakpoint, where the sidebar is a menu) */
+.ct-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 150;
+  display: flex;
+  justify-content: space-around;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px);
+  border-top: 1px solid #e9ecef;
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+}
+.ct-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 0 4px;
+  border-radius: 10px;
+  color: #868e96;
+  font-size: 11px;
+  font-weight: 500;
+  -webkit-tap-highlight-color: transparent;
+}
+.ct-tab[data-active] {
+  color: #1c7ed6;
+}
+@media (max-width: 47.99em) {
+  .mantine-AppShell-main {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  .ct-fab {
+    bottom: calc(84px + env(safe-area-inset-bottom)) !important;
+  }
+}

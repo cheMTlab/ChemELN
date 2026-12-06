@@ -183,15 +183,18 @@ def item_stats(items: list[MapItem], containers, q: str = "") -> dict:
     return out
 
 
-def where_is(location: Location) -> dict | None:
+def where_is(location: Location, items=None, maps=None) -> dict | None:
     """The way to an inventory place on the maps: building › floor › lab › cabinet.
 
     The storage item drawn closest to the place wins (a shelf inside a drawn cabinet leads to the
-    cabinet); what is left of the path (the shelf) is returned as `rest`.
+    cabinet); what is left of the path (the shelf) is returned as `rest`. `items` and `maps`
+    (storage items and maps with a place) can be passed in when many places are looked up.
     """
     path = location.path
     best = None
-    for it in MapItem.objects.filter(storage__isnull=False).select_related("storage", "map"):
+    if items is None:
+        items = MapItem.objects.filter(storage__isnull=False).select_related("storage", "map")
+    for it in items:
         sp = it.storage.path
         if (path == sp or path.startswith(sp + PATH_SEPARATOR)) and (
             best is None or len(sp) > len(best.storage.path)
@@ -201,7 +204,11 @@ def where_is(location: Location) -> dict | None:
         # no drawn cabinet: fall back to the lab whose inventory place holds it
         maps = [
             m
-            for m in LabMap.objects.filter(location__isnull=False).select_related("location")
+            for m in (
+                maps
+                if maps is not None
+                else LabMap.objects.filter(location__isnull=False).select_related("location")
+            )
             if path == m.location.path or path.startswith(m.location.path + PATH_SEPARATOR)
         ]
         if not maps:
@@ -211,7 +218,14 @@ def where_is(location: Location) -> dict | None:
     else:
         target_map, rest_from, item_id = best.map, best.storage.path, best.id
 
-    # walk up: a map's parent, or the floor plan whose room opens it
+    trail = trail_to(target_map, item_id)
+    rest = path[len(rest_from) :].lstrip(" /")
+    return {"trail": trail, "rest": rest, "path": path}
+
+
+def trail_to(target_map: LabMap, item_id=None) -> list[dict]:
+    """Building › floor › lab down to a map: a map's parent, or the floor plan whose room opens
+    it. Each step names the item that leads on (the room's door), the last one `item_id`."""
     trail = [{"map": str(target_map.id), "name": target_map.name, "item": item_id and str(item_id)}]
     node, seen = target_map, {target_map.id}
     while True:
@@ -224,5 +238,4 @@ def where_is(location: Location) -> dict | None:
         seen.add(parent.id)
         trail.insert(0, {"map": str(parent.id), "name": parent.name, "item": via and str(via)})
         node = parent
-    rest = path[len(rest_from) :].lstrip(" /")
-    return {"trail": trail, "rest": rest, "path": path}
+    return trail

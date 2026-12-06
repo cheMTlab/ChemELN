@@ -33,6 +33,8 @@ import {
   IconFlask,
   IconGridDots,
   IconHome,
+  IconDeviceMobile,
+  IconMenu2,
   IconInbox,
   IconLogout,
   IconNotebook,
@@ -340,6 +342,27 @@ export default function Layout({ config }: { config: InstanceConfig }) {
         </Box>
         <AssistantFab isStaff={!!me.data?.is_staff} />
       </AppShell.Main>
+      {/* the phone app: tabs along the bottom of the screen */}
+      <Box component="nav" hiddenFrom="sm" className="ct-tabbar ct-noprint" aria-label="Phone tabs">
+        {[
+          { to: '/phone', label: 'Home', icon: <IconDeviceMobile size={22} stroke={1.7} /> },
+          { to: '/stocktake', label: 'Scan', icon: <IconBarcode size={22} stroke={1.7} /> },
+          { to: '/inventory', label: 'Find', icon: <IconSearch size={22} stroke={1.7} />, match: ['/containers'] },
+          ...(config.features?.lab_maps !== false ? [{ to: '/labs', label: 'Map', icon: <IconMap2 size={22} stroke={1.7} /> }] : []),
+        ].map((t) => {
+          const on = pathname === t.to || pathname.startsWith(t.to + '/') || (t.to === '/phone' && pathname.startsWith('/pick/')) || (t.match ?? []).some((m) => pathname.startsWith(m))
+          return (
+            <UnstyledButton key={t.to} component={RouterLink} to={t.to} onClick={close} className="ct-tab" data-active={on || undefined} aria-current={on ? 'page' : undefined}>
+              {t.icon}
+              <span>{t.label}</span>
+            </UnstyledButton>
+          )
+        })}
+        <UnstyledButton className="ct-tab" onClick={toggle} data-active={opened || undefined} aria-expanded={opened}>
+          <IconMenu2 size={22} stroke={1.7} />
+          <span>Menu</span>
+        </UnstyledButton>
+      </Box>
     </AppShell>
   )
 }

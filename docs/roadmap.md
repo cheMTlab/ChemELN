@@ -4,7 +4,7 @@ CheMTlab is an open-source (AGPL-3.0) lab notebook, chemical inventory and comp-
 
 ## Working today (first versions)
 - **Inventory:** compounds with structure and similarity search, containers, locations and 3D lab maps, GHS hazards, labels, CSV/SDF import, reagent orders with approvals and budgets.
-- **Phones:** installable web app, barcode/QR scanning, stock-taking that works offline.
+- **Phones:** installable web app with its own home and bottom tabs, barcode/QR scanning, stock-taking that works offline, pick-up rounds for an experiment's bottles (shortest walk on the lab maps, swipe picked / not found).
 - **Lab notebook:** experiments with reaction drawing and stoichiometry linked to stock, attachments, signing and witnessing, personal lab books, cloning and series.
 - **Screening & optimisation:** designs of experiments, HTE plates, models with extrapolation warnings, Bayesian optimisation, robot export; biology plates and dose-response.
 - **Safety & alerts:** reaction safety check, storage conflicts, expiry and low-stock alerts, notifications and email digests, CMR exposure record.

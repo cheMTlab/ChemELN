@@ -1,6 +1,16 @@
 # Start CheMTlab for development: backend and frontend each in its own window, then open the app.
 # Close a window (or press Ctrl+C in it) to stop that server. Servers already running are reused.
+#   -Phone   also open it to phones on the same Wi-Fi (close running server windows first)
+param([switch]$Phone)
 $here = $PSScriptRoot
+if ($Phone) { $env:CHEMTLAB_DEV_PHONE = '1' }
+
+# this PC's addresses on the local network (Wi-Fi / Ethernet), for the phone
+function Get-LanIp {
+  Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { $_.PrefixOrigin -in 'Dhcp', 'Manual' -and $_.IPAddress -notlike '169.254.*' -and $_.InterfaceAlias -notlike 'vEthernet*' } |
+    Select-Object -ExpandProperty IPAddress
+}
 
 function Test-Port([int]$port) {
   [bool](Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
@@ -26,3 +36,10 @@ if (-not (Test-Port 8765)) { Write-Warning 'The backend did not start: look at i
 if (-not (Test-Port 5173)) { Write-Warning 'The frontend did not start: look at its window for the error.' }
 Start-Process 'http://localhost:5173'
 Write-Host 'CheMTlab: http://localhost:5173'
+if ($Phone) {
+  Write-Host ''
+  Write-Host 'On your phone (same Wi-Fi), open:' -ForegroundColor Cyan
+  foreach ($ip in Get-LanIp) { Write-Host "  http://$($ip):5173/phone" -ForegroundColor Cyan }
+  Write-Host 'Allow Windows Firewall access for Node and Python on private networks if asked.'
+  Write-Host 'The camera scanner needs HTTPS on a phone: type codes by hand, or see docs/scanning.md.'
+}

@@ -2,6 +2,15 @@
 
 Open **Scan & stock-take**. On a phone, open the same address and choose "Add to Home Screen" to install CheMTlab as an app.
 
+## The phone app
+CheMTlab on a phone is the same web address, installed from the browser (no app store). The installed app opens on **Phone home** (`/phone`):
+- pick-up rounds sent from the computer, one tap to start (see [Pick-up round](eln.md));
+- *Find a chemical*: name, CAS, formula or code, with where each bottle is and a link to it on the lab map;
+- big buttons for scanning a label, the lab map, stock-taking and messages;
+- your open experiments, each with *Pick up*.
+
+On phones the main pages sit on tabs along the bottom (Home, Scan, Find, Map, Menu); *Menu* opens every other page. Long-pressing the installed icon offers *Scan* and *Map* shortcuts on Android.
+
 - **Find anything**: scan with the camera (QR, Code 128, DataMatrix, EAN) or with a USB scanner. CheMTlab opens whatever the code belongs to:
   - a chemical container (`CT…`);
   - a bio sample (`BCT…`);

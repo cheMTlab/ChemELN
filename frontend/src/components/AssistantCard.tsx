@@ -143,7 +143,7 @@ export function AssistantFab({ isStaff }: { isStaff: boolean }) {
   }
   return (
     <>
-      <Affix position={{ bottom: 24, right: 24 }} className="ct-noprint">
+      <Affix position={{ bottom: 24, right: 24 }} className="ct-noprint ct-fab">
         <Tooltip label="Ask the lab assistant (runs offline)">
           <UnstyledButton onClick={() => setOpen(true)} style={{ width: 52, height: 52, borderRadius: 26, background: 'linear-gradient(135deg,#0071e3,#af52de)', display: 'grid', placeItems: 'center', boxShadow: '0 8px 24px rgba(0,113,227,0.35)' }}>
             <IconSparkles color="white" size={24} />

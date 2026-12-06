@@ -9,7 +9,7 @@ const apiTarget = { target: process.env.VITE_API_PROXY ?? 'http://localhost:8000
 export default defineConfig({
   plugins: [
     react(),
-    // Installable on phones/tablets via "Add to Home Screen". Offline data sync arrives in M2.
+    // The phone app: installable via "Add to Home Screen"; it opens on the phone home (/phone).
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
@@ -19,7 +19,13 @@ export default defineConfig({
         theme_color: '#1c7ed6',
         background_color: '#ffffff',
         display: 'standalone',
-        start_url: '/',
+        start_url: '/phone',
+        scope: '/',
+        orientation: 'portrait',
+        shortcuts: [
+          { name: 'Scan a bottle', short_name: 'Scan', url: '/stocktake' },
+          { name: 'Lab map', short_name: 'Map', url: '/labs' },
+        ],
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
       },
       workbox: {
