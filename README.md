@@ -25,6 +25,8 @@ Chemistry groups need to know what they have, where it is, how dangerous it is, 
 - **Data:** stored only on the institution's server. It is never sent to a central service. External lookups (e.g. PubChem) and AI features are off until an admin turns them on.
 
 ## Roadmap
+What comes next, in plain words: [docs/roadmap.md](docs/roadmap.md). Done so far:
+
 | Milestone | Scope |
 |---|---|
 | M0 Foundations ✓ | Repo, Docker stack, accounts, institutions/groups/roles, API, CI |

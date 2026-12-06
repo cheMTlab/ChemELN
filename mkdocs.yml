@@ -26,6 +26,7 @@ nav:
   - CMR exposure record: cmr.md
   - Data safety: data-safety.md
   - Roadmap:
+      - "Public roadmap": roadmap.md
       - "M4 Screening & optimization": roadmap/m4-optimization.md
 markdown_extensions:
   - admonition
