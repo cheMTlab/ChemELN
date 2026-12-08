@@ -272,7 +272,9 @@ These retries stop at 10 minutes of calculation in total and run only once per s
 
 How CheMTlab avoids false TSs:
 - **The TS guess** is the last local maximum before the steepest energy drop, where the bond really forms. An earlier, higher maximum is usually a conformational change (e.g. a chain folding over) and is only a fallback.
-- **A TS whose imaginary mode barely moves the bond** (a torsion, a rotor) is rejected, and the next candidate point is tried automatically.
+- **A TS whose imaginary mode barely moves the bond** (a torsion, a rotor) is rejected, and the next candidate point is tried automatically. A soft mode (below 100i cm⁻¹) must move the bond for at least half of its motion, and must come from a converged optimisation; otherwise it is a loose complex breathing, not the TS.
+- **No barrier, no TS.** When a bond scan only goes downhill (no bump of 1 kcal/mol or more on the way, e.g. a radical adding to an alkene at GFN2-xTB), the search stops and says so: the end of the scan is the product. A TS optimised from such a scan would end in a floppy complex whose two sides are the same structure, never the product. The scan card says the same if you pick a point of it as a TS guess.
+- **Both sides the same structure:** when the two minima below a saddle point have made the same changes to the picked bonds, no product and no profile are shown, only the note.
 - **A saddle whose two sides end in the same structure** is not the reaction's TS. CheMTlab compares the picked bonds on both sides:
   - if nothing changed on either side, it was a conformational change (a chain folding over);
   - if both sides are the product and the mode is soft (below 100i cm⁻¹), it was a rotor in a loose complex.
@@ -385,7 +387,7 @@ The new search has its own scan, TS and profile, starting from the intermediate.
 - **Several molecules side by side:** each structure gets its own carbon colour. New structures are placed next to the others instead of on top of them. Several molecules drawn in the editor (or in one file) become separate structures, each placed apart, and each keeps its place while you edit the drawing. Choose **Move one structure** or **Turn one structure** in the tool rail, then grab a structure and drag it: only that structure moves, for example to dock a ligand by hand or to overlay two conformers. **Rotate the view** goes back to turning the whole scene. Exports (ChimeraX, structure files) use the new positions.
 
 ## Full-page 3D viewer
-The expand button on any 3D view opens a full-page viewer:
+The expand button on any 3D view opens a full-page viewer. A reaction complex opened from **Tap the atoms** (or from the re-run editor) comes in as one structure per molecule, each where it was: move or turn each one on its own, and when you close the viewer the small view, the bond distances and the search use the new positions (**Undo that** goes back).
 - **Tool rail on the stage** (left): rotate the view, move or turn one structure, style, surface, labels, outline (drawing look), background (soft, white, dark, black), fit in view and spin. Top right: picture, ChimeraX and the side-panel button. The side panel has the model list (show, hide, style, centre, close), Import and the command list; on narrow stages it floats over the 3D and opens with that button.
 - **Import**: open, drop or paste pdb, mmCIF, sdf/mol, mol2, xyz, cube, pqr and gro files. Several models can be open at once; each can be shown, hidden or closed. Cube files become volumes with a level slider, mesh or surface, and ± lobes.
 - **Command line**, with a small ChimeraX-like set:

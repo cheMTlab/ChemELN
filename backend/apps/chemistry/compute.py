@@ -464,6 +464,29 @@ def ts_candidates(energies: list[float]) -> list[int]:
     return out[:4]
 
 
+BARRIER_MIN = 1.0  # kcal/mol: a bump smaller than this on a relaxed scan is noise, not a barrier
+
+
+def linear_barrier(energies: list[float]) -> float:
+    """The largest barrier along a 1D scan (kcal/mol): how far a point rises above the lowest
+    point on each side of it (the smaller of the two), at its highest. A maximum at either end
+    is no barrier inside the range."""
+    n = len(energies)
+    best = 0.0
+    for i in range(1, n - 1):
+        best = max(best, min(energies[i] - min(energies[:i]), energies[i] - min(energies[i + 1 :])))
+    return best
+
+
+def is_barrierless(energies: list[float]) -> bool:
+    """The scan runs downhill from start to end with no barrier worth the name on the way (a
+    radical adding to an alkene, an ion pair collapsing, at this level of theory): there is no
+    TS to optimise, only bumps of a fraction of a kcal/mol that end in a floppy complex."""
+    if len(energies) < 4:
+        return False
+    return energies[-1] < energies[0] - BARRIER_MIN and linear_barrier(energies) < BARRIER_MIN
+
+
 IMPLAUSIBLE_KCAL = 400.0  # a scan point this far from the scan's median energy is broken
 
 
@@ -501,9 +524,12 @@ def _read_linear_scan(frames: list[dict], kind: str, atoms: list[int], o: dict) 
     i_max = max(range(len(pts)), key=lambda i: pts[i]["energy"])
     i_min = min(range(len(pts)), key=lambda i: pts[i]["energy"])
     candidates = ts_candidates([p["energy"] for p in pts])
+    flat = kind == "distance" and is_barrierless([p["energy"] for p in pts])
     method = METHOD_LABEL.get(o.get("method", "gfn2"), "GFN2-xTB")
     return {
-        "ts_candidates": candidates,
+        "ts_candidates": [] if flat else candidates,
+        "barrier_height": round(linear_barrier([p["energy"] for p in pts]), 2),
+        **({"barrierless": True} if flat else {}),
         "scan_type": kind,
         "unit": "Å" if kind == "distance" else "°",
         "method": method,

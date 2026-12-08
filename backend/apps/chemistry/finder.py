@@ -231,6 +231,8 @@ def rescue(job: ComputeJob, why: str) -> bool:
         "scan_id": str(scan.id) if scan else o.get("scan_id"),
         "candidates": [],
         "attempt": 0,
+        # the structure before any bond changed: the two sides are judged against it
+        **({"reference_xyz": o["reference_xyz"]} if o.get("reference_xyz") else {}),
         **extra,
         "rescue": used + 1,
         "rescue_from": best_xyz,
@@ -275,6 +277,20 @@ def after_scan(scan: ComputeJob) -> None:
             scan.save(update_fields=["options", "results"])
             return
         atoms = coords[0] if coords else atoms
+    elif r.get("barrierless"):
+        # downhill all the way: every "TS" from a sub-kcal bump ends in a floppy complex whose
+        # two sides are the same structure, never the product
+        scan.options = {**o, "_ts_started": True}
+        scan.results = {
+            **r,
+            "finder_note": "The scan runs downhill all the way: the bond forms with no barrier "
+            f"at this level ({r.get('method') or 'xTB'}; the largest bump is "
+            f"{r.get('barrier_height', 0):.1f} kcal/mol), so there is no TS to look for. The end "
+            "of the scan is the product. For a small barrier, try a better level (DFT) on the "
+            "scan points, or a solvent.",
+        }
+        scan.save(update_fields=["options", "results"])
+        return
     else:
         default = max(range(n), key=lambda k: scan.ensemble[k]["energy_eh"])
         cands = r.get("ts_candidates") or [int(r.get("ts_index", default))]
@@ -374,6 +390,17 @@ def mode_moves_bonds(xyz: str, vectors: list[tuple], bonds: list[list[int]]) -> 
         rel = [vectors[b][k] - vectors[a][k] for k in range(3)]
         best = max(best, abs(sum(rel[k] * axis[k] for k in range(3))) / n / total)
     return best
+
+
+def conformational_mode(freq: float, share: float, converged: bool | None) -> bool:
+    """The imaginary mode is not the reaction: it barely moves the picked bonds, or it is soft
+    (a rotor, a loose complex breathing) and moves them only partly, or the optimiser never
+    found negative curvature and stopped in a minimum with a tiny leftover mode."""
+    if share < 0.15:
+        return True
+    if freq < SOFT_MODE and (share < 0.5 or converged is False):
+        return True
+    return False
 
 
 def _retry_ts(ts: ComputeJob, why: str) -> bool:
@@ -481,7 +508,7 @@ def after_ts(ts: ComputeJob) -> None:
         share = mode_moves_bonds(geom, mode["vectors"], bonds)
         ts.results = {**r, "mode_on_bond": round(share, 3)}
         ts.save(update_fields=["results"])
-        if share < 0.15:
+        if conformational_mode(abs(mode["freq"]), share, r.get("ts_converged")):
             why = (
                 f"The imaginary mode ({abs(mode['freq']):.0f}i cm⁻¹) barely moves the forming "
                 "bond: a conformational saddle point, not the reaction's TS."
@@ -566,6 +593,9 @@ def after_irc(job: ComputeJob) -> None:
                     "at this level (it runs downhill from the complex).",
                 }
                 ts.save(update_fields=["options", "results"])
+                # both minima are the same complex: no product, and no profile through a TS
+                # that is not one
+                return
         elif bonds:
 
             def stretch(j):
@@ -649,6 +679,16 @@ def reference_geometry(ts: ComputeJob) -> str:
     o = ts.options or {}
     if o.get("reference_xyz"):
         return o["reference_xyz"]
+    if o.get("finder"):
+        given = (
+            ComputeJob.objects.filter(
+                options__finder=o["finder"], options__reference_xyz__isnull=False
+            )
+            .order_by("created_at")
+            .first()
+        )
+        if given and (given.options or {}).get("reference_xyz"):
+            return given.options["reference_xyz"]
     if o.get("scan_id"):
         scan = ComputeJob.objects.filter(id=o["scan_id"]).first()
         if scan:

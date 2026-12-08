@@ -437,8 +437,8 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       )}
       {!tsB && scanDone?.note && <Alert color="gray" radius="lg">{scanDone.note}</Alert>}
       {tsB?.status === 'done' && (
-        <Alert color={tsB.imaginary === 1 ? 'teal' : 'orange'} radius="lg">
-          {tsB.imaginary === 1 ? `Transition state found: one imaginary mode at ${Math.abs(tsB.imaginary_freqs[0] ?? 0).toFixed(0)}i cm⁻¹.` : tsB.note || 'The TS search did not give a clean saddle point.'}
+        <Alert color={tsB.imaginary === 1 && !tsB.note ? 'teal' : 'orange'} radius="lg">
+          {tsB.imaginary === 1 && !tsB.note ? `Transition state found: one imaginary mode at ${Math.abs(tsB.imaginary_freqs[0] ?? 0).toFixed(0)}i cm⁻¹.` : tsB.note || 'The TS search did not give a clean saddle point.'}
         </Alert>
       )}
       {(q.data?.geometries.rc || q.data?.geometries.ts || q.data?.geometries.pc) && (

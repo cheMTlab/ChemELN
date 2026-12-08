@@ -100,7 +100,7 @@ export function ScanProfile({ scanId, finder, req, tsFrame, failed, onStarted, o
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['compute-job', scanId], queryFn: () => api<ComputeJob>(`/api/compute-jobs/${scanId}/`), staleTime: 60_000 })
   const job = q.data
-  const r = (job?.results ?? {}) as { linear_points?: { x: number }[]; unit?: string; ts_candidates?: number[]; scan_type?: string; grid?: Grid; grid_analysis?: GridAnalysis }
+  const r = (job?.results ?? {}) as { linear_points?: { x: number }[]; unit?: string; ts_candidates?: number[]; scan_type?: string; grid?: Grid; grid_analysis?: GridAnalysis; barrierless?: boolean; barrier_height?: number; method?: string }
   const grid = r.scan_type === 'grid2d' && r.grid ? r.grid : null
   const points = useMemo<Point[]>(() => {
     const ens = job?.ensemble ?? []
@@ -134,7 +134,7 @@ export function ScanProfile({ scanId, finder, req, tsFrame, failed, onStarted, o
   if (q.isLoading) return null
   if (points.length < 3) return null
   const parsed = parseXyzMol(p.xyz)
-  const atEnd = !grid && (top === points.length - 1 || top === 0)
+  const atEnd = !grid && !r.barrierless && (top === points.length - 1 || top === 0)
   const bondLabel = (ab?: number[]) => (ab ? `${parsed.sym[ab[0]]}${ab[0] + 1}···${parsed.sym[ab[1]]}${ab[1] + 1}` : '')
   const cell = grid ? { i: Math.floor(p.i / grid.n), j: p.i % grid.n } : null
   return (
@@ -170,6 +170,7 @@ export function ScanProfile({ scanId, finder, req, tsFrame, failed, onStarted, o
               <Button key={sd.frame} size="compact-sm" variant="subtle" onClick={() => { const at = points.findIndex((pt) => pt.i === sd.frame); if (at >= 0) setSel(at) }}>TS{sd.step}</Button>
             ))}
           </Group>
+          {r.barrierless && <Alert color="gray" mt="xs" p="xs">No barrier along this scan at this level{r.method ? ` (${r.method})` : ''}: the energy only falls as the bond forms (largest bump {(r.barrier_height ?? 0).toFixed(1)} kcal/mol). A TS guess from here ends in a loose complex, not a TS; the end of the scan is the product.</Alert>}
           {atEnd && <Alert color="orange" mt="xs" p="xs">The highest point is at the {top === 0 ? 'start' : 'end'} of the scan, so the real top may be beyond it. Extend the scan range in Edit and re-run.</Alert>}
         </Box>
         <Viewer3D xyz={p.xyz} labels highlight={pairs.flat()} height={260} name={`${req.title} scan point ${p.i + 1}`} />
