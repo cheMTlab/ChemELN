@@ -75,6 +75,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const gc = useGeometry(rc, jobs, locked)
   const gd = useGeometry(rd, jobs, locked)
   const [moves, setMoves] = useState<Move[]>([])  // one per separate molecule (pieces below)
+  // where the molecules were left in the full-page viewer (the buttons' moves come on top)
+  const [hand, setHand] = useState<Vec[] | null>(null)
   const [frag, setFrag] = useState('0')
   const [taps, setTaps] = useState<number[]>([])
   const [d0, setD0] = useState(3.2)
@@ -107,12 +109,16 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
     if (start !== 'pair') return splitPieces([{ name: '', mol: A }])
     return splitPieces(([['A', A], ['B', B], ['C', C], ['D', D]] as [string, Mol | null][]).filter((x): x is [string, Mol] => !!x[1]).map(([name, mol]) => ({ name, mol })))
   }, [A, B, C, D, start])
-  useEffect(() => { setMoves([]); setFrag('0') }, [pieces])
+  useEffect(() => { setMoves([]); setHand(null); setFrag('0') }, [pieces])
 
   // the structure the user taps on
   const structure = useMemo(() => {
     if (!A) return null
     const atoms = pieces.map((pc) => pc.atoms)
+    if (hand && hand.length === pieces.reduce((n, pc) => n + pc.atoms.length, 0)) {
+      const sym = start !== 'pair' ? A.sym : [A, B, C, D].flatMap((M) => M?.sym ?? [])
+      if (sym.length === hand.length) return { sym, pos: moveFragments(hand, atoms, moves) }
+    }
     if (start !== 'pair') return { sym: A.sym, pos: moveFragments(A.pos, atoms, moves) }
     if (!B) return null
     // A and B face each other along the bonds between them (head-on, apex or face to face)
@@ -130,7 +136,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       all = [...all, ...placeBeside([...A.pos, ...pos], M.pos, k)]
     })
     return { sym, pos: moveFragments(all, atoms, moves) }
-  }, [A, B, C, D, start, pairs, d0, deg, moves, pieces])
+  }, [A, B, C, D, start, pairs, d0, deg, moves, pieces, hand])
   const xyz = structure ? toXyz(structure.sym, structure.pos, 'reaction complex') : ''
 
   const fragOf = (i: number) => (i < nA ? 'A' : i < nA + nB ? 'B' : 'extra')
@@ -247,7 +253,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
 
         <Stepper.Step label="Tap the atoms">
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" mt="md">
-            <Box>{xyz ? <Viewer3D xyz={xyz} labels highlight={taps} onPick={onTap} height={420} /> : <Alert>Choose the structure first.</Alert>}</Box>
+            <Box>{xyz ? <Viewer3D xyz={xyz} labels highlight={taps} onPick={onTap} height={420} name={title || 'reaction complex'}
+              onEdit={(x) => { setHand(parseXyzMol(x).pos); setMoves([]) }} /> : <Alert>Choose the structure first.</Alert>}</Box>
             <Stack gap="sm">
               <Text fw={600} component="div">
                 {!isPairs ? 'Tap the four atoms of the dihedral'
@@ -279,9 +286,9 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
               {start === 'pair' && taps.length >= 2 && (
                 <Card withBorder padding="sm">
                   <Text size="sm" fw={500}>Distance between them: {d0.toFixed(1)} Å</Text>
-                  <Slider size="lg" min={2.2} max={4.5} step={0.1} value={d0} onChange={setD0} mb="md" />
+                  <Slider size="lg" min={2.2} max={4.5} step={0.1} value={d0} onChange={(v) => { setD0(v); setHand(null) }} mb="md" />
                   <Text size="sm" fw={500}>Turn B: {deg}°</Text>
-                  <Slider size="lg" min={0} max={357} step={3} value={deg} onChange={setDeg} />
+                  <Slider size="lg" min={0} max={357} step={3} value={deg} onChange={(v) => { setDeg(v); setHand(null) }} />
                 </Card>
               )}
               {xyz && (
@@ -308,6 +315,12 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                     <Text size="xs" c="dimmed">Shift 0.25 Å, turn 15° per tap{taps.length >= 2 && structure ? ` · ${label(taps[0])}···${label(taps[1])} now ${dist(structure.pos[taps[0]], structure.pos[taps[1]]).toFixed(2)} Å` : ''}</Text>
                     <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setMoves((ms) => ms.map((m, i) => (i === Number(frag) ? NO_MOVE : m)))}>Reset this one</Button>
                   </Group>
+                  {hand && (
+                    <Group justify="space-between" mt={4}>
+                      <Text size="xs" c="dimmed">Placed in the full-page viewer.</Text>
+                      <Button size="compact-xs" variant="subtle" color="gray" onClick={() => { setHand(null); setMoves([]) }}>Undo that</Button>
+                    </Group>
+                  )}
                 </Card>
               )}
               {approach !== 'direct' && changes.length > 0 && (

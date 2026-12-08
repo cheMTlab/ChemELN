@@ -273,6 +273,8 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
   const mol = useMemo(() => (startXyz ? parseXyzMol(startXyz) : null), [startXyz])
   const frags = useMemo(() => (mol ? fragments(mol.sym, mol.pos) : []), [mol])
   const [moves, setMoves] = useState<Move[]>([])
+  // where the pieces were left in the full-page viewer (the buttons' moves come on top)
+  const [hand, setHand] = useState<Vec[] | null>(null)
   const [piece, setPiece] = useState(0)
   const [mode, setMode] = useState<'move' | 'bonds'>('move')
   const [taps, setTaps] = useState<number[]>(() => (next ? next.pairs.flat() : dihedral ? req.atoms.slice(0, 4) : requestPairs(req).flat()))
@@ -281,9 +283,10 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
   const [useGrid, setUseGrid] = useState(!!req.grid && !next)
   const [gridN, setGridN] = useState(req.grid ?? 8)
   const [dRange, setDRange] = useState<[number | '', number | '']>([req.scan_start ?? '', req.scan_end ?? ''])
-  useEffect(() => { setMoves(frags.map(() => NO_MOVE)); setPiece(0) }, [frags])
-  const pos = useMemo(() => (mol ? moveFragments(mol.pos, frags, moves) : []), [mol, frags, moves])
-  const edited = moves.some((m) => m && m !== NO_MOVE && Object.values(m).some((v) => v !== 0))
+  useEffect(() => { setMoves(frags.map(() => NO_MOVE)); setHand(null); setPiece(0) }, [frags])
+  const base = useMemo(() => (mol && hand && hand.length === mol.pos.length ? hand : mol?.pos ?? []), [mol, hand])
+  const pos = useMemo(() => moveFragments(base, frags, moves), [base, frags, moves])
+  const edited = !!hand || moves.some((m) => m && m !== NO_MOVE && Object.values(m).some((v) => v !== 0))
   const xyz = mol ? (edited ? toXyz(mol.sym, pos, `${req.title} edited`) : startXyz!) : ''
   const pairs: Pair[] = dihedral ? [] : Array.from({ length: Math.floor(taps.length / 2) }, (_, k) => [taps[2 * k], taps[2 * k + 1]] as Pair)
   const changes = mol ? pairChanges(mol.sym, pos, pairs, RADII) : []
@@ -309,7 +312,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
     const fb = fragOf(b)
     if (!mol || fb < 0 || fb === fragOf(a)) return
     setMoves((ms) => {
-      const s = shiftToDistance(moveFragments(mol.pos, frags, ms), a, b, d)
+      const s = shiftToDistance(moveFragments(base, frags, ms), a, b, d)
       return ms.map((m, k) => (k === fb ? { ...m, dx: m.dx + s[0], dy: m.dy + s[1], dz: m.dz + s[2] } : m))
     })
   }
@@ -368,7 +371,8 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
         {mol && (
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
             <Box>
-              <Viewer3D xyz={xyz} labels highlight={mode === 'move' ? frags[piece] ?? [] : taps} onPick={onTap} height={380} name={title} />
+              <Viewer3D xyz={xyz} labels highlight={mode === 'move' ? frags[piece] ?? [] : taps} onPick={onTap} height={380} name={title}
+                onEdit={(x) => { setHand(parseXyzMol(x).pos); setMoves(frags.map(() => NO_MOVE)) }} />
               <Text size="xs" c="dimmed" mt={4}>{mode === 'move' ? 'Tap an atom to choose the piece to move.' : dihedral ? 'Tap the four atoms of the dihedral.' : 'Tap two atoms for each bond that forms or breaks (up to four bonds).'}</Text>
             </Box>
             <Stack gap="sm">
@@ -388,7 +392,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
                 <Card withBorder padding="sm">
                   <Group justify="space-between" mb={4}>
                     <Text size="sm" fw={500}>{frags.length > 1 ? `Piece ${piece + 1} of ${frags.length} (${frags[piece]?.length ?? 0} atoms)` : 'The whole structure (one piece)'}</Text>
-                    <Button size="compact-xs" variant="subtle" color="gray" disabled={!edited} onClick={() => setMoves(frags.map(() => NO_MOVE))}>Undo all moves</Button>
+                    <Button size="compact-xs" variant="subtle" color="gray" disabled={!edited} onClick={() => { setMoves(frags.map(() => NO_MOVE)); setHand(null) }}>Undo all moves</Button>
                   </Group>
                   <SimpleGrid cols={3} spacing={6}>
                     {([['dx', 'x'], ['dy', 'y'], ['dz', 'z']] as const).map(([key, l]) => (

@@ -28,6 +28,8 @@ type Entry = {
   /** carbon colour of this model (ChimeraX-style: each structure its own) */
   carbon: string
   scheme: string | object
+  /** which of the given models it came from, and (for one molecule split off it) its atoms there */
+  src?: { model: number; atoms?: number[] }
 }
 type Rep = 'ball' | 'stick' | 'sphere' | 'line' | 'cartoon'
 type AtomState = { rep: Rep; color: string | null; scheme: string | object; hidden: boolean }
@@ -200,26 +202,37 @@ function restyle(e: Entry, atoms: GL[]) {
   for (const [k, idx] of groups) e.model.setStyle({ index: idx }, JSON.parse(k))
 }
 
-export default function MolStage({ opened, onClose, title = 'Molecule viewer', models = [], volumes = [] }: {
+export default function MolStage({ opened, onClose, title = 'Molecule viewer', models = [], volumes = [], onEdit }: {
   opened: boolean
   onClose: () => void
   title?: string
   models?: StageModel[]
   volumes?: StageVolume[]
+  /** on close: where every atom of the first model is now (moved or turned by hand) */
+  onEdit?: (pos: Vec[]) => void
 }) {
+  const read = useRef<((k: number) => Vec[] | null) | null>(null)
+  const close = () => {
+    const pos = onEdit && read.current?.(0)
+    if (pos) onEdit?.(pos)
+    onClose()
+  }
   return (
-    <Modal opened={opened} onClose={onClose} title={title} size="calc(100vw - 48px)" centered padding="sm" radius="lg"
+    <Modal opened={opened} onClose={close} title={title} size="calc(100vw - 48px)" centered padding="sm" radius="lg"
       styles={{ content: { height: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column' }, body: { flex: 1, minHeight: 0, display: 'flex' } }}>
-      {opened && <Stage title={title} models={models} volumes={volumes} />}
+      {opened && <Stage title={title} models={models} volumes={volumes} readback={read} />}
     </Modal>
   )
 }
 
 /** The stage itself, also used on its own page: `live` is replaced whenever it changes (the
  * structure being drawn), `extra` models are added once each (by key). */
-export function Stage({ title, models, volumes, live = null, extra = [] }: {
+export function Stage({ title, models, volumes, live = null, extra = [], readback }: {
   title: string; models: StageModel[]; volumes: StageVolume[]
   live?: StageModel | null; extra?: (StageModel & { key: string })[]
+  /** filled with a function giving the atoms of models[k] where they are now, in its own order
+   * (null if some were closed) */
+  readback?: { current: ((k: number) => Vec[] | null) | null }
 }) {
   const host = useRef<HTMLDivElement>(null)
   const v = useRef<GL>(null)
@@ -285,7 +298,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     })
   }
 
-  const add = (name: string, data: string, format: string, opts: { iso?: number; signed?: boolean; quiet?: boolean; live?: boolean; at?: Vec | null; ats?: (Vec | null)[]; part?: boolean } = {}): void => {
+  const add = (name: string, data: string, format: string, opts: { iso?: number; signed?: boolean; quiet?: boolean; live?: boolean; at?: Vec | null; ats?: (Vec | null)[]; part?: boolean; src?: Entry['src'] } = {}): void => {
     const viewer = v.current
     if (!viewer) return
     const s = scene.current
@@ -316,7 +329,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
       const parts = all.length <= 500 && !all.some((a) => a.atom === 'CA' && !a.hetflag) ? components(all) : []
       if (parts.length > 1 && parts.length <= 12 && (opts.live || parts.some((c, i) => parts.slice(i + 1).some((d) => clash(c, d))))) {
         viewer.removeModel(model)
-        parts.forEach((c, i) => add(formulaOf(c), atomsToPdb(c, formulaOf(c)), 'pdb', { ...opts, part: true, at: opts.ats?.[i] ?? null }))
+        parts.forEach((c, i) => add(formulaOf(c), atomsToPdb(c, formulaOf(c)), 'pdb', { ...opts, part: true, at: opts.ats?.[i] ?? null, src: opts.src && { model: opts.src.model, atoms: c.map((a) => a.index) } }))
         if (!opts.quiet) say('ok', `${name}: ${parts.length} separate molecules, each one its own structure`)
         return
       }
@@ -327,7 +340,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
     const carbon = CARBONS[k]
     const jmol = lib.current?.elementColors?.Jmol
     const scheme = k === 0 || !jmol ? 'Jmol' : { prop: 'elem', map: { ...jmol, C: parseInt(carbon.slice(1), 16) } }
-    const e: Entry = { id, name, kind: 'mol', format: format === 'cube-atoms' ? 'cube' : format, data, visible: true, model, shapes: [], iso: 0, signed: false, mesh: false, colour: '', colourNeg: '', carbon, scheme }
+    const e: Entry = { id, name, kind: 'mol', format: format === 'cube-atoms' ? 'cube' : format, data, visible: true, model, shapes: [], iso: 0, signed: false, mesh: false, colour: '', colourNeg: '', carbon, scheme, src: opts.src }
     const atoms: GL[] = model.selectedAtoms({})
     const protein = atoms.filter((a) => !a.hetflag).length > 50 && atoms.some((a) => a.atom === 'CA')
     // small molecules made at the origin (drawings, copies, xyz) would sit inside each other:
@@ -417,7 +430,7 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
       if (!alive || !el) return
       lib.current = L
       v.current = L.createViewer(el, { backgroundColor: 'white', backgroundAlpha: 0, antialias: true })
-      for (const m of models) add(m.name, m.data, m.format)
+      models.forEach((m, k) => add(m.name, m.data, m.format, { src: { model: k } }))
       for (const c of volumes) add(c.name, c.cube, 'cube', { iso: c.iso, signed: c.signed })
       setTimeout(() => { v.current?.resize(); v.current?.zoomTo(); v.current?.render() }, 250)
       setReady(true)
@@ -435,6 +448,19 @@ export function Stage({ title, models, volumes, live = null, extra = [] }: {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { logEnd.current?.scrollIntoView({ block: 'nearest' }) }, [log])
+
+  useEffect(() => {
+    if (!readback) return
+    readback.current = (k) => {
+      const out: (Vec | null)[] = []
+      for (const e of scene.current.entries) {
+        if (e.kind !== 'mol' || !e.model || e.src?.model !== k) continue
+        ;(e.model.selectedAtoms({}) as GL[]).forEach((a, j) => { out[e.src?.atoms ? e.src.atoms[j] : j] = [a.x, a.y, a.z] })
+      }
+      return out.length && Array.from(out).every(Boolean) ? (out as Vec[]) : null
+    }
+    return () => { readback.current = null }
+  }, [readback])
 
   // the structure being drawn: swap the old copy for the new one
   useEffect(() => {

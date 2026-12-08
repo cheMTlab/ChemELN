@@ -31,9 +31,23 @@ type Viewer = {
 
 const MolStage = lazy(() => import('./MolStage'))
 
+/** The XYZ with these positions, or null when they are the same (or do not fit). */
+export function movedXyz(xyz: string, pos: [number, number, number][]): string | null {
+  const lines = xyz.replace(/\s+$/, '').split(/\r?\n/)
+  const atoms = lines.slice(2)
+  if (atoms.length !== pos.length) return null
+  let moved = false
+  const out = atoms.map((l, i) => {
+    const p = l.trim().split(/\s+/)
+    if (pos[i].some((x, k) => Math.abs(x - Number(p[k + 1])) > 1e-3)) moved = true
+    return `${p[0]} ${pos[i].map((x) => x.toFixed(6)).join(' ')}`
+  })
+  return moved ? `${[lines[0], lines[1], ...out].join('\n')}\n` : null
+}
+
 export type AtomColour = { index: number; colour: string; radius?: number }
 
-export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, height = 300, labels: labelsDefault = false, mode, volume, name = 'molecule', tools = true }: {
+export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, height = 300, labels: labelsDefault = false, mode, volume, name = 'molecule', tools = true, onEdit }: {
   xyz: string
   /** animate this normal mode (displacements per atom) */
   mode?: NormalMode | null
@@ -48,6 +62,8 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
   name?: string
   /** expand / export buttons */
   tools?: boolean
+  /** molecules moved or turned in the full-page viewer: the new geometry (same atoms, same order) */
+  onEdit?: (xyz: string) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const viewer = useRef<Viewer | null>(null)
@@ -134,6 +150,7 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
       {stage && (
         <Suspense fallback={null}>
           <MolStage opened={stage} onClose={() => setStage(false)} title={name} models={[{ name, data: xyz, format: 'xyz' }]}
+            onEdit={onEdit && ((pos) => { const next = movedXyz(xyz, pos); if (next) onEdit(next) })}
             volumes={volume?.cube ? [{ name: `${name} surface`, cube: volume.cube, iso: volume.iso, signed: volume.signed }] : []} />
         </Suspense>
       )}
