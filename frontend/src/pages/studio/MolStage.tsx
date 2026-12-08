@@ -298,7 +298,7 @@ export function Stage({ title, models, volumes, live = null, extra = [], readbac
     })
   }
 
-  const add = (name: string, data: string, format: string, opts: { iso?: number; signed?: boolean; quiet?: boolean; live?: boolean; at?: Vec | null; ats?: (Vec | null)[]; part?: boolean; src?: Entry['src'] } = {}): void => {
+  const add = (name: string, data: string, format: string, opts: { iso?: number; signed?: boolean; quiet?: boolean; live?: boolean; at?: Vec | null; ats?: (Vec | null)[]; part?: boolean; src?: Entry['src']; keep?: boolean } = {}): void => {
     const viewer = v.current
     if (!viewer) return
     const s = scene.current
@@ -327,7 +327,7 @@ export function Stage({ title, models, volumes, live = null, extra = [], readbac
     if (!opts.part && format !== 'cube-atoms') {
       const all: GL[] = model.selectedAtoms({})
       const parts = all.length <= 500 && !all.some((a) => a.atom === 'CA' && !a.hetflag) ? components(all) : []
-      if (parts.length > 1 && parts.length <= 12 && (opts.live || parts.some((c, i) => parts.slice(i + 1).some((d) => clash(c, d))))) {
+      if (parts.length > 1 && parts.length <= 12 && (opts.live || opts.keep || parts.some((c, i) => parts.slice(i + 1).some((d) => clash(c, d))))) {
         viewer.removeModel(model)
         parts.forEach((c, i) => add(formulaOf(c), atomsToPdb(c, formulaOf(c)), 'pdb', { ...opts, part: true, at: opts.ats?.[i] ?? null, src: opts.src && { model: opts.src.model, atoms: c.map((a) => a.index) } }))
         if (!opts.quiet) say('ok', `${name}: ${parts.length} separate molecules, each one its own structure`)
@@ -346,7 +346,7 @@ export function Stage({ title, models, volumes, live = null, extra = [], readbac
     // small molecules made at the origin (drawings, copies, xyz) would sit inside each other:
     // keep the drawing where it was, and put a new structure next to the others
     const others = s.entries.filter((x) => x.kind === 'mol' && x.visible && x.model).map((x) => x.model.selectedAtoms({}) as GL[])
-    if (!protein && atoms.length <= 500 && others.length) {
+    if (!protein && !opts.keep && atoms.length <= 500 && others.length) {
       let moved = false
       if (opts.at) { const c = centroid(atoms); shift(atoms, [opts.at[0] - c[0], opts.at[1] - c[1], opts.at[2] - c[2]]); moved = true }
       const small = others.filter((o) => o.length <= 500)
@@ -430,7 +430,9 @@ export function Stage({ title, models, volumes, live = null, extra = [], readbac
       if (!alive || !el) return
       lib.current = L
       v.current = L.createViewer(el, { backgroundColor: 'white', backgroundAlpha: 0, antialias: true })
-      models.forEach((m, k) => add(m.name, m.data, m.format, { src: { model: k } }))
+      // a structure handed over (a reaction complex): one structure per molecule, so each can be
+      // moved or turned on its own, all where they were
+      models.forEach((m, k) => add(m.name, m.data, m.format, { src: { model: k }, keep: true }))
       for (const c of volumes) add(c.name, c.cube, 'cube', { iso: c.iso, signed: c.signed })
       setTimeout(() => { v.current?.resize(); v.current?.zoomTo(); v.current?.render() }, 250)
       setReady(true)
