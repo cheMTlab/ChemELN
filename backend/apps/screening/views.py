@@ -16,7 +16,7 @@ from rest_framework.response import Response as R
 from apps.inventory import booking
 from apps.orgs.permissions import GroupScopedPermission, visible_group_ids, writable_group_ids
 
-from . import analysis, design, relationships
+from . import analysis, checks, design, relationships
 from .models import Campaign, Response, Run, RunStatus, Variable
 from .serializers import (
     CampaignSerializer,
@@ -352,34 +352,132 @@ class CampaignViewSet(viewsets.ModelViewSet):
             raise ValidationError({"detail": "The file needs a 'run' or a 'well' column."})
         resp_by_name = {}
         for r in c.responses.all():
-            resp_by_name[r.name.lower()] = r
+            resp_by_name[r.name.lower()] = str(r.id)
             if r.unit:
-                resp_by_name[f"{r.name} ({r.unit})".lower()] = r
-        runs_by_index = {str(r.index): r for r in c.runs.all()}
-        runs_by_well = {f"{r.plate or 1}:{r.well}".upper(): r for r in c.runs.all() if r.well}
-        updated, errors = 0, []
+                resp_by_name[f"{r.name} ({r.unit})".lower()] = str(r.id)
+        rows = []
         for line, row in enumerate(reader, start=2):
             row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
-            run = runs_by_index.get(row.get("run", ""))
-            if run is None and row.get("well"):
-                run = runs_by_well.get(f"{row.get('plate') or 1}:{row['well']}".upper())
-            if run is None:
-                errors.append(f"Line {line}: no matching run")
+            rows.append(
+                {
+                    "line": line,
+                    "run": row.get("run"),
+                    "plate": row.get("plate"),
+                    "well": row.get("well"),
+                    "results": {resp_by_name[k]: v for k, v in row.items() if k in resp_by_name},
+                }
+            )
+        out = _apply_results(c, rows, dry_run=False)
+        return R({"updated": out["updated"], "errors": out["errors"], "issues": out["issues"]})
+
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=True, methods=["post"], url_path="bulk-results")
+    @transaction.atomic
+    def bulk_results(self, request, pk=None):
+        """Results for many runs at once (pasted from Excel). Empty cells change nothing.
+
+        Body: {"rows": [{"run": 3 | "well": "B2", "plate": 1, "results": {response id: value}}],
+        "dry_run": true}. With dry_run nothing is saved: the answer lists what would change
+        and the checks on the new values, so they can be fixed before they reach the models.
+        """
+        c = self._writable()
+        rows = request.data.get("rows")
+        if not isinstance(rows, list) or not rows:
+            raise ValidationError({"rows": "Nothing to save."})
+        if len(rows) > 2000:
+            raise ValidationError({"rows": "At most 2000 rows at once."})
+        for i, row in enumerate(rows, start=1):
+            if not isinstance(row, dict) or not isinstance(row.get("results"), dict):
+                raise ValidationError({"rows": f"Row {i} needs a results object."})
+            row.setdefault("line", i)
+        return R(_apply_results(c, rows, dry_run=bool(request.data.get("dry_run"))))
+
+    @action(detail=True, methods=["get"])
+    def checks(self, request, pk=None):
+        """Impossible values, values worth a second look, and done runs missing a result."""
+        c = self.get_object()
+        issues = checks.check(_vars(c), _resps(c), _runs(c))
+        return R(
+            {
+                "issues": issues,
+                "errors": sum(1 for i in issues if i["level"] == "error"),
+                "warnings": sum(1 for i in issues if i["level"] == "warning"),
+            }
+        )
+
+
+def _parse_value(raw) -> float | None:
+    """A cell as typed in Excel: '85', '85.2', '85,2', '85 %', ' 85% '. Raises ValueError."""
+    if isinstance(raw, int | float) and not isinstance(raw, bool):
+        return float(raw)
+    text = str(raw).strip().replace(" ", "").replace(" ", "").rstrip("%")
+    if not text:
+        return None
+    if "," in text and "." not in text:
+        text = text.replace(",", ".")  # decimal comma
+    value = float(text)
+    if value != value or value in (float("inf"), float("-inf")):
+        raise ValueError(raw)
+    return value
+
+
+def _apply_results(campaign, rows: list[dict], dry_run: bool) -> dict:
+    """Put results on runs (matched by run number, else plate + well) and check them."""
+    responses = {str(r.id): r for r in campaign.responses.all()}
+    runs = list(campaign.runs.all())
+    by_index = {str(r.index): r for r in runs}
+    by_well = {f"{r.plate or 1}:{r.well}".upper(): r for r in runs if r.well}
+    updated, errors, touched = 0, [], set()
+    for row in rows:
+        line = row.get("line")
+        key = str(row.get("run") or "").strip()
+        key = key[:-2] if key.endswith(".0") else key  # Excel's "3.0"
+        run = by_index.get(key)
+        if run is None and row.get("well"):
+            run = by_well.get(f"{row.get('plate') or 1}:{str(row['well']).strip()}".upper())
+        if run is None:
+            errors.append(f"Line {line}: no matching run")
+            continue
+        changed = False
+        for rid, raw in (row.get("results") or {}).items():
+            resp = responses.get(str(rid))
+            if resp is None:
+                errors.append(f"Line {line}: unknown response")
                 continue
-            changed = False
-            for col, val in row.items():
-                if col in resp_by_name and val != "":
-                    try:
-                        run.results[str(resp_by_name[col].id)] = float(val.replace(",", "."))
-                        changed = True
-                    except ValueError:
-                        errors.append(f"Line {line}: {col}={val!r} is not a number")
-            if changed:
-                run.status = RunStatus.DONE
-                run.performed_at = run.performed_at or timezone.now()
-                run.save()
-                updated += 1
-        return R({"updated": updated, "errors": errors})
+            try:
+                value = _parse_value(raw)
+            except (TypeError, ValueError):
+                errors.append(f"Line {line}: {resp.name} = {raw!r} is not a number")
+                continue
+            if value is None:
+                continue  # an empty cell keeps what is there
+            if run.results.get(str(rid)) != value:
+                run.results = {**run.results, str(rid): value}
+                changed = True
+        if not changed:
+            continue
+        updated += 1
+        touched.add(run.index)
+        if run.status in (RunStatus.PLANNED, RunStatus.RUNNING):
+            run.status = RunStatus.DONE  # a failed run with a value stays failed
+        if run.status == RunStatus.DONE and not run.performed_at:
+            run.performed_at = timezone.now()
+        if not dry_run:
+            run.save()
+    plain = [
+        {
+            "index": r.index,
+            "factors": r.factors,
+            "results": r.results,
+            "status": r.status,
+            "failure_reason": r.failure_reason,
+        }
+        for r in runs
+    ]
+    issues = [
+        i for i in checks.check(_vars(campaign), _resps(campaign), plain) if i["run"] in touched
+    ]
+    return {"updated": updated, "errors": errors, "issues": issues, "dry_run": dry_run}
 
 
 class _ChildViewSet(viewsets.ModelViewSet):

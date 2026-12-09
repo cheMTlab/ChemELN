@@ -15,7 +15,7 @@ A **campaign** optimises one reaction. It works for manual vials, HTE plates, fl
    - random points.
 
    The run order is randomised. For HTE campaigns, runs are assigned to wells (A1, A2…) across as many plates as needed.
-4. **Runs.** Enter results in the grid, or import a CSV (comma, semicolon or tab separated) with a `run` (or `well`) column and one column per response. *Export CSV* gives the run list for a robot, Excel or Python. Each run can record the inventory **lot barcodes** it used, so lot-to-lot effects become visible.
+4. **Runs.** Enter results in the grid, paste them from Excel (see below), or import a CSV (comma, semicolon or tab separated) with a `run` (or `well`) column and one column per response. *Export CSV* gives the run list for a robot, Excel or Python. Each run can record the inventory **lot barcodes** it used, so lot-to-lot effects become visible.
 5. **Analysis** comes in two layers:
    - *Plain language*. For example: "Temperature: optimum near 82 °C", "Solvent: best choice EtOH/H₂O", "Raising Pd loading from 0.5 to 5 mol% increases yield by about 11 %", plus whether variables interact.
    - *Expert details*. Model terms, coefficients, standard errors, t-values, R², adjusted R², Q² (leave-one-out) and RMSE, with plots of effects and of predicted vs measured values.
@@ -28,6 +28,22 @@ A **campaign** optimises one reaction. It works for manual vials, HTE plates, fl
    - **Add to runs** adds exactly the suggestions shown. In an HTE campaign they go into the next free wells.
    - *What if…?* predicts any condition, with a 95 % range.
    - Anything outside the tested region is clearly flagged as **extrapolation**.
+
+## Entering results from Excel
+- **Paste into the table.** Copy a column (or a block) of results in Excel, click the first result cell and paste. Values fill down the runs in the order shown, and across the responses to the right. Empty cells change nothing.
+- **Paste from Excel** (button above the runs table) takes a block with a header row, such as an export from your HPLC software. Each column is matched to *Run #*, *Well*, *Plate* or a response by its header; change any column that was guessed wrong. CheMTlab remembers your choices for those headers, so the next paste from the same sheet maps itself. **Check** shows what would change and any problems before you **Save**.
+- Numbers may use a decimal comma (`85,5`) and may carry a `%` sign.
+
+### Checks
+Every result is checked as it is entered. Problems show above the runs table and as a coloured outline on the cell (hover for the reason).
+
+| Check | Level | What happens |
+|---|---|---|
+| A percentage below 0 or above 110 %, or text that is not a number | **impossible** (red) | Kept, so you can see and fix it, but left out of every model |
+| A percentage between 100 and 110 % | check (yellow) | Used. Often a calibration or weighing issue |
+| Yield higher than conversion (responses named "yield" and "conversion…") | check | Used. The mass balance is off |
+| A result far from what the model predicts for those conditions (more than 3.5 standard deviations, model fitted without that run) | check | Used. A typo, or a real surprise worth repeating. Needs at least 8 finished runs |
+| A run marked done without a value for a goal | check | Nothing to use yet |
 
 ## Failed runs
 A run that did not work is data, not a gap. Set its status to **failed** and pick a reason (no conversion, decomposition, insoluble, exotherm, side product only, set-up error) or type your own.

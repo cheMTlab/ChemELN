@@ -246,13 +246,21 @@ def observed_points(variables, runs, response) -> tuple[list[dict], list[float],
 
     Finished runs give what was measured. Failed runs are kept: with a measured value it is
     used; without one they count as the worst plausible result (failed_fill), so the models
-    learn where not to go.
+    learn where not to go. Impossible values (checks.impossible) never enter a model.
     """
+    rows, y, filled, _ = observed_runs(variables, runs, response)
+    return rows, y, filled
+
+
+def observed_runs(variables, runs, response):
+    """observed_points plus the run number of every row."""
+    from .checks import impossible
+
     if not isinstance(response, dict):
         response = {"id": response}
     rid = str(response["id"])
     vars_ = make_vars(variables)
-    rows, y, filled, pending = [], [], [], []
+    rows, y, filled, idx, pending = [], [], [], [], []
     for r in runs:
         if r.get("status") not in ("done", "failed"):
             continue
@@ -260,18 +268,36 @@ def observed_points(variables, runs, response) -> tuple[list[dict], list[float],
         if f is None:
             continue
         val = _value((r.get("results") or {}).get(rid))
+        if val is not None and impossible(response, val):
+            val = None  # flagged in the checks; a failed run then counts as failed
+            if r.get("status") != "failed":
+                continue
         if val is not None:
             rows.append(f)
             y.append(val)
             filled.append(False)
+            idx.append(r.get("index"))
         elif r.get("status") == "failed":
-            pending.append(f)
+            pending.append((f, r.get("index")))
     fill = failed_fill(response, [v for v, x in zip(y, filled, strict=True) if not x])
     if fill is not None:
-        rows += pending
+        rows += [f for f, _ in pending]
         y += [fill] * len(pending)
         filled += [True] * len(pending)
-    return rows, y, filled
+        idx += [i for _, i in pending]
+    return rows, y, filled, idx
+
+
+def impossible_values(runs, response) -> int:
+    """Values entered for this response that cannot be right (left out of the models)."""
+    from .checks import impossible
+
+    rid = str(response["id"])
+    return sum(
+        1
+        for r in runs
+        if (v := _value((r.get("results") or {}).get(rid))) is not None and impossible(response, v)
+    )
 
 
 def observed_data(variables, runs, response):
@@ -363,6 +389,12 @@ def analyse(variables: list[dict], response: dict, runs: list[dict]) -> dict:
         if skipped
         else []
     )
+    n_bad = impossible_values(runs, response)
+    if n_bad:
+        left_out.append(
+            f"{n_bad} impossible value{'s' if n_bad != 1 else ''} of {name} left out "
+            "(see the checks above the runs table)."
+        )
     n_failed = sum(filled)
     if n_failed:
         fill = y[filled.index(True)]

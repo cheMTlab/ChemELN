@@ -34,11 +34,14 @@ import { IconChevronRight, IconPlus } from '@tabler/icons-react'
 import { Link, useParams } from 'react-router-dom'
 
 import { api, del, patch, post } from '../../api/client'
+import PasteDialog from './PasteDialog'
+import { type BulkResult, type Issue, parseGrid, rowsFromCellPaste } from './pasteResults'
 import type { Campaign, ResponseAnalysis, ResponseDef, Run, Suggestion, Variable } from '../../api/modules'
 
 // fields the screening API sends beyond the shared types
 type Sug = Suggestion & { near_failure?: string[] }
 type Residual = { observed: number; predicted: number; failed?: boolean }
+type Checks = { issues: Issue[]; errors: number; warnings: number }
 import { hasRole, useApp } from '../../components/context'
 import { fmt, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
 import { ReactionScheme } from '../../components/SmilesImage'
@@ -65,6 +68,7 @@ export default function CampaignPage() {
     qc.invalidateQueries({ queryKey: ['analysis', id] })
     qc.invalidateQueries({ queryKey: ['relationships', id] })
     qc.invalidateQueries({ queryKey: ['materials', id] })
+    qc.invalidateQueries({ queryKey: ['checks', id] })
   }
   const [open, setOpen] = useState<string[] | null>(null)
   const c = campaign.data
@@ -410,6 +414,36 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
     const t = score(r, v)
     return t === null ? undefined : { background: `rgba(52, 199, 89, ${(0.06 + 0.5 * t * t).toFixed(3)})` }
   }
+  const checks = useQuery({
+    queryKey: ['checks', c.id],
+    queryFn: () => api<Checks>(`/api/campaigns/${c.id}/checks/`),
+    enabled: c.responses.length > 0 && runs.length > 0,
+  })
+  const issueAt = new Map<string, Issue[]>()
+  for (const i of checks.data?.issues ?? []) {
+    const k = `${i.run}:${i.response}`
+    issueAt.set(k, [...(issueAt.get(k) ?? []), i])
+  }
+  const [pasting, setPasting] = useState(false)
+  const [showIssues, setShowIssues] = useState(false)
+  const bulk = useMutation({
+    mutationFn: (rows: ReturnType<typeof rowsFromCellPaste>['rows']) => post<BulkResult>(`/api/campaigns/${c.id}/bulk-results/`, { rows }),
+    onSuccess: (r) => {
+      const bad = r.issues.filter((i) => i.level === 'error').length
+      notifyOk(`${r.updated} runs updated${r.errors.length ? ` · ${r.errors.length} cells not read` : ''}${bad ? ` · ${bad} impossible values (left out of the models)` : r.issues.length ? ` · ${r.issues.length} to check` : ''}`)
+      onChange()
+    },
+    onError: notifyError,
+  })
+  // a block pasted into a result cell fills down the runs as shown and across the responses
+  const pasteBlock = (runPos: number, respPos: number, text: string) => {
+    const grid = parseGrid(text)
+    if (grid.length < 2 && (grid[0]?.length ?? 0) < 2) return false // one value: normal paste
+    const { rows, dropped } = rowsFromCellPaste(grid, ordered.map((r) => r.index), runPos, c.responses.map((r) => r.id), respPos)
+    if (dropped) notifyError(new Error(`${dropped} pasted cells fall outside the table and were skipped.`))
+    if (rows.length) bulk.mutate(rows)
+    return true
+  }
   const main = c.responses[0]
   const rank = (x: Run) => (x.status === 'done' && main ? score(main, x.results[main.id]) ?? -1 : -2)
   const ordered = order === 'best' && main
@@ -460,19 +494,48 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
                 </Button>
               )}
             </FileButton>
+            <Button variant="default" onClick={() => setPasting(true)} disabled={!c.responses.length}>
+              Paste from Excel
+            </Button>
             <Button variant="subtle" onClick={() => addManual.mutate()}>
               Add manual run
             </Button>
           </>
         )}
         <Text size="xs" c="dimmed">
-          CSV needs a <code>run</code> (or <code>well</code>) column plus one column per response name.
+          Tip: copy a column of results in Excel and paste it into the first result cell; it fills down. A CSV needs a <code>run</code> (or <code>well</code>) column plus one column per response.
         </Text>
         {c.responses.length > 0 && (
           <SegmentedControl size="xs" ml="auto" value={order} onChange={setOrder}
             data={[{ value: 'run', label: 'Run order' }, { value: 'best', label: `Best ${c.responses[0].name} first` }]} />
         )}
       </Group>
+      {canWrite && <PasteDialog c={c} opened={pasting} onClose={() => setPasting(false)} onSaved={onChange} />}
+      {!!checks.data?.issues.length && (
+        <Alert
+          color={checks.data.errors ? 'red' : 'yellow'}
+          py={6}
+          title={
+            <UnstyledButton onClick={() => setShowIssues((x) => !x)} fz="sm" fw={600}>
+              {checks.data.errors ? `${checks.data.errors} impossible value${checks.data.errors > 1 ? 's' : ''} (left out of the models)` : ''}
+              {checks.data.errors && checks.data.warnings ? ' · ' : ''}
+              {checks.data.warnings ? `${checks.data.warnings} to check` : ''}
+              <Text span size="xs" c="dimmed" ml={6}>{showIssues ? 'hide' : 'show'}</Text>
+            </UnstyledButton>
+          }
+        >
+          <Collapse in={showIssues}>
+            <List size="xs" spacing={2}>
+              {checks.data.issues.map((i, k) => (
+                <List.Item key={k}>
+                  <Badge size="xs" color={i.level === 'error' ? 'red' : 'yellow'} mr={6}>{i.level === 'error' ? 'impossible' : 'check'}</Badge>
+                  Run {i.run}: {i.message}
+                </List.Item>
+              ))}
+            </List>
+          </Collapse>
+        </Alert>
+      )}
       <ScrollArea>
         <Table striped withColumnBorders fz="sm" miw={700}>
           <Table.Thead>
@@ -495,7 +558,7 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {ordered.map((run) => (
+            {ordered.map((run, runPos) => (
               <Table.Tr key={run.id} opacity={run.status === 'skipped' ? 0.5 : 1}>
                 <Table.Td>
                   {run.index}
@@ -516,11 +579,13 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
                 {c.variables.map((v) => (
                   <Table.Td key={v.id}>{factorLabel(v, run.factors[v.id])}</Table.Td>
                 ))}
-                {c.responses.map((r) => (
-                  <Table.Td key={r.id} style={heat(r, run.results[r.id])}>
+                {c.responses.map((r, respPos) => (
+                  <Table.Td key={r.id} style={{ ...heat(r, run.results[r.id]), ...issueStyle(issueAt.get(`${run.index}:${r.id}`)) }}>
                     <ResultCell
                       value={run.results[r.id]}
                       disabled={!canWrite}
+                      issues={issueAt.get(`${run.index}:${r.id}`)}
+                      onPasteBlock={(text) => pasteBlock(runPos, respPos, text)}
                       onSave={(val) => {
                         const results = { ...run.results }
                         if (val === null) delete results[r.id]
@@ -566,12 +631,20 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
   )
 }
 
-function ResultCell({ value, disabled, onSave }: { value: number | undefined; disabled: boolean; onSave: (v: number | null) => void }) {
+function issueStyle(issues: Issue[] | undefined) {
+  if (!issues?.length) return undefined
+  const err = issues.some((i) => i.level === 'error')
+  return { boxShadow: `inset 0 0 0 2px var(--mantine-color-${err ? 'red' : 'yellow'}-6)` }
+}
+
+function ResultCell({ value, disabled, issues, onPasteBlock, onSave }: { value: number | undefined; disabled: boolean; issues?: Issue[]; onPasteBlock?: (text: string) => boolean; onSave: (v: number | null) => void }) {
   const [v, setV] = useState<string | number>(value ?? '')
   useEffect(() => setV(value ?? ''), [value])
-  if (disabled) return <>{fmt(value)}</>
-  return (
+  const cell = disabled ? <>{fmt(value)}</> : (
     <NumberInput
+      onPaste={(e) => {
+        if (onPasteBlock?.(e.clipboardData.getData('text'))) e.preventDefault()
+      }}
       size="xs"
       w={90}
       hideControls
@@ -583,6 +656,12 @@ function ResultCell({ value, disabled, onSave }: { value: number | undefined; di
         if (next !== (value ?? null)) onSave(next)
       }}
     />
+  )
+  if (!issues?.length) return cell
+  return (
+    <Tooltip label={issues.map((i) => i.message).join(' · ')} multiline w={280} withArrow>
+      <div>{cell}</div>
+    </Tooltip>
   )
 }
 
