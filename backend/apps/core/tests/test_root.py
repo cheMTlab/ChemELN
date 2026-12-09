@@ -60,3 +60,21 @@ def test_single_user_orders_are_approved_on_submit(api, make_user, member_of, gr
     ).json()
     r = api.post(f"/api/orders/{o['id']}/transition/", {"action": "submit"}, format="json")
     assert r.json()["status"] == "approved"
+
+
+def test_logo_is_served_by_the_api_and_svg_is_refused(api, make_user):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    api.force_authenticate(make_user("root@example.org", capabilities=["root"]))
+    svg = SimpleUploadedFile("x.svg", b"<svg onload='alert(1)'/>", content_type="image/svg+xml")
+    assert api.post("/api/site-settings/", {"logo": svg}, format="multipart").status_code == 400
+    ok = SimpleUploadedFile("logo.png", png, content_type="image/png")
+    r = api.post("/api/site-settings/", {"logo": ok}, format="multipart")
+    assert r.status_code == 200
+    url = r.json()["logo_url"]
+    assert url.startswith("/api/branding/logo/")
+    api.logout()  # the sign-in page shows it too
+    res = api.get(url)
+    assert res.status_code == 200 and res["Content-Type"] == "image/png"
+    assert b"".join(res.streaming_content) == png

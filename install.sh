@@ -42,7 +42,9 @@ else
     -e "s|^DEFAULT_FROM_EMAIL=.*|DEFAULT_FROM_EMAIL=${ADMIN_EMAIL}|" \
     .env.example > .env
   chmod 600 .env
-  mkdir -p "$BACKUP_DIR"
+  # app/ holds the zips made from Settings → Backups; the app runs as uid 1000 in its container
+  mkdir -p "$BACKUP_DIR/app"
+  chown 1000:1000 "$BACKUP_DIR/app" 2>/dev/null || chmod 777 "$BACKUP_DIR/app"
 
   say "Configuration written to .env"
   printf '\n\033[1;33mIMPORTANT:\033[0m store this backup password somewhere safe, OFF this server.\n'

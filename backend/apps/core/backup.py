@@ -53,15 +53,10 @@ def _inventory_fixture() -> str:
     return serializers.serialize("json", objects, indent=1)
 
 
-def make_backup(now=None) -> Path:
+def _write_zip(path: Path, now, counts: dict) -> None:
     from apps.eln.models import Notebook
     from apps.eln.transfer import export_notebook
 
-    from .settings_model import SiteSettings
-
-    now = now or timezone.now()
-    path = backup_dir() / f"chemtlab-backup-{now:%Y%m%d-%H%M%S}.zip"
-    counts = {"notebooks": 0}
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for nb in Notebook.objects.all():
             data = export_notebook(nb)
@@ -77,6 +72,23 @@ def make_backup(now=None) -> Path:
             "manifest.json",
             json.dumps({"created": now.isoformat(), "app": "CheMTlab", **counts}, indent=1),
         )
+
+
+def make_backup(now=None) -> Path:
+    from .settings_model import SiteSettings
+
+    now = now or timezone.now()
+    path = backup_dir() / f"chemtlab-backup-{now:%Y%m%d-%H%M%S}.zip"
+    # written under another name and renamed when complete: a crash or full disk never leaves
+    # a half-written zip that looks like a backup (and that pruning would keep instead of a
+    # good one)
+    part = path.with_name(path.name + ".partial")
+    counts = {"notebooks": 0}
+    try:
+        _write_zip(part, now, counts)
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
     site = SiteSettings.get()
     site.last_backup_at = now
     site.last_backup_file = str(path)

@@ -69,7 +69,7 @@ def instance_config(request):
             else cfg["INSTANCE_NAME"],
             "site_name": site.site_name,
             "tagline": site.tagline,
-            "logo_url": site.logo.url if site.logo else "",
+            "logo_url": _logo_url(site),
             "accent_color": site.accent_color,
             "setup_profile": site.setup_profile,
             "features": profiles.features(site.setup_profile),
@@ -84,6 +84,54 @@ def instance_config(request):
             "ai_enabled": bool(cfg["AI_PROVIDER"]),
         }
     )
+
+
+# logo formats by their first bytes; SVG is refused (it can carry scripts)
+LOGO_TYPES = {
+    b"\x89PNG\r\n\x1a\n": "image/png",
+    b"\xff\xd8\xff": "image/jpeg",
+    b"GIF87a": "image/gif",
+    b"GIF89a": "image/gif",
+}
+
+
+def _logo_type(head: bytes) -> str | None:
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return next((t for sig, t in LOGO_TYPES.items() if head.startswith(sig)), None)
+
+
+def _logo_url(site) -> str:
+    """The logo is served by the API (the file store itself is not public)."""
+    if not site.logo:
+        return ""
+    return f"/api/branding/logo/?v={int(site.updated_at.timestamp()) if site.updated_at else 0}"
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def branding_logo(request):
+    """The instance logo, for the sign-in page and the header (public, like the site name)."""
+    from django.http import FileResponse, Http404
+
+    from .models import SiteSettings
+
+    site = SiteSettings.get()
+    if not site.logo:
+        raise Http404
+    try:
+        f = site.logo.open("rb")
+    except OSError as e:
+        raise Http404 from e
+    kind = _logo_type(f.read(16))
+    f.seek(0)
+    if kind is None:
+        f.close()
+        raise Http404
+    resp = FileResponse(f, content_type=kind)
+    resp["Content-Security-Policy"] = "default-src 'none'"
+    resp["Cache-Control"] = "public, max-age=3600"
+    return resp
 
 
 class SiteSettingsSerializer(serializers.Serializer):
@@ -111,7 +159,7 @@ def _site_payload(site, user) -> dict:
     out = {
         "site_name": site.site_name,
         "tagline": site.tagline,
-        "logo_url": site.logo.url if site.logo else "",
+        "logo_url": _logo_url(site),
         "accent_color": site.accent_color,
         "setup_profile": site.setup_profile,
         "support_email": site.support_email,
@@ -160,8 +208,10 @@ def site_settings(request):
         elif f is None:
             raise ValidationError({"logo": "Upload an image."})
         else:
-            if f.size > 2 * 1024 * 1024 or not (f.content_type or "").startswith("image/"):
-                raise ValidationError({"logo": "An image of at most 2 MB."})
+            head = f.read(16)
+            f.seek(0)
+            if f.size > 2 * 1024 * 1024 or _logo_type(head) is None:
+                raise ValidationError({"logo": "A PNG, JPEG, WebP or GIF image of at most 2 MB."})
             site.logo = f
         site.save()
         return Response(_site_payload(site, user))

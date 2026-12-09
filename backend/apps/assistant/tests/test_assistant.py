@@ -119,3 +119,14 @@ def test_molar_amounts_reads_purity_as_fraction_or_percent():
     assert t_molar_amounts({"mw": 100, "mmol": 10, "purity": 98}, None)["mass_mg"] == 1020.408
     assert "volume_ml" in t_molar_amounts({"mw": 92.14, "mmol": 10, "density": 0.867}, None)
     assert "error" in t_molar_amounts({"mw": 100}, None)
+
+
+def test_calculator_refuses_huge_powers_quickly():
+    import time
+
+    from apps.assistant import tools
+
+    t = time.monotonic()
+    out = tools.run_tool("calculate", {"expression": "9**9**9**9"}, None)
+    assert "error" in out and time.monotonic() - t < 1
+    assert tools.run_tool("calculate", {"expression": "2^10"}, None)["result"] == 1024
