@@ -171,3 +171,28 @@ def test_a_rerun_of_a_rerun_keeps_the_first_scan(api, make_user, monkeypatch):
     st = api.get(f"/api/chem/ts-finder/{two['finder']}/").json()
     assert st["stages"]["scan"][0]["id"] == str(scan.id) and st["rotation"]["forward"]
     assert st["request"]["approach"] == "dihedral" and st["request"]["steps"] == 73
+
+
+def test_several_barriers_from_a_rotation(api, make_user, monkeypatch):
+    """Ground states and TSs picked on either sweep: barrier studies listed with the rotation,
+    outside the search (they never hold it up)."""
+    api.force_authenticate(make_user())
+    fid = start(api, monkeypatch, "both")
+    scan = ComputeJob.objects.get(options__finder=fid, kind="xtb_scan")
+    angles = list(range(-180, 180, 5))
+    ens = [{**f, "xyz": ETHANE} for f in frames(angles)]
+    finish(scan, ensemble=ens, results={"sweep": frames([*angles, 180]), "ts_angle": 0})
+    back = ComputeJob.objects.get(options__finder=fid, options__role="scan_back")
+    finish(back, ensemble=ens, results={"sweep": frames(list(range(180, -185, -5)))})
+    ts = ComputeJob.objects.get(options__finder=fid, kind="xtb_ts")
+    finish(ts, energy_eh=energy(0) - 0.0002, result_xyz=ETHANE, results={"imaginary": 1})
+    rot = api.get(f"/api/chem/ts-finder/{fid}/").json()["rotation"]
+    assert rot["scan_id"] == str(scan.id) and rot["back_id"] == str(back.id)
+    assert rot["studies"] == []
+    r = api.post(f"/api/compute-jobs/{scan.id}/study/", {"gs": [12, 36], "ts": [0, 24]})
+    assert r.status_code == 201, r.json()
+    api.post(f"/api/compute-jobs/{back.id}/study/", {"gs": [12], "ts": [24]})
+    st = api.get(f"/api/chem/ts-finder/{fid}/").json()
+    assert st["complete"]  # the studies run outside the search
+    got = {(x["sweep"], x["gs"], x["ts"], x["done"]) for x in st["rotation"]["studies"]}
+    assert got == {("forward", 2, 2, False), ("back", 1, 1, False)}

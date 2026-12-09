@@ -1,19 +1,24 @@
 /** Find a TS, rotation around a bond: the scan settings (step, direction) and the result, shown
  * as in the rotational-barrier tool: the curve (forward and backward sweeps, 360° or 720°), the
  * barrier with half-life and atropisomer class, and the rotational TS. */
-import { Badge, Box, Card, Group, Paper, SegmentedControl, SimpleGrid, Stack, Text } from '@mantine/core'
+import { Badge, Box, Button, Card, Group, Paper, SegmentedControl, SimpleGrid, Stack, Text } from '@mantine/core'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
-import type { ScanResult } from '../../api/modules'
+import { api } from '../../api/client'
+import type { ComputeJob, ScanResult } from '../../api/modules'
 import { ScanSummary } from './RotationBarrier'
+import { ScanStudy, StudyResults } from './Study'
 import type { Vec } from './rxngeom'
 import Viewer3D, { ModeViewer } from './Viewer3D'
 
 export type Direction = 'forward' | 'reverse' | 'both'
 export type SweepPoint = { angle: number; energy_eh: number }
+export type RotationStudy = { workflow: string; sweep: 'forward' | 'back'; gs: number; ts: number; done: boolean }
 export type Rotation = {
   direction: Direction; forward: SweepPoint[]; back: SweepPoint[]; back_status: string | null
   summary?: ScanResult; min_eh?: number; hysteresis_kcal?: number; ts_barrier_kcal?: number
+  scan_id?: string; back_id?: string | null; studies?: RotationStudy[]
 }
 
 const KCAL = 627.509474
@@ -182,8 +187,8 @@ export function RotationCurve({ rot, view, tsAngle }: { rot: Rotation; view: '36
 }
 
 /** The result of a rotation search: curve, barrier and kinetics, and the rotational TS. */
-export function RotationResult({ rot, tsXyz, g98, tsFreq, tsOk, name, running }: {
-  rot: Rotation; tsXyz?: string; g98?: string; tsFreq?: number; tsOk: boolean; name: string; running: boolean
+export function RotationResult({ rot, tsXyz, g98, tsFreq, tsOk, name, running, finder }: {
+  rot: Rotation; tsXyz?: string; g98?: string; tsFreq?: number; tsOk: boolean; name: string; running: boolean; finder?: string
 }) {
   const [view, setView] = useState<'360' | '720'>('360')
   const both = rot.direction === 'both'
@@ -204,7 +209,7 @@ export function RotationResult({ rot, tsXyz, g98, tsFreq, tsOk, name, running }:
             <Text size="xs" mt={4} c={h > 1 ? 'orange' : 'teal'}>
               {h > 1
                 ? `Hysteresis: forward and backward differ by up to ${h} kcal/mol. The relaxed scan followed different conformations (another group turned or got stuck); the barrier uses the lower curve. Look at the frames where they part, or start from another conformer.`
-                : `No hysteresis: forward and backward agree within ${h} kcal/mol.`}
+                : `No hysteresis: forward and backward agree within ${Math.max(h, 0.1).toFixed(1)} kcal/mol.`}
             </Text>
           )}
         </Card>
@@ -224,6 +229,46 @@ export function RotationResult({ rot, tsXyz, g98, tsFreq, tsOk, name, running }:
           <ScanSummary r={rot.summary} />
         </Paper>
       )}
+      {rot.scan_id && <RotationStudies rot={rot} finder={finder} />}
     </Stack>
+  )
+}
+
+/** Several barriers at once: ground states and TSs picked on a sweep (as in the rotational-barrier
+ * tool), each optimised (opt + freq, P-RFO + freq) and compared as ΔE‡, ΔH‡, ΔG‡. */
+export function RotationStudies({ rot, finder }: { rot: Rotation; finder?: string }) {
+  const qc = useQueryClient()
+  const [sweep, setSweep] = useState<'forward' | 'back'>('forward')
+  const id = sweep === 'back' && rot.back_id ? rot.back_id : rot.scan_id!
+  const job = useQuery({ queryKey: ['compute-job', id], queryFn: () => api<ComputeJob>(`/api/compute-jobs/${id}/`), staleTime: 60_000 })
+  const studies = rot.studies ?? []
+  const [open, setOpen] = useState<string | null>(null)
+  const shown = open ?? studies[0]?.workflow ?? null
+  const label = (w: RotationStudy) => `${w.gs} GS + ${w.ts} TS${rot.back_id ? (w.sweep === 'back' ? ' · backward' : ' · forward') : ''}${w.done ? '' : ' …'}`
+  return (
+    <Card withBorder radius="lg" padding="sm">
+      <Group justify="space-between" mb={4} wrap="wrap">
+        <Text fw={600}>Several barriers: pick ground states and transition states</Text>
+        {rot.back_id && (
+          <SegmentedControl size="xs" value={sweep} onChange={(v) => setSweep(v as 'forward' | 'back')}
+            data={[{ value: 'forward', label: rot.direction === 'reverse' ? 'reverse sweep' : 'forward sweep' }, { value: 'back', label: 'backward sweep' }]} />
+        )}
+      </Group>
+      <Text size="xs" c="dimmed" mb="xs">A rotation can have several minima (rotamers) and several tops. Label any points of the scan: each one is optimised on its own, and all the barriers between them are compared with frequencies (ΔE‡, ΔH‡, ΔG‡ and half-life). This runs beside the search.</Text>
+      {job.data && <ScanStudy key={id} job={job.data} onStarted={(wf) => { setOpen(wf); if (finder) qc.invalidateQueries({ queryKey: ['finder', finder] }) }} />}
+      {shown && (
+        <Stack gap="xs" mt="sm">
+          {studies.length > 0 && (
+            <Group gap={6}>
+              <Text size="sm" fw={600}>Barrier studies</Text>
+              {studies.map((w) => (
+                <Button key={w.workflow} size="compact-xs" variant={w.workflow === shown ? 'filled' : 'light'} color="orange" onClick={() => setOpen(w.workflow)}>{label(w)}</Button>
+              ))}
+            </Group>
+          )}
+          <StudyResults key={shown} workflow={shown} />
+        </Stack>
+      )}
+    </Card>
   )
 }

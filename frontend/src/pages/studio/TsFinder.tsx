@@ -442,7 +442,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const qc = useQueryClient()
   const q = useQuery({
     queryKey: ['finder', finder], queryFn: () => api<Status>(`/api/chem/ts-finder/${finder}/`),
-    refetchInterval: (qq) => { const d = qq.state.data as Status | undefined; return d?.complete && d.rc_fix?.status !== 'running' ? false : 5000 },
+    refetchInterval: (qq) => { const d = qq.state.data as Status | undefined; return d?.complete && d.rc_fix?.status !== 'running' && !d.ends?.running && !d.rotation?.studies?.some((w) => !w.done) ? false : 5000 },
   })
   const keep = useMutation({
     mutationFn: () => post<{ job: string }>(`/api/chem/ts-finder/${finder}/keep-complex/`, {}),
@@ -513,7 +513,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       )}
       {rotation && (
         <RotationResult rot={rotation} tsXyz={geo.ts} g98={ts.data?.files?.['normal-modes.g98.out']} tsFreq={tsB?.imaginary_freqs[0]} tsOk={!!q.data?.ts_ok}
-          name={req?.title ?? 'rotation'} running={!q.data?.complete} />
+          name={req?.title ?? 'rotation'} running={!q.data?.complete} finder={finder} />
       )}
       {!rotation && (geo.rc || geo.ts || geo.pc) && (
         <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
@@ -603,7 +603,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       ))}
       {q.data?.mechanism && (
         <Card withBorder radius="lg">
-          <ReactionProfile mechanism={q.data.mechanism} refresh={`${q.data.complete}-${fix?.status ?? ''}`} name={req?.title ?? 'TS profile'} />
+          <ReactionProfile mechanism={q.data.mechanism} refresh={`${q.data.complete}-${fix?.status ?? ''}-${ends?.running ?? ''}-${ends?.rc_job ?? ''}-${ends?.pc_job ?? ''}`} name={req?.title ?? 'TS profile'} />
           <Text size="xs" c="dimmed" mt={4}>Saved in Mechanisms. GFN2-xTB energies: refine the three structures with DFT for publication numbers.</Text>
         </Card>
       )}

@@ -124,6 +124,9 @@ def summary(scan: ComputeJob | None, back: ComputeJob | None, ts: ComputeJob | N
         "forward": fwd,
         "back": bwd,
         "back_status": back.status if back else None,
+        "scan_id": str(scan.id),
+        "back_id": str(back.id) if back and back.status == "done" else None,
+        "studies": studies(scan, back),
     }
     if len(best) >= 4:
         e0 = min(best.values())
@@ -146,3 +149,23 @@ def summary(scan: ComputeJob | None, back: ComputeJob | None, ts: ComputeJob | N
             if r.get("imaginary") == 1 and not r.get("finder_note"):
                 out["ts_barrier_kcal"] = round((ts.energy_eh - e0) * EH_TO_KCAL, 2)
     return out
+
+
+def studies(scan: ComputeJob, back: ComputeJob | None) -> list[dict]:
+    """Barrier studies started from the sweeps (several ground states and TSs picked on the
+    curve, as in the rotational-barrier tool), newest first."""
+    ids = {str(scan.id): "forward"}
+    if back is not None:
+        ids[str(back.id)] = "back"
+    out: dict[str, dict] = {}
+    for j in ComputeJob.objects.filter(user=scan.user, options__study_of__in=list(ids)).order_by(
+        "-created_at"
+    ):
+        wf = str(j.workflow)
+        row = out.setdefault(
+            wf,
+            {"workflow": wf, "sweep": ids[j.options["study_of"]], "gs": 0, "ts": 0, "done": True},
+        )
+        row["gs" if (j.options or {}).get("role") == "gs" else "ts"] += 1
+        row["done"] = row["done"] and j.status in ("done", "failed")
+    return list(out.values())
