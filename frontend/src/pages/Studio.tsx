@@ -334,14 +334,14 @@ export default function Studio() {
 
           <Tabs.Panel value="excited" pt="md">
             <Text size="sm" c="dimmed" mb="sm">Photocatalysis: redox potentials and triplet energy (excited-state potentials), UV-Vis and emission (sTDA), bond dissociation energies.</Text>
-            {!seen.has('excited') ? null : structure ? <PropertiesPanel molfile={structure.molfile} xyz={structure.xyz} charge={structure.charge} mult={structure.mult} locked={locked} /> : needStructure('An excited-state property')}
+            {!seen.has('excited') ? null : structure ? <PropertiesPanel key={`${structure.xyz}|${structure.charge}|${structure.mult}`} molfile={structure.molfile} xyz={structure.xyz} charge={structure.charge} mult={structure.mult} locked={locked} /> : needStructure('An excited-state property')}
           </Tabs.Panel>
 
           <Tabs.Panel value="dft" pt="md">
             {!seen.has('dft') ? null : structure || startGeom ? (
               <Stack>
                 <Text size="sm" c="dimmed">From {startGeom ? <b>{startGeom.label}</b> : 'the drawn structure (RDKit/MMFF 3D)'}. Every finished calculation has the same panel for its optimised geometry (Your calculations → open it).</Text>
-                <DftInput key={startGeom?.xyz ?? structure!.xyz} xyz={startGeom?.xyz ?? structure!.xyz} charge={startGeom?.charge ?? structure!.charge} mult={startGeom?.mult ?? structure!.mult} title={startGeom?.label ?? m?.formula ?? 'structure'} />
+                <DftInput key={`${startGeom?.xyz ?? structure!.xyz}|${startGeom?.charge ?? structure!.charge}|${startGeom?.mult ?? structure!.mult}`} xyz={startGeom?.xyz ?? structure!.xyz} charge={startGeom?.charge ?? structure!.charge} mult={startGeom?.mult ?? structure!.mult} title={startGeom?.label ?? m?.formula ?? 'structure'} />
                 {structure && !startGeom && (
                   <SimpleGrid cols={{ base: 1, md: 2 }}>
                     <FileBlock name={`${m!.formula}.xyz`} text={structure.xyz} />

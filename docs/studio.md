@@ -82,7 +82,7 @@ Force-field barriers are rough: MMFF94 tends to overestimate hindered biaryls (2
 
 ## Local xtb and CREST jobs
 If the server has the free **xtb** and **CREST** programs from the Grimme group, you can start these jobs from the studio: xtb **single point** (energy, HOMO–LUMO gap), **optimisation**, **optimisation + frequencies** (free energy, zero-point energy, and a check that the structure is a true minimum with no imaginary frequencies), the **relaxed dihedral scan** described above, and the CREST **conformer search**.
-- they run in the background worker, at most 3 per person at a time and 200 atoms per structure;
+- they run in the background worker, up to ten waiting or running per person and 200 atoms per structure;
 - results come back as an optimised XYZ, the energy, and for CREST the conformer ensemble, with the log file.
 
 **Administrators**: put the Linux binaries of `xtb` and `crest` in `compute/bin/` next to `docker-compose.yml`. That folder is mounted into the backend and worker containers. Restart the stack. The studio detects the programs automatically.
@@ -96,7 +96,7 @@ The **xtb workflows** tab chains calculations the way a computational chemist do
 - **Where the next step starts**: the previous step's result (optimised or lowest structure), or its **highest-energy frame**, e.g. the maximum of a scan as a TS guess.
 - **Settings for the whole workflow**: method (GFN2-xTB, GFN1-xTB, GFN0-xTB, GFN-FF), implicit solvent (ALPB), charge and multiplicity; per step the convergence level, the scan dihedral and points, the CREST energy window.
 - **Templates**: Opt → Freq; Conformers → Opt → Freq; Scan → TS check (frequencies at the scan maximum); Opt → single point with GFN1 as a cross-check.
-- If a step fails, the steps after it are stopped and marked.
+- If a step fails, the steps that start from it are stopped and marked. Steps that start from an earlier step still run: in the excited-state and redox calculations, a failed triplet or radical ion does not stop the others.
 
 **Results** (click a step):
 - energy, HOMO–LUMO gap, free energy, enthalpy, zero-point energy, barrier;
@@ -122,7 +122,7 @@ On a finished scan, click any point of the curve to see it in 3D (the scanned at
 - **ΔE‡, ΔH‡, ΔG‡** between the lowest ground state and the lowest TS, with a check for each structure (true minimum, one imaginary mode);
 - a 3D view of every optimised structure;
 - the Eyring half-life at the chosen temperature;
-- the **GoodVibes correction** (on by default): quasi-harmonic thermochemistry with the same formulas and defaults as GoodVibes (Luchini et al., F1000Research 2020). That means Grimme's quasi-RRHO entropy and Head-Gordon's enthalpy for modes below the cutoff (100 cm⁻¹), at any temperature, with a 1 M or 1 atm standard state. Turn it off to see the plain rigid-rotor harmonic-oscillator values. For water and ethane the harmonic values match xtb's own thermochemistry to 0.01 kcal/mol.
+- the **GoodVibes correction** (on by default): quasi-harmonic thermochemistry with the same formulas and defaults as GoodVibes (Luchini et al., F1000Research 2020). That means Grimme's quasi-RRHO entropy and Head-Gordon's enthalpy for modes below the cutoff (100 cm⁻¹), at any temperature, with a 1 M or 1 atm standard state. Turn it off to see the plain rigid-rotor harmonic-oscillator values (the half-life follows the ΔG‡ shown). For water and ethane the harmonic values match xtb's own thermochemistry to 0.01 kcal/mol.
 
 ### Scans of bonds and angles
 A scan can follow a **bond** (2 atoms, from/to in Å), an **angle** (3 atoms) or a **dihedral** (4 atoms). Pick the atoms by clicking them in the 3D picker. A bond scan from the separated to the bonded distance is the quickest TS guess for an addition, a radical attack, a cyclisation or a migration. It reports the barrier from the start, the energy at the end, and the highest point as the TS guess. The template **Bond scan → TS → Freq** does it in one go.

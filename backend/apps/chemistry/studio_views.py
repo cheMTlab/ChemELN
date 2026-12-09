@@ -746,13 +746,14 @@ def bde_results(request, workflow):
     out = []
     for b in (parent.options or {}).get("bonds", []) if parent else []:
         fs = [by_key.get(key) for key in b["fragments"]]
-        row = {
-            "bond": b["label"],
-            "fragments": b["names"],
-            "status": "done"
-            if parent and all(th.get(x.id) for x in [parent, *fs] if x) and all(fs)
-            else "running",
-        }
+        mine = [x for x in [parent, *fs] if x]
+        if all(fs) and all(th.get(x.id) for x in mine):
+            status = "done"
+        elif any(x.status == "failed" for x in mine) or not all(fs):
+            status = "failed"  # a failed radical (or parent) gives no BDE: say so, not "running"
+        else:
+            status = "running"
+        row = {"bond": b["label"], "fragments": b["names"], "status": status}
         if row["status"] == "done":
             tp = th[parent.id]
             tf = [th[f.id] for f in fs]
@@ -969,7 +970,10 @@ def photoredox_results(request, workflow):
                 "g_eh": th["g_qh"] if th else None,
             }
         )
-    out = {"states": states, "reference": "SCE", "complete": len(g) == 4}
+    # complete once every state finished, done or failed: a failed anion must not keep the
+    # page polling (and saying "Running") for ever
+    complete = all(j.status in ("done", "failed") for j in jobs.values())
+    out = {"states": states, "reference": "SCE", "complete": complete}
     if "ground" in g:
         if "cation" in g:
             out["e_ox"] = round((g["cation"] - g["ground"]) * ev - SCE_ABS, 2)  # PC•+/PC

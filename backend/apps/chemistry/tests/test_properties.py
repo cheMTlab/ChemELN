@@ -108,3 +108,74 @@ def test_parse_stda():
     exc = properties.parse_stda(text)
     assert [e["state"] for e in exc] == [1, 2, 3]
     assert exc[1]["f"] == pytest.approx(0.4521) and exc[0]["nm"] == pytest.approx(353.0)
+
+
+def test_bde_row_with_a_failed_radical_says_failed(api, make_user):
+    u = make_user()
+    api.force_authenticate(u)
+    wf = uuid.uuid4()
+    parent = _done(u, wf, 0, "xtb_hess", -4.175, METHANE, [1300.0], role="parent")
+    parent.options["bonds"] = [
+        {"label": "C1–H2", "fragments": ["methyl", "hydrogen"], "names": ["[CH3]", "[H]"]}
+    ]
+    parent.save()
+    _done(u, wf, 1, "xtb_hess", -3.562, METHYL, [600.0], role="fragment", fragment="methyl")
+    bad = _done(u, wf, 2, "xtb_sp", None, H_ATOM, (), role="fragment", fragment="hydrogen")
+    bad.status, bad.error = "failed", "exit code 1"
+    bad.save()
+    r = api.get(f"/api/chem/bde/{wf}/").json()
+    assert r["bonds"][0]["status"] == "failed" and r["complete"]
+
+
+def test_a_failed_step_does_not_stop_branches_from_an_earlier_step(make_user, monkeypatch):
+    """Photocatalyst profile: a failed radical cation must not cancel the anion and the
+    triplet, which start from the ground state (step:0)."""
+    started = []
+    monkeypatch.setattr(compute, "dispatch", lambda job: started.append(job.options["role"]))
+    u = make_user()
+    wf = uuid.uuid4()
+    ground = _done(u, wf, 0, "xtb_hess", -30.0, METHANE, [500.0], role="ground")
+    prev = ground
+    jobs = {}
+    for i, role in enumerate(("cation", "anion", "triplet"), start=1):
+        prev = jobs[role] = ComputeJob.objects.create(
+            user=u, kind="xtb_hess", status="waiting", workflow=wf, step=i, parent=prev,
+            start_from="step:0", options={"role": role, "charge": 0, "multiplicity": 2},
+        )  # fmt: skip
+    # a step that needs the failed one (its default start) is still stopped
+    after = ComputeJob.objects.create(
+        user=u, kind="xtb_sp", status="waiting", workflow=wf, step=4, parent=jobs["anion"],
+        options={"role": "after_anion"},
+    )  # fmt: skip
+    cation = jobs["cation"]
+    cation.status = "failed"
+    cation.save()
+    compute.advance(cation)
+    assert started == ["anion"]
+    anion = ComputeJob.objects.get(pk=jobs["anion"].pk)
+    assert anion.status == "queued" and anion.input_xyz == METHANE
+    # the anion fails too: the triplet still runs from the ground state, the sp does not
+    anion.status = "failed"
+    anion.save()
+    compute.advance(anion)
+    assert started == ["anion", "triplet"]
+    assert ComputeJob.objects.get(pk=after.pk).status == "failed"
+
+
+def test_a_cascade_still_stops_steps_that_follow_the_failed_one(make_user, monkeypatch):
+    monkeypatch.setattr(compute, "dispatch", lambda job: None)
+    u = make_user()
+    wf = uuid.uuid4()
+    a = _done(u, wf, 0, "xtb_hess", -30.0, METHANE, [500.0], role="a")
+    a.status = "failed"
+    a.save()
+    b = ComputeJob.objects.create(
+        user=u, kind="xtb_hess", status="waiting", workflow=wf, step=1, parent=a, options={}
+    )
+    c = ComputeJob.objects.create(
+        user=u, kind="xtb_hess", status="waiting", workflow=wf, step=2, parent=b,
+        input_xyz=METHANE, options={"independent": True},
+    )  # fmt: skip
+    compute.advance(a)
+    assert ComputeJob.objects.get(pk=b.pk).status == "failed"
+    assert ComputeJob.objects.get(pk=c.pk).status == "failed"

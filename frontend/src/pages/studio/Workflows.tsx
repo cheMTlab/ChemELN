@@ -75,12 +75,24 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
   const geom = start?.xyz ?? xyz ?? ''
   const scanIdx = steps.findIndex((x) => x.kind === 'xtb_scan')
   const toAtoms = (v: unknown) => String(v ?? '').split(/[-,\s]+/).filter(Boolean).map((x) => Number(x) - 1)
+  // a bond scan runs in Å, an angle scan in degrees: the shown defaults are also what is sent,
+  // and switching between 2 and 3 atoms drops a range meant for the other kind
+  const scanRange = (o: Record<string, unknown>): [number, number] => {
+    const two = toAtoms(o.atoms ?? o.dihedral).length === 2
+    return [Number(o.scan_start ?? (two ? 3.0 : 100)), Number(o.scan_end ?? (two ? 1.6 : 180))]
+  }
+  const withAtoms = (o: Record<string, unknown>, atoms: string): Record<string, unknown> => {
+    const before = toAtoms(o.atoms ?? o.dihedral).length
+    const after = toAtoms(atoms).length
+    const switched = before >= 2 && before <= 3 && after >= 2 && after <= 3 && before !== after
+    return { ...o, atoms, dihedral: undefined, ...(switched ? { scan_start: undefined, scan_end: undefined } : {}) }
+  }
   const pickAtom = (i: number) => {
     if (scanIdx < 0) return
     const cur = toAtoms(steps[scanIdx].options.atoms ?? steps[scanIdx].options.dihedral)
     const next = cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i].slice(-4)
     const kind = next.length === 2 ? 'distance' : next.length === 3 ? 'angle' : 'dihedral'
-    setStep(scanIdx, { options: { ...steps[scanIdx].options, atoms: next.map((x) => x + 1).join('-'), dihedral: undefined, scan_type: kind } })
+    setStep(scanIdx, { options: { ...withAtoms(steps[scanIdx].options, next.map((x) => x + 1).join('-')), scan_type: kind } })
   }
   const setStep = (i: number, s: Partial<Step>) => setSteps(steps.map((x, k) => (k === i ? { ...x, ...s } : x)))
   const setOpt = (i: number, k: string, v: unknown) => setStep(i, { options: { ...steps[i].options, [k]: v } })
@@ -98,7 +110,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
         if (s.kind === 'xtb_scan') {
           const atoms = toAtoms(s.options.atoms ?? s.options.dihedral)
           const o: Record<string, unknown> = { atoms, scan_steps: s.options.scan_steps ?? 37 }
-          if (atoms.length < 4) { o.scan_start = s.options.scan_start; o.scan_end = s.options.scan_end }
+          if (atoms.length < 4) [o.scan_start, o.scan_end] = scanRange(s.options)
           return { kind: s.kind, start_from: s.start_from, options: o }
         }
         if (s.kind === 'xtb_ts' && s.options.ts_coordinate) return { kind: s.kind, start_from: s.start_from, options: { ts_coordinate: toAtoms(s.options.ts_coordinate) } }
@@ -152,11 +164,11 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
             <Group gap="xs" mt={6} grow>
               {i > 0 && <Select size="xs" label="Starts from the previous step's" data={START} value={s.start_from} onChange={(x) => setStep(i, { start_from: x ?? 'best' })} allowDeselect={false} />}
               {['xtb_opt', 'xtb_hess'].includes(s.kind) && <Select size="xs" label="Convergence" data={['loose', 'normal', 'tight', 'vtight', 'extreme']} value={String(s.options.level ?? 'tight')} onChange={(x) => setOpt(i, 'level', x)} />}
-              {s.kind === 'xtb_scan' && <TextInput size="xs" label="Atoms: 2 = bond, 3 = angle, 4 = dihedral" placeholder="e.g. 3-9 or 2-7-8-13" value={String(s.options.atoms ?? s.options.dihedral ?? '')} onChange={(e) => setOpt(i, 'atoms', e.target.value)} />}
+              {s.kind === 'xtb_scan' && <TextInput size="xs" label="Atoms: 2 = bond, 3 = angle, 4 = dihedral" placeholder="e.g. 3-9 or 2-7-8-13" value={String(s.options.atoms ?? s.options.dihedral ?? '')} onChange={(e) => setStep(i, { options: withAtoms(s.options, e.target.value) })} />}
               {s.kind === 'xtb_scan' && toAtoms(s.options.atoms ?? s.options.dihedral).length > 0 && toAtoms(s.options.atoms ?? s.options.dihedral).length < 4 && (
                 <>
-                  <NumberInput size="xs" label={toAtoms(s.options.atoms).length === 2 ? 'From (Å)' : 'From (°)'} decimalScale={3} value={Number(s.options.scan_start ?? (toAtoms(s.options.atoms).length === 2 ? 3.0 : 100))} onChange={(x) => setOpt(i, 'scan_start', Number(x))} />
-                  <NumberInput size="xs" label={toAtoms(s.options.atoms).length === 2 ? 'To (Å)' : 'To (°)'} decimalScale={3} value={Number(s.options.scan_end ?? (toAtoms(s.options.atoms).length === 2 ? 1.6 : 180))} onChange={(x) => setOpt(i, 'scan_end', Number(x))} />
+                  <NumberInput size="xs" label={toAtoms(s.options.atoms).length === 2 ? 'From (Å)' : 'From (°)'} decimalScale={3} value={scanRange(s.options)[0]} onChange={(x) => setOpt(i, 'scan_start', Number(x))} />
+                  <NumberInput size="xs" label={toAtoms(s.options.atoms).length === 2 ? 'To (Å)' : 'To (°)'} decimalScale={3} value={scanRange(s.options)[1]} onChange={(x) => setOpt(i, 'scan_end', Number(x))} />
                 </>
               )}
               {s.kind === 'xtb_scan' && <NumberInput size="xs" label="Points" min={5} max={101} value={Number(s.options.scan_steps ?? 37)} onChange={(x) => setOpt(i, 'scan_steps', Number(x) || 37)} />}
@@ -177,7 +189,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
         <Button size="xs" variant="subtle" leftSection={<IconPlus size={14} />} disabled={steps.length >= 6} onClick={() => setSteps([...steps, { kind: 'xtb_freq', start_from: 'best', options: {} }])}>Add step</Button>
         <Button size="sm" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} disabled={missing || (!start && !molfile)} onClick={() => run.mutate()}>Run workflow</Button>
       </Group>
-      {missing && <Text size="xs" c="orange">{avail.xtb ? 'CREST' : 'xtb'} is not installed on this server.</Text>}
+      {missing && <Text size="xs" c="orange">{!avail.xtb ? 'xtb' : steps.some((s) => s.kind === 'crest') && !avail.crest ? 'CREST' : 'sTDA-xTB'} is not installed on this server.</Text>}
       {steps.some((s) => s.kind === 'xtb_scan') && <Text size="xs" c="dimmed">Atom numbers as in the 3D picker (hydrogens follow the heavy atoms). A bond scan from the separated to the bonded distance is the quickest TS guess for an addition, a radical attack or a migration.</Text>}
     </Stack>
   )

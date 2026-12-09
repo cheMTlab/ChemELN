@@ -1029,22 +1029,34 @@ def _run_ts_optimisation(job, work: Path) -> None:
     }
 
 
-def advance(job) -> None:
-    """Start the next workflow step(s) after a job finished, or fail them if it failed."""
+def advance(job, cascade: bool = False) -> None:
+    """Start the next workflow step(s) after a job finished, or fail them if it failed.
+
+    A step that starts from "step:N" branches from step N, not from the step just before it:
+    a failed triplet must not stop the UV-Vis at the S0 geometry, nor a failed radical cation
+    the radical anion. `cascade` (a step failed because an earlier one did) also fails the
+    steps that carry their own geometry, as before; only such branches still run."""
+    from .models import ComputeJob
+
     for child in job.children.filter(status="waiting"):
+        src = job
+        n = (child.start_from or "").removeprefix("step:")
+        branch = n != (child.start_from or "") and n.isdigit() and bool(job.workflow)
+        if branch:
+            src = ComputeJob.objects.filter(workflow=job.workflow, step=int(n)).first() or job
         independent = bool((child.options or {}).get("independent")) and child.input_xyz
-        if job.status != "done" and not independent:
+        if (cascade and not branch) or (src.status != "done" and not independent):
             _fail_chain(child, "An earlier step failed.")
             continue
         # steps of a study already have their geometry; they only wait their turn
-        xyz = child.input_xyz if independent else pick_geometry(job, child.start_from)
+        xyz = child.input_xyz if independent else pick_geometry(src, "best" if branch else child.start_from)
         if not xyz:
             _fail_chain(child, f"No geometry '{child.start_from}' in the previous step.")
             continue
         opts = dict(child.options or {})
         for k in ("charge", "multiplicity", "solvent", "method", "nprocs"):
-            if k in (job.options or {}) and k not in opts:
-                opts[k] = job.options[k]
+            if k in (src.options or {}) and k not in opts:
+                opts[k] = src.options[k]
         child.input_xyz, child.options, child.status = xyz, opts, "queued"
         child.smiles = child.smiles or job.smiles
         child.save(update_fields=["input_xyz", "options", "status", "smiles"])
@@ -1054,8 +1066,7 @@ def advance(job) -> None:
 def _fail_chain(job, why: str) -> None:
     job.status, job.error, job.finished_at = "failed", why, timezone.now()
     job.save(update_fields=["status", "error", "finished_at"])
-    for c in job.children.filter(status="waiting"):
-        _fail_chain(c, "An earlier step failed.")
+    advance(job, cascade=True)
 
 
 def _frame_dihedral(xyz: str, atoms) -> float | None:
