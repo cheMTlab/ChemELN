@@ -20,6 +20,8 @@ A **campaign** optimises one reaction. It works for manual vials, HTE plates, fl
    - *Plain language*. For example: "Temperature: optimum near 82 °C", "Solvent: best choice EtOH/H₂O", "Raising Pd loading from 0.5 to 5 mol% increases yield by about 11 %", plus whether variables interact.
    - *Expert details*. Model terms, coefficients, standard errors, t-values, R², adjusted R², Q² (leave-one-out) and RMSE, with plots of effects and of predicted vs measured values.
 
+   - *Progress chart*. Every finished run in run order as a bar (green when it set a new best), with a step line for the best result so far. "Best" follows the goal: highest, lowest, or closest to the target. Failed runs are marked ✗ on the axis. The plain-language list says when the latest run set a new best, and when the search has levelled off: no gain larger than 1 % of the observed spread in the last 5 runs, or the last 30 % of runs if that is more, once there are 8 finished runs.
+
    The model grows with the data: linear, then quadratic, then two-way interactions. It always keeps at least 3 residual degrees of freedom.
 
    Only finished runs (status *done*) are used. If you add a variable after some runs are done, those runs have no value for it and are left out of the models until you fill it in; the analysis says how many were left out.

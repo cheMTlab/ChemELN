@@ -1,4 +1,4 @@
-import { BarChart, LineChart, ScatterChart } from '@mantine/charts'
+import { BarChart, CompositeChart, LineChart, ScatterChart } from '@mantine/charts'
 import {
   Accordion,
   ActionIcon,
@@ -42,6 +42,7 @@ import type { Campaign, ResponseAnalysis, ResponseDef, Run, Suggestion, Variable
 type Sug = Suggestion & { near_failure?: string[] }
 type Residual = { observed: number; predicted: number; failed?: boolean }
 type Checks = { issues: Issue[]; errors: number; warnings: number }
+type ProgressPoint = { run: number; value: number | null; failed: boolean; best: number | null; improved: boolean }
 import { hasRole, useApp } from '../../components/context'
 import { fmt, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
 import { ReactionScheme } from '../../components/SmilesImage'
@@ -823,6 +824,50 @@ function Analysis({ c }: { c: Campaign }) {
   )
 }
 
+/** Every finished run in run order (bars) and the best result up to it (step line). */
+function ProgressChart({ r, unit }: { r: ResponseAnalysis; unit: string }) {
+  const pts = (r as ResponseAnalysis & { progress?: ProgressPoint[] }).progress ?? []
+  if (pts.length < 2) return null
+  // a failed run has no bar (its value is not a measurement) and is marked ✗ on the axis
+  const data = pts.map((p) => ({
+    run: p.failed ? `#${p.run} ✗` : `#${p.run}`,
+    result: p.value !== null && !p.improved ? p.value : null,
+    'new best': p.value !== null && p.improved ? p.value : null,
+    'best so far': p.best,
+  }))
+  const failed = pts.filter((p) => p.failed).length
+  return (
+    <div style={{ marginBottom: 'var(--mantine-spacing-md)' }}>
+      <Text size="sm" fw={600}>
+        Progress: each finished run and the best {r.name} so far
+      </Text>
+      <CompositeChart
+        h={220}
+        data={data}
+        dataKey="run"
+        curveType="stepAfter"
+        connectNulls
+        withLegend
+        legendProps={{ verticalAlign: 'bottom', height: 30 }}
+        maxBarWidth={18}
+        unit={unit ? ` ${unit}` : undefined}
+        barProps={{ stackId: 'run' }}
+        series={[
+          { name: 'result', type: 'bar', color: 'blue.3' },
+          { name: 'new best', type: 'bar', color: 'teal.6' },
+          { name: 'best so far', type: 'line', color: 'teal.8' },
+        ]}
+        valueFormatter={(v) => fmt(v, 3)}
+      />
+      {failed > 0 && (
+        <Text size="xs" c="dimmed">
+          ✗ = failed run ({failed}): no bar, but the models count it as the worst result.
+        </Text>
+      )}
+    </div>
+  )
+}
+
 function ResponseCard({ r, c, layer }: { r: ResponseAnalysis; c: Campaign; layer: string }) {
   const unit = c.responses.find((x) => x.id === r.response)?.unit ?? ''
   const varName = (id: string) => c.variables.find((v) => v.id === id)?.name ?? id
@@ -846,6 +891,7 @@ function ResponseCard({ r, c, layer }: { r: ResponseAnalysis; c: Campaign; layer
             .join(', ')}
         </Text>
       )}
+      <ProgressChart r={r} unit={unit} />
       {r.importance && (
         <SimpleGrid cols={{ base: 1, md: 2 }} mb="md">
           <div>

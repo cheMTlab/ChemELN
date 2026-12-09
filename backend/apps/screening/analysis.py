@@ -377,7 +377,7 @@ def main_effects(vars_: list[Var], rows: list[dict], y: list[float], bins: int =
 
 def analyse(variables: list[dict], response: dict, runs: list[dict]) -> dict:
     vars_ = make_vars(variables)
-    rows, y, filled = observed_points(variables, runs, response)
+    rows, y, filled, run_idx = observed_runs(variables, runs, response)
     name, unit = response["name"], response.get("unit", "")
     result = {"response": str(response["id"]), "name": name, "n": len(y)}
     skipped = incomplete_runs(variables, runs)
@@ -424,7 +424,10 @@ def analyse(variables: list[dict], response: dict, runs: list[dict]) -> dict:
         "best_value": round(float(Y[best_i]), 4),
     }
     result["main_effects"] = main_effects(vars_, rows, y)
+    result["progress"], progress_note = progress(response, y, filled, run_idx)
     plain = [f"Best so far: {Y[best_i]:.4g} {unit} ({len(M)} finished runs).", *left_out]
+    if progress_note:
+        plain.append(progress_note)
     min_runs = 1 + sum(1 if v.numeric else max(1, len(v.levels) - 1) for v in vars_) + 2
     if len(y) < min_runs:
         plain.append(
@@ -545,6 +548,67 @@ def analyse(variables: list[dict], response: dict, runs: list[dict]) -> dict:
         }
     )
     return result
+
+
+def _better(response: dict, a: float, b: float | None) -> bool:
+    """Is a better than b for this goal (b None: nothing yet)?"""
+    if b is None:
+        return True
+    goal = response.get("goal")
+    if goal == "minimize":
+        return a < b
+    if goal == "target" and response.get("target") is not None:
+        t = float(response["target"])
+        return abs(a - t) < abs(b - t)
+    return a > b
+
+
+def progress(response: dict, y: list[float], filled: list[bool], run_idx: list) -> tuple:
+    """Each finished run in run order with the best result up to it, and a plain note.
+
+    The note says when the last run improved the best, or when the search has levelled off
+    (no real improvement in the last several runs).
+    """
+    order = sorted(range(len(y)), key=lambda i: (run_idx[i] is None, run_idx[i] or 0))
+    measured = [y[i] for i in order if not filled[i]]
+    if not measured:
+        return [], None
+    span = (max(measured) - min(measured)) or abs(measured[0]) or 1.0
+    best, best_at, points, since = None, None, [], 0
+    for i in order:
+        value = None if filled[i] else y[i]
+        improved = value is not None and _better(response, value, best)
+        # a gain smaller than 1 % of the observed spread does not count as progress
+        real = improved and (best is None or abs(value - best) > 0.01 * span)
+        if improved:
+            best, best_at = value, run_idx[i]
+        since = 0 if real else since + 1
+        points.append(
+            {
+                "run": run_idx[i],
+                "value": None if value is None else round(value, 4),
+                "failed": bool(filled[i]),
+                "best": round(best, 4) if best is not None else None,
+                "improved": bool(real),
+            }
+        )
+    n = len(points)
+    note = None
+    name, unit = response.get("name", ""), response.get("unit", "")
+    if n >= 8 and since >= max(5, round(0.3 * n)):
+        note = (
+            f"No real gain in {name} over the last {since} runs (best {best:.4g} {unit}, run "
+            f"{best_at}): "
+            "the search has levelled off. Try a new region, another variable, or stop here."
+        )
+    elif n >= 3 and points[-1]["improved"]:
+        prev = next((p["best"] for p in reversed(points[:-1]) if p["best"] is not None), None)
+        if prev is not None:
+            note = (
+                f"The latest run (run {points[-1]['run']}) improved the best {name} from "
+                f"{prev:.4g} to {best:.4g} {unit}."
+            )
+    return points, note
 
 
 def _explored(vars_, rows):
