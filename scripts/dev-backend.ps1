@@ -31,6 +31,15 @@ $opt = @{
   CHEMTLAB_STDA     = "$tools\stda\stda.cmd"
 }
 foreach ($k in $opt.Keys) { if (Test-Path $opt[$k]) { Set-Item "env:$k" $opt[$k] } }
+# excited-state g-xTB (S1-T1 gaps; CC BY-NC-SA, never bundled): the Linux binary through WSL,
+# unpacked from github.com/grimme-lab/SI-OLEDgxtb into tools\gxtb\dl, with a .cmd launcher
+$gxtb = "$tools\gxtb\xtb_ST-gxtb.cmd"
+$gxtbParam = "$tools\gxtb\dl\release-xtb_ST-gxtb\param\gxtb-030926-release.toml"
+if ((Test-Path $gxtb) -and (Test-Path $gxtbParam)) {
+  $env:CHEMTLAB_GXTB_ST = $gxtb
+  $full = (Resolve-Path $gxtbParam).Path  # the binary sees it as /mnt/c/...
+  $env:CHEMTLAB_GXTB_PARAM = '/mnt/' + $full.Substring(0, 1).ToLower() + $full.Substring(2).Replace('\', '/')
+}
 
 # Python: a permanent 3.12 in %USERPROFILE%\tools\python312 when present (never a temp copy).
 # ChemDraw sets a global PYTHONPATH with its own folders: keep them out of the backend.
