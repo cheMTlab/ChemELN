@@ -13,13 +13,14 @@ import { fragments, type Move, moveFragments, NO_MOVE, type Pair, pairChanges, p
 import { type Depth, estimateSeconds, formatDuration } from './searchtime'
 import GridMap, { type Grid, type GridAnalysis, KIND_TEXT } from './GridMap'
 import Viewer3D from './Viewer3D'
+import { type Direction, pointsFor, RotationOptions, stepOf } from './RotationScan'
 
 export type Approach = 'bond' | 'concerted' | 'dihedral' | 'direct'
 export type ScanPair = { atoms: number[]; start?: number | null; end?: number | null }
 export type FinderRequest = {
   title: string; complex_xyz: string; charge: number; multiplicity: number; solvent: string; method: 'gfn2' | 'gfn1'
   bonds: number[][]; reactants: { xyz: string; charge: number; multiplicity: number; label: string; smiles: string; status: string }[]
-  approach: Approach; atoms: number[]; pairs?: ScanPair[]; scan_start?: number | null; scan_end?: number | null; steps?: number
+  approach: Approach; atoms: number[]; pairs?: ScanPair[]; scan_start?: number | null; scan_end?: number | null; steps?: number; direction?: Direction
   grid?: number | null; depth?: Depth; on_bonded?: OnBonded
 }
 export type Geometries = { ts?: string; rc?: string; pc?: string }
@@ -283,7 +284,8 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
     Object.fromEntries((req.pairs?.length ? req.pairs : [{ atoms: req.atoms, start: req.scan_start, end: req.scan_end }]).map((p, k) => [k, { start: p.start ?? '', end: p.end ?? '' }]))))
   const [useGrid, setUseGrid] = useState(!!req.grid && !next)
   const [gridN, setGridN] = useState(req.grid ?? 8)
-  const [dRange, setDRange] = useState<[number | '', number | '']>([req.scan_start ?? '', req.scan_end ?? ''])
+  const [rotStep, setRotStep] = useState(stepOf(req.steps))
+  const [rotDir, setRotDir] = useState<Direction>(req.direction ?? 'forward')
   useEffect(() => { setMoves(frags.map(() => NO_MOVE)); setHand(null); setPiece(0) }, [frags])
   const base = useMemo(() => (mol && hand && hand.length === mol.pos.length ? hand : mol?.pos ?? []), [mol, hand])
   const pos = useMemo(() => moveFragments(base, frags, moves), [base, frags, moves])
@@ -332,7 +334,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
       }
       let body: Record<string, unknown>
       if (direct) body = { ...directBody({ ...req, atoms: dihedral ? taps : req.atoms }, xyz, title, pairs, finder), ...common }
-      else if (dihedral) body = { ...common, approach: 'dihedral', atoms: taps, steps, ...(dRange[0] !== '' ? { scan_start: dRange[0] } : {}), ...(dRange[1] !== '' ? { scan_end: dRange[1] } : {}) }
+      else if (dihedral) body = { ...common, approach: 'dihedral', atoms: taps, steps: pointsFor(Number(rotStep)), direction: rotDir }
       else {
         const ps = pairs.map((pr, k) => ({ atoms: pr, start: Number(ranges[k]?.start || changes[k].now), end: Number(ranges[k]?.end || changes[k].target) }))
         body = {
@@ -437,14 +439,9 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
             </Stack>
           </SimpleGrid>
         )}
-        {!direct && dihedral && (
-          <Group grow>
-            <NumberInput label="Scan from (°)" decimalScale={1} step={5} value={dRange[0]} onChange={(v) => setDRange([v === '' ? '' : Number(v), dRange[1]])} placeholder="automatic" />
-            <NumberInput label="Scan to (°)" decimalScale={1} step={5} value={dRange[1]} onChange={(v) => setDRange([dRange[0], v === '' ? '' : Number(v)])} placeholder="automatic" />
-          </Group>
-        )}
+        {!direct && dihedral && <RotationOptions step={rotStep} setStep={setRotStep} direction={rotDir} setDirection={setRotDir} />}
         {!direct && !dihedral && pairs.length === 2 && <GridOption on={useGrid} setOn={setUseGrid} n={gridN} setN={setGridN} />}
-        {!direct && !(useGrid && pairs.length === 2) && (
+        {!direct && !dihedral && !(useGrid && pairs.length === 2) && (
           <Box>
             <Text size="sm">Scan points: {steps}</Text>
             <Slider min={8} max={60} step={1} value={steps} onChange={setSteps} />

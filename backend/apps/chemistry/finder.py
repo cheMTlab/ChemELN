@@ -31,7 +31,7 @@ import threading
 
 from django.conf import settings
 
-from . import compute, finder_ends, reactpath
+from . import compute, finder_ends, finder_rotation, reactpath
 from .models import ComputeJob, Mechanism
 
 IRC_STEP = 0.6  # Å, largest atomic displacement along the imaginary mode
@@ -234,6 +234,7 @@ def rescue(job: ComputeJob, why: str) -> bool:
         # the structure before any bond changed: the two sides are judged against it
         **({"reference_xyz": o["reference_xyz"]} if o.get("reference_xyz") else {}),
         **extra,
+        **({"rotation": True} if o.get("rotation") else {}),
         "rescue": used + 1,
         "rescue_from": best_xyz,
         "rescue_note": what,
@@ -259,8 +260,12 @@ def after_scan(scan: ComputeJob) -> None:
         return
     if scan.status != "done":
         return
-    # the scan's two ends, optimised: the reaction complex and the product (whatever the TS)
-    finder_ends.start_ends(scan)
+    rotation = finder_rotation.is_rotation(o)
+    if rotation:
+        finder_rotation.start_back(scan)  # the backward sweep, when both ways were asked
+    else:
+        # the scan's two ends, optimised: the reaction complex and the product (whatever the TS)
+        finder_ends.start_ends(scan)
     o = scan.options or {}
     n = len(scan.ensemble)
     r = scan.results or {}
@@ -280,6 +285,9 @@ def after_scan(scan: ComputeJob) -> None:
             scan.save(update_fields=["options", "results"])
             return
         atoms = coords[0] if coords else atoms
+    elif rotation:
+        # a rotation: the barrier point of the easier way round (the circle has no ends)
+        cands = finder_rotation.candidates(scan)
     elif r.get("barrierless"):
         # downhill all the way: every "TS" from a sub-kcal bump ends in a floppy complex whose
         # two sides are the same structure, never the product
@@ -319,6 +327,7 @@ def after_scan(scan: ComputeJob) -> None:
         "candidates": cands,
         "candidate_coords": coords,
         "attempt": 0,
+        **({"rotation": True} if rotation else {}),
     }
     _start_ts(scan.user, scan.title, _base(o), scan.ensemble[cands[0]]["xyz"], opts)
     if len(cands) > 1 and spares_allowed(o):
@@ -530,6 +539,8 @@ def after_ts(ts: ComputeJob) -> None:
             ts.results = {**(ts.results or {}), "finder_note": why + " No more candidates."}
             ts.save(update_fields=["options", "results"])
             return
+    if o.get("rotation"):
+        return  # a rotation has two rotamers, no complex or product: no IRC
     specs = []
     for sign, role in ((1, "irc_plus"), (-1, "irc_minus")):
         specs.append(
@@ -1033,6 +1044,7 @@ def original_request(jobs: list) -> dict | None:
         scan_end=o.get("scan_end"),
         steps=int(o.get("scan_steps", 20)),
         grid=o.get("grid") or None,
+        **({"direction": o.get("direction") or "forward"} if approach == "dihedral" else {}),
     )
     return req
 
@@ -1104,6 +1116,10 @@ def status(finder: str, user) -> dict:
             stages["scan"] = [brief(j) for j in borrowed]
     scan = next((j for j in reversed(by_role.get("scan", [])) if j.ensemble), None)
     done = not any(j.status not in ("done", "failed") for j in jobs)
+    rotation = None
+    if scan and finder_rotation.is_rotation(scan.options or {}):
+        back = (by_role.get("scan_back") or [None])[-1]
+        rotation = finder_rotation.summary(scan, back, ts)
     # the complex and the product: the scan's two ends, optimised
     e = finder_ends.ends(finder, user, jobs)
     scan_backed = bool(e["rc"] or e["pc"])
@@ -1139,7 +1155,7 @@ def status(finder: str, user) -> dict:
             for k, j in irc_jobs.items():
                 if j and j.status == "done":
                     geoms[f"irc_{k}"] = j.result_xyz or j.input_xyz
-    else:
+    elif rotation is None:
         # older searches and TS guesses with no scan: the IRC gives the two minima
         for k, j in irc_jobs.items():
             if j and j.status == "done":
@@ -1165,7 +1181,7 @@ def status(finder: str, user) -> dict:
         "mechanism": mech,
         "geometries": geoms,
         "complete": bool(mech)
-        or (done and scan_backed)
+        or (done and (scan_backed or rotation is not None))
         or (
             not any(j.status not in ("done", "failed") for j in jobs)
             and (
@@ -1185,6 +1201,7 @@ def status(finder: str, user) -> dict:
         "pc_from": pc_from,
         "ends": ends_info or None,
         "irc": irc,
+        "rotation": rotation,
         "request": original_request(jobs),
         "check": _check_summary(ts),
         "rc_fix": (ts.results or {}).get("rc_fix") if ts else None,

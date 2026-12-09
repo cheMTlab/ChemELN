@@ -6,7 +6,7 @@ from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from . import compchem, compute, gxtb, torsion
+from . import compchem, compute, finder_rotation, gxtb, torsion
 from .models import ComputeJob, Mechanism
 from .rdkit_utils import InvalidStructure
 
@@ -1722,11 +1722,15 @@ class FinderSerializer(serializers.Serializer):
     )
     scan_start = serializers.FloatField(required=False)
     scan_end = serializers.FloatField(required=False)
-    steps = serializers.IntegerField(min_value=8, max_value=60, default=20)
+    steps = serializers.IntegerField(min_value=8, max_value=73, default=20)  # 73: 5° steps
     charge = serializers.IntegerField(default=0)
     multiplicity = serializers.IntegerField(default=1, min_value=1)
     solvent = serializers.CharField(required=False, allow_blank=True, default="")
     method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
+    # a rotation: −180° → +180° (forward), back (reverse), or forward then back (hysteresis)
+    direction = serializers.ChoiceField(
+        choices=["forward", "reverse", "both"], required=False, default="forward"
+    )
     # re-run of an earlier search: reuse its finished reactant calculations
     reuse_from = serializers.UUIDField(required=False, allow_null=True)
     # two bonds mapped on an n × n grid (2D scan) instead of moving them together
@@ -1794,7 +1798,7 @@ def start_finder(request):
         "depth": d["depth"],
         "on_bonded": d["on_bonded"],
     }
-    if d["depth"] == "quick":
+    if d["depth"] == "quick" and approach != "dihedral":  # a rotation keeps the step it was given
         d["steps"] = min(d["steps"], QUICK_STEPS)
     bonds = []
     if approach in ("bond", "concerted"):
@@ -1849,13 +1853,14 @@ def start_finder(request):
         )
     else:
         if approach == "dihedral":
+            start, end = finder_rotation.scan_range(d["direction"])
             scan = {
                 "atoms": atoms,
                 "scan_steps": d["steps"],
-                "scan_start": d.get("scan_start", -180),
+                "scan_start": start,
+                "scan_end": end,
+                "direction": d["direction"],
             }
-            if d.get("scan_end") is not None:
-                scan["scan_end"] = d["scan_end"]
         else:
             if d.get("scan_start") is None or d.get("scan_end") is None:
                 raise ValidationError("Give the start and end distances of the scan.")

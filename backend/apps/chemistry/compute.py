@@ -402,10 +402,12 @@ def _read_scan(path: Path, o: dict) -> dict:
     # The angle of each frame is measured from its own coordinates, so it does not matter
     # how xtb spaces or orders the scan points.
     by_angle: dict[float, dict] = {}
+    sweep = []  # every point in the order the scan ran (forwards or backwards: hysteresis)
     for i, f in enumerate(frames):
         ang = _frame_dihedral(f["xyz"], dih) if dih else None
         if ang is None:
             ang = start + i * step
+        sweep.append({"angle": round(ang, 1), "energy_eh": f["energy_eh"]})
         ang = round(((ang + 180) % 360) - 180)  # whole degrees in [-180, 180)
         if ang not in by_angle or f["energy_eh"] < by_angle[ang]["energy_eh"]:
             by_angle[ang] = f
@@ -420,6 +422,8 @@ def _read_scan(path: Path, o: dict) -> dict:
     res = summarise(
         points, method=METHOD_LABEL.get(o.get("method", "gfn2"), "GFN2-xTB"), frames=frames_by
     )
+    res["sweep"] = sweep
+    res["sweep_end_xyz"] = frames[-1]["xyz"]
     # every scan point, in angle order, for export and as a start for further steps
     res["_frames"] = [
         {"energy_eh": by_angle[a]["energy_eh"], "xyz": by_angle[a]["xyz"], "angle": a}
