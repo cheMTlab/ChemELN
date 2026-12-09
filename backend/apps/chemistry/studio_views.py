@@ -1945,6 +1945,50 @@ def finder_keep_complex(request, finder):
     return Response({"job": str(job.id)}, status=201)
 
 
+class ReoptimiseSerializer(serializers.Serializer):
+    which = serializers.ChoiceField(choices=["rc", "pc"])
+    xyz = serializers.CharField()
+
+
+@api_view(["POST"])
+def finder_reoptimise(request, finder):
+    """Optimise the reaction complex or the product complex again from a geometry the user
+    edited; the profile follows (the product's molecules are optimised again too)."""
+    from . import finder as f
+    from . import finder_ends
+
+    s = ReoptimiseSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    e = finder_ends.ends(str(finder), request.user)
+    old = e["rc"] if d["which"] == "rc" else e["pc"]
+    if old is None:
+        raise ValidationError("This search has no optimised ends to start from.")
+    ends_jobs = [j for j in (e["rc"], e["rc_held"], e["pc"], *e["frags"]) if j]
+    if any(j.status not in ("done", "failed") for j in ends_jobs):
+        raise ValidationError("The complex or the product is still being optimised.")
+    try:
+        n = int(d["xyz"].strip().splitlines()[0])
+        n_old = int((old.result_xyz or old.input_xyz).strip().splitlines()[0])
+    except (ValueError, IndexError) as exc:
+        raise ValidationError({"xyz": "Not an XYZ structure."}) from exc
+    if n != n_old:
+        raise ValidationError({"xyz": "The edited structure has another number of atoms."})
+    o = old.options or {}
+    base = {**f._base(o), "finder": str(finder)}
+    job = finder_ends.start_end(
+        request.user,
+        old.title,
+        base,
+        "rc_opt" if d["which"] == "rc" else "pc_opt",
+        d["xyz"],
+        o.get("bonds") or [],
+        o.get("end_of", ""),
+        edited=True,
+    )
+    return Response({"job": str(job.id)}, status=201)
+
+
 @api_view(["GET", "POST"])
 def structure_search(request):
     """Search a structure everywhere you may look: inventory, lab books, screening, plates

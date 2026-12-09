@@ -28,6 +28,13 @@ def finish_scan(scan, n=12, cands=(7, 5)):
     finish(scan, ensemble=frames, results={"ts_index": cands[0], "ts_candidates": list(cands)})
 
 
+def finish_ends(fid, rc=-3.0, pc=-1.85):
+    """The scan's two ends, optimised: the complex keeps Cl far, the product has C-Cl."""
+    for role, cl in (("rc_opt", rc), ("pc_opt", pc)):
+        job = ComputeJob.objects.get(options__finder=fid, options__role=role)
+        finish(job, energy_eh=-10.0, result_xyz=xyz(cl))
+
+
 def good_ts(ts):
     res = {"imaginary": 1, "imaginary_freqs": [-400.0]}
     finish(
@@ -49,26 +56,25 @@ def test_a_quick_search_scans_coarser_and_tries_one_point(api, make_user, monkey
     bad_ts(ts)
     # no second candidate and no rescue round: the search ends and says why
     assert ComputeJob.objects.filter(options__finder=fid, kind="xtb_ts").count() == 1
+    finish_ends(fid)
     st = api.get(f"/api/chem/ts-finder/{fid}/").json()
     assert st["complete"] and "No more candidates" in st["stages"]["ts"][0]["note"]
 
 
-def test_auto_keeps_a_bonded_complex_without_asking(api, make_user, monkeypatch):
+def test_a_complex_that_bonds_is_held_apart(api, make_user, monkeypatch):
     api.force_authenticate(make_user())
-    fid, scan = start(api, monkeypatch, on_bonded="auto")
+    fid, scan = start(api, monkeypatch)
     finish_scan(scan)
-    ts = ComputeJob.objects.get(options__finder=fid, options__role="ts")
-    good_ts(ts)
-    for role, cl in (("irc_plus", -1.85), ("irc_minus", -1.9)):  # both sides bonded
-        finish(
-            ComputeJob.objects.get(options__irc_of=str(ts.id), options__role=role),
-            energy_eh=-10.0,
-            result_xyz=xyz(cl),
-        )
-    hold = ComputeJob.objects.get(options__fix_of=str(ts.id), options__role="rc_hold")
-    assert hold.options["constraints"][0]["atoms"] == [5, 0]
-    ts.refresh_from_db()
-    assert ts.results["rc_fix"]["auto"] is True
+    rc = ComputeJob.objects.get(options__finder=fid, options__role="rc_opt")
+    finish(rc, energy_eh=-10.0, result_xyz=xyz(-1.9))  # optimised freely, C-Cl formed
+    held = ComputeJob.objects.get(options__finder=fid, options__role="rc_held")
+    assert held.options["held_of"] == str(rc.id) and held.input_xyz == rc.input_xyz
+    assert held.options["constraints"] == [{"atoms": [5, 0], "value": 3.2}]
+    finish(held, energy_eh=-9.99, result_xyz=xyz(-3.2))
+    finish(ComputeJob.objects.get(options__finder=fid, options__role="pc_opt"),
+           energy_eh=-10.02, result_xyz=xyz(-1.85))  # fmt: skip
+    st = api.get(f"/api/chem/ts-finder/{fid}/").json()
+    assert st["rc_from"] == "held" and "held at their starting length" in st["ends"]["rc_note"]
 
 
 def test_ask_is_the_default(api, make_user, monkeypatch):
@@ -175,6 +181,7 @@ def test_the_sides_are_judged_once(api, make_user, monkeypatch):
     good_ts(ts)
     plus = ComputeJob.objects.get(options__irc_of=str(ts.id), options__role="irc_plus")
     minus = ComputeJob.objects.get(options__irc_of=str(ts.id), options__role="irc_minus")
+    finish_ends(fid)
     plus.status, plus.energy_eh, plus.result_xyz = "done", -10.02, xyz(-1.85)
     plus.save()
     finish(minus, energy_eh=-10.0, result_xyz=xyz(-3.0))

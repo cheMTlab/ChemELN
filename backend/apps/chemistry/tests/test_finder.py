@@ -63,7 +63,14 @@ def test_finder_runs_every_stage(api, make_user, monkeypatch):
     finish(scan, ensemble=frames, results={"ts_index": 7})
     ts = ComputeJob.objects.get(options__finder=fid, kind="xtb_ts")
     assert ts.options["ts_coordinate"] == [5, 0] and ts.input_xyz == frames[7]["xyz"]
-    # the TS is a clean saddle point: both IRC sides are optimised
+    # ...and the two ends of the scan are optimised: the reaction complex and the product
+    rc = ComputeJob.objects.get(options__finder=fid, options__role="rc_opt")
+    pc = ComputeJob.objects.get(options__finder=fid, options__role="pc_opt")
+    assert rc.input_xyz == frames[0]["xyz"] and pc.input_xyz == frames[-1]["xyz"]
+    finish(rc, energy_eh=-10.01, result_xyz=xyz(-3.0))
+    finish(pc, energy_eh=-10.02, result_xyz=xyz(-1.85))
+    assert not Mechanism.objects.exists()  # the TS is still running
+    # the TS is a clean saddle point: both IRC sides are optimised, as a check
     finish(
         ts,
         energy_eh=-9.98,
@@ -73,29 +80,27 @@ def test_finder_runs_every_stage(api, make_user, monkeypatch):
     )
     sides = list(ComputeJob.objects.filter(options__irc_of=str(ts.id)))
     assert sorted(j.options["role"] for j in sides) == ["irc_minus", "irc_plus"]
-    # one side keeps Cl far (reaction complex), the other has formed C-Cl (product)
     plus = next(j for j in sides if j.options["role"] == "irc_plus")
     minus = next(j for j in sides if j.options["role"] == "irc_minus")
     finish(plus, energy_eh=-10.02, result_xyz=xyz(-1.85))
     assert not Mechanism.objects.exists()  # waits for the other side
     finish(minus, energy_eh=-10.01, result_xyz=xyz(-3.0))
     ts.refresh_from_db()
-    mech = Mechanism.objects.get(id=ts.results["profile_mechanism"])
+    assert ts.results["irc_rc"] == str(minus.id) and ts.results["irc_pc"] == str(plus.id)
+    # the profile runs through the scan's optimised ends, not the IRC minima
+    mech = Mechanism.objects.get()
+    terms = {s["id"]: s["terms"][0]["job"] for s in mech.data["species"]}
     labels = [s["label"] for s in mech.data["species"]]
     assert labels[1:] == ["reaction complex", "TS", "product"]
-    assert ts.results["irc_rc"] == str(minus.id) and ts.results["irc_pc"] == str(plus.id)
-    # every calculation of this reaction carries the same reaction id; the IRC sides are named
+    assert terms["rc"] == str(rc.id) and terms["pc"] == str(pc.id) and terms["ts"] == str(ts.id)
+    # every calculation of this reaction carries the same reaction id
     every = list(ComputeJob.objects.filter(options__reaction=fid))
-    assert len(every) == 5 and {j.options["reaction_title"] for j in every} == {"SN2"}
-    minus.refresh_from_db()
-    plus.refresh_from_db()
-    assert minus.options["species"] == "rc" and plus.options["species"] == "pc"
+    assert len(every) == 7 and {j.options["reaction_title"] for j in every} == {"SN2"}
     st = api.get(f"/api/chem/ts-finder/{fid}/").json()
-    assert (
-        st["complete"]
-        and st["mechanism"] == str(mech.id)
-        and set(st["geometries"]) == {"ts", "rc", "pc"}
-    )
+    assert st["complete"] and st["mechanism"] == str(mech.id)
+    # the IRC agrees with the scan: its structures are not shown
+    assert st["irc"]["agrees"] and set(st["geometries"]) == {"ts", "rc", "pc"}
+    assert st["rc_from"] == "opt" and st["pc_from"] == "opt"
 
 
 def test_finder_stops_without_a_clean_ts(api, make_user, monkeypatch):

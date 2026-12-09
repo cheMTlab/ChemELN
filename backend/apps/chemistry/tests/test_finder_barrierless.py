@@ -4,7 +4,7 @@ is made up from a scan's noise, and a soft leftover mode is never taken for the 
 import pytest
 
 from apps.chemistry import compute, finder
-from apps.chemistry.models import ComputeJob
+from apps.chemistry.models import ComputeJob, Mechanism
 
 from .test_finder import finish, xyz
 
@@ -48,15 +48,20 @@ def test_a_barrierless_scan_starts_no_ts(api, make_user, monkeypatch):
     scan.refresh_from_db()
     assert "downhill" in scan.results["finder_note"]
     assert not ComputeJob.objects.filter(options__finder=fid, kind="xtb_ts").exists()
-    # the end of the scan is optimised freely as the product; the start is the complex
-    prod = ComputeJob.objects.get(options__finder=fid, options__role="product")
+    # the two ends of the scan are optimised: the complex and the product
+    rc = ComputeJob.objects.get(options__finder=fid, options__role="rc_opt")
+    prod = ComputeJob.objects.get(options__finder=fid, options__role="pc_opt")
     assert prod.kind == "xtb_hess" and prod.input_xyz == frames[-1]["xyz"]
-    st = finder.status(fid, scan.user)
-    assert not st["complete"] and st["geometries"]["rc"] == frames[0]["xyz"]
-    finish(prod, result_xyz=xyz(-1.82))
+    assert rc.input_xyz == frames[0]["xyz"]
+    assert not finder.status(fid, scan.user)["complete"]
+    finish(rc, energy_eh=-10.0, result_xyz=xyz(-3.2))
+    finish(prod, energy_eh=-10.05, result_xyz=xyz(-1.82))
     st = finder.status(fid, scan.user)
     assert st["complete"] and st["geometries"]["pc"] == xyz(-1.82)
-    assert not st["stages"]["product"][0]["note"]
+    assert st["rc_from"] == "opt" and not st["ends"]["pc_note"]
+    # a profile with no TS: complex -> product
+    labels = [x["label"] for x in Mechanism.objects.get(id=st["mechanism"]).data["species"]]
+    assert labels == ["reaction complex", "product"]
 
 
 def test_a_product_that_comes_apart_says_so(make_user):
@@ -141,10 +146,10 @@ def test_the_product_of_a_squeezed_scan_is_the_bond_minimum(api, make_user, monk
     finish(scan, ensemble=frames, results=res)
     scan.refresh_from_db()
     assert "squeezed the new bond" in scan.results["finder_note"]
-    prod = ComputeJob.objects.get(options__finder=fid, options__role="product")
+    prod = ComputeJob.objects.get(options__finder=fid, options__role="pc_opt")
     assert prod.input_xyz == frames[13]["xyz"]
     st = finder.status(fid, scan.user)
-    assert st["rc_from"] == "scan" and not st["ts_ok"]
+    assert st["ends"]["running"] and not st["ts_ok"]
 
 
 def test_a_failed_rerun_from_a_scan_point_keeps_its_scan(make_user):

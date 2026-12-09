@@ -383,10 +383,41 @@ type Brief = { id: string; kind: string; status: string; error: string; imaginar
 export type { FinderRequest }
 type PairState = { atoms: number[]; change: string; distance: number }
 type Check = { rc_bonded: PairState[]; rc_bonded_before: PairState[]; intermediate: PairState[]; extra_rc: { atoms: number[]; change: string }[]; extra_pc: { atoms: number[]; change: string }[]; pc_fragments: number | null }
+type Ends = { rc_job: string | null; pc_job: string | null; rc_note: string; pc_note: string; rc_edited: boolean; pc_edited: boolean; running: boolean; from: string | null }
 type Status = {
-  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null; pc_from?: string | null
+  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string; irc_rc?: string; irc_pc?: string; products?: string[] }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null; pc_from?: string | null
   rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null
+  ends?: Ends | null; irc?: { agrees: boolean; note: string } | null
   check?: Check | null; rc_fix?: { status: 'running' | 'done' | 'failed'; note?: string; auto?: boolean } | null; next_step?: NextStep | null
+}
+
+/** The reaction complex or the product (an end of the scan, optimised): edit it in the
+ * full-page viewer and optimise it again; the profile follows. */
+function EndCard({ finder, which, label, xyz, name, note, edited, canEdit }: { finder: string; which: 'rc' | 'pc'; label: string; xyz?: string; name: string; note?: string; edited?: boolean; canEdit: boolean }) {
+  const qc = useQueryClient()
+  const [draft, setDraft] = useState<string | null>(null)
+  useEffect(() => { setDraft(null) }, [xyz])
+  const run = useMutation({
+    mutationFn: () => post<{ job: string }>(`/api/chem/ts-finder/${finder}/reoptimise/`, { which, xyz: draft }),
+    onSuccess: () => { notifyOk(which === 'rc' ? 'Optimising the edited complex…' : 'Optimising the edited product…'); setDraft(null); qc.invalidateQueries({ queryKey: ['finder', finder] }) },
+    onError: notifyError,
+  })
+  return (
+    <Card withBorder padding="xs" radius="lg">
+      <Group justify="space-between" gap={4} mb={4} wrap="nowrap">
+        <Text fw={600}>{label}</Text>
+        {edited && <Badge size="xs" variant="light" color="grape">edited</Badge>}
+      </Group>
+      {xyz ? <Viewer3D xyz={draft ?? xyz} height={240} name={name} onEdit={canEdit ? setDraft : undefined} /> : <Text size="sm" c="dimmed">…</Text>}
+      {note && <Text size="xs" c="orange" mt={4}>{note}</Text>}
+      {draft ? (
+        <Group gap="xs" mt={6}>
+          <Button size="xs" loading={run.isPending} onClick={() => run.mutate()}>Optimise this {which === 'rc' ? 'complex' : 'product'} again</Button>
+          <Button size="xs" variant="default" onClick={() => setDraft(null)}>Undo the edit</Button>
+        </Group>
+      ) : canEdit && xyz ? <Text size="xs" c="dimmed" mt={4}>Not right? Open the full-page viewer, move the molecules, close it, then optimise again.</Text> : null}
+    </Card>
+  )
 }
 
 /** Progress and result of one TS search: stages, the reaction complex / TS / product side by
@@ -410,8 +441,9 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const steps: [string, string, Brief[] | undefined][] = [
     ['reactant', 'Reactants', s.reactant],
     ['scan', 'Scan', s.scan],
+    ['ends', 'Complex & product', s.ends],
     ['ts', 'Transition state', s.ts],
-    ['irc', 'Down to both sides', [...(s.irc_plus ?? []), ...(s.irc_minus ?? [])]],
+    ['irc', 'IRC check', [...(s.irc_plus ?? []), ...(s.irc_minus ?? [])]],
   ]
   const colour = (b: Brief[] | undefined) => (!b?.length ? 'gray' : b.some((x) => x.status === 'failed') ? 'red' : b.every((x) => x.status === 'done') ? 'teal' : 'blue')
   const tsB = s.ts?.[s.ts.length - 1]
@@ -419,7 +451,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const rejected = s.ts_rejected ?? []
   const req = q.data?.request
   const scanDone = [...(s.scan ?? [])].reverse().find((b) => b.status === 'done')
-  const tsFailed = !!q.data?.complete && !q.data?.mechanism
+  const tsFailed = !!q.data?.complete && !q.data?.ts_ok
   const check = q.data?.check
   const fix = q.data?.rc_fix
   const nextStep = q.data?.next_step
@@ -427,7 +459,12 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const placed = !q.data?.geometries.rc && q.data?.complete ? req?.complex_xyz : undefined
   const geo = { ...(q.data?.geometries ?? {}), ...(placed ? { rc: placed } : {}) }
   const tsBad = !!geo.ts && !!q.data?.complete && !q.data?.ts_ok
-  const rcLabel = placed ? 'Reaction complex (as placed, not optimised)' : q.data?.rc_from === 'scan' ? 'Reaction complex (start of the scan)' : 'Reaction complex'
+  const ends = q.data?.ends
+  const products = q.data?.geometries.products ?? []
+  const FROM: Record<string, string> = { held: ' (held apart)', scan: ' (start of the scan, not optimised)', irc: ' (from the IRC)' }
+  const rcLabel = placed ? 'Reaction complex (as placed, not optimised)' : `Reaction complex${FROM[q.data?.rc_from ?? ''] ?? ''}`
+  const pcLabel = `${products.length ? 'Product complex' : 'Product'}${q.data?.pc_from === 'scan' ? ' (lowest scan point, not optimised)' : q.data?.pc_from === 'irc' ? ' (from the IRC)' : ''}`
+  const canEdit = !!ends && !ends.running && !!q.data?.complete && !!onRerun
   const tsLabel = tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : 'Transition state'
   const atomsOf = (xyz?: string) => (xyz ? parseXyzMol(xyz).sym : [])
   const symTs = atomsOf(q.data?.geometries.ts ?? req?.complex_xyz)
@@ -450,6 +487,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       )}
       {!tsB && scanDone?.note && <Alert color="gray" radius="lg">{scanDone.note}</Alert>}
       {!tsB && s.product?.map((b) => b.note && <Alert key={b.id} color="orange" radius="lg">{b.note}</Alert>)}
+      {ends?.running && <Text size="sm" c="dimmed">Optimising the two ends of the scan: the reaction complex and the product{products.length ? ' (and its separate molecules)' : ''}…</Text>}
       {tsB?.status === 'done' && (
         <Alert color={tsB.imaginary === 1 && !tsB.note ? 'teal' : 'orange'} radius="lg">
           {tsB.imaginary === 1 && !tsB.note ? `Transition state found: one imaginary mode at ${Math.abs(tsB.imaginary_freqs[0] ?? 0).toFixed(0)}i cm⁻¹.` : tsB.note || 'The TS search did not give a clean saddle point.'}
@@ -457,17 +495,41 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       )}
       {(geo.rc || geo.ts || geo.pc) && (
         <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
-          {([['rc', rcLabel], ['ts', tsLabel], ['pc', q.data?.pc_from === 'scan' ? 'Product (lowest scan point, not optimised)' : 'Product']] as const).map(([k, l]) => (
+          {(['rc', 'ts', 'pc'] as const).map((k) => k === 'ts' ? (
             <Card key={k} withBorder padding="xs" radius="lg">
-              <Text fw={600} mb={4} c={k === 'ts' && tsBad ? 'orange' : undefined}>{l}</Text>
-              {k === 'ts' && ts.data?.files?.['normal-modes.g98.out'] && geo.ts
+              <Text fw={600} mb={4} c={tsBad ? 'orange' : undefined}>{tsLabel}</Text>
+              {ts.data?.files?.['normal-modes.g98.out'] && geo.ts
                 ? <ModeViewer xyz={geo.ts} g98={ts.data.files['normal-modes.g98.out']} height={240} name={`${req?.title ?? 'reaction'} TS`} />
-                : geo[k] ? <Viewer3D xyz={geo[k]!} height={240} name={`${req?.title ?? 'reaction'} ${l}`} /> : <Text size="sm" c="dimmed">{k === 'ts' && !tsB && q.data?.complete ? 'None: no barrier on the way' : '…'}</Text>}
+                : geo.ts ? <Viewer3D xyz={geo.ts} height={240} name={`${req?.title ?? 'reaction'} TS`} /> : <Text size="sm" c="dimmed">{!tsB && q.data?.complete ? 'None: no barrier on the way' : '…'}</Text>}
             </Card>
+          ) : (
+            <EndCard key={k} finder={finder} which={k} label={k === 'rc' ? rcLabel : pcLabel} xyz={geo[k]} name={`${req?.title ?? 'reaction'} ${k === 'rc' ? 'complex' : 'product'}`}
+              note={k === 'rc' ? ends?.rc_note : ends?.pc_note} edited={k === 'rc' ? ends?.rc_edited : ends?.pc_edited} canEdit={canEdit} />
           ))}
         </SimpleGrid>
       )}
-      {check && check.rc_bonded.length > 0 && fix?.status !== 'running' && (
+      {products.length > 0 && (
+        <Card withBorder padding="xs" radius="lg">
+          <Text fw={600} mb={4}>The products, separated (each optimised on its own)</Text>
+          <SimpleGrid cols={{ base: 1, sm: Math.min(products.length, 3) }} spacing="xs">
+            {products.map((x, i) => <Viewer3D key={i} xyz={x} height={200} name={`${req?.title ?? 'reaction'} product ${i + 1}`} />)}
+          </SimpleGrid>
+        </Card>
+      )}
+      {q.data?.irc && (q.data.irc.agrees
+        ? <Text size="sm" c="teal">IRC check ✓: going down both ways from the TS reaches the same complex and product as the scan.</Text>
+        : (
+          <Alert color="orange" radius="lg" title="IRC check: the TS does not join the scan's two ends">
+            <Text size="sm">{q.data.irc.note}</Text>
+            {(geo.irc_rc || geo.irc_pc) && (
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs" mt="xs">
+                {geo.irc_rc && <Box><Text size="xs" fw={600}>IRC, towards the reactants</Text><Viewer3D xyz={geo.irc_rc} height={200} name={`${req?.title ?? 'reaction'} IRC reactant side`} /></Box>}
+                {geo.irc_pc && <Box><Text size="xs" fw={600}>IRC, towards the product</Text><Viewer3D xyz={geo.irc_pc} height={200} name={`${req?.title ?? 'reaction'} IRC product side`} /></Box>}
+              </SimpleGrid>
+            )}
+          </Alert>
+        ))}
+      {!ends && check && check.rc_bonded.length > 0 && fix?.status !== 'running' && (
         <Alert color="orange" radius="lg" title="The reaction complex is not a complex">
           <Text size="sm">Going down from the TS towards the reactants, {bondList(check.rc_bonded)} already: the structure fell into a product or an intermediate instead of stopping at a loose complex. The barrier and the profile are then measured from the wrong minimum.</Text>
           {fix?.status === 'failed' && <Text size="sm" mt={4}>The last attempt to keep it apart failed{fix.note ? `: ${fix.note}` : ''}.</Text>}

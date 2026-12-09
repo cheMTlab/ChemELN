@@ -1,0 +1,368 @@
+"""The two ends of a TS search's scan: the reaction complex and the product.
+
+The scan is the backbone of a search. Its first point, optimised, is the reaction complex; its
+last point (or the bond minimum, when the scan went on past the bond), optimised, is the
+product complex, which is also split into its separate molecules, each optimised on its own
+(the reactants already are). The energy profile runs reactants → complex → TS → product
+complex → products from these structures. The IRC from the TS is only a check that it joins
+the same two minima: its structures are shown only when it ends somewhere else.
+
+A complex that bonds when optimised freely (a radical pair with no barrier) is optimised again
+with the picked bonds held at their starting length, and marked as held. Either end can be
+edited and optimised again by the user.
+"""
+
+from __future__ import annotations
+
+import math
+
+from rdkit import Chem
+
+from . import reactpath
+from .models import ComputeJob, Mechanism
+
+END_ROLES = ("rc_opt", "rc_held", "pc_opt", "pc_frag")
+
+
+def _chain(user, specs, title, base):
+    from .finder import _chain as chain
+
+    return chain(user, specs, title, base)
+
+
+def _base(o: dict) -> dict:
+    from .finder import _base as base
+
+    return base(o)
+
+
+def _geom(j: ComputeJob | None) -> str:
+    return (j.result_xyz or j.input_xyz) if j else ""
+
+
+def _formed(sym, pos, a: int, b: int) -> bool:
+    return reactpath.bonded(sym, pos, a, b)
+
+
+# --- starting the two ends ------------------------------------------------------------------
+
+
+def start_ends(scan: ComputeJob) -> None:
+    """Optimise the first point of the scan as the complex and its product point as the
+    product complex (each once per scan)."""
+    o = scan.options or {}
+    frames = scan.ensemble or []
+    if o.get("_ends_started") or len(frames) < 2:
+        return
+    r = scan.results or {}
+    k = r.get("product_index")
+    k = k if isinstance(k, int) and 0 < k < len(frames) else len(frames) - 1
+    bonds = o.get("bonds") or []
+    for role, xyz in (("rc_opt", frames[0]["xyz"]), ("pc_opt", frames[k]["xyz"])):
+        start_end(scan.user, scan.title, _base(o), role, xyz, bonds, str(scan.id))
+    scan.options = {**o, "_ends_started": True}
+    scan.save(update_fields=["options"])
+
+
+def start_end(user, title, base, role, xyz, bonds, end_of, edited=False, extra=None):
+    opts = {"role": role, "end_of": end_of, "independent": True, "bonds": bonds}
+    if edited:
+        opts["edited"] = True
+    _wf, jobs = _chain(
+        user, [{"kind": "xtb_hess", "xyz": xyz, "options": {**opts, **(extra or {})}}], title, base
+    )
+    return jobs[0]
+
+
+# --- when an end finishes -------------------------------------------------------------------
+
+
+def after_end(job: ComputeJob) -> None:
+    o = job.options or {}
+    role = o.get("role")
+    if job.status != "done" or not job.result_xyz:
+        return
+    bonds = [p for p in o.get("bonds") or [] if len(p) == 2]
+    sym, pos = reactpath.parse_xyz(job.result_xyz)
+    if role == "rc_opt" and bonds:
+        # bonds the complex should not have yet: those the scan forms (apart at its start)
+        sym0, pos0 = reactpath.parse_xyz(job.input_xyz)
+        formed = [p for p in bonds if _formed(sym, pos, *p) and not _formed(sym0, pos0, *p)]
+        if formed:
+            held = [
+                {"atoms": list(p), "value": round(math.dist(pos0[p[0]], pos0[p[1]]), 3)}
+                for p in bonds
+            ]
+            note = (
+                "Optimised freely, the complex formed the picked bond (no barrier keeps it "
+                "apart at this level), so it was optimised again with the picked bonds held at "
+                "their starting length."
+            )
+            job.results = {**(job.results or {}), "finder_note": note}
+            job.save(update_fields=["results"])
+            start_end(
+                job.user,
+                job.title,
+                _base(o),
+                "rc_held",
+                job.input_xyz,
+                bonds,
+                o.get("end_of", ""),
+                extra={"held_of": str(job.id), "constraints": held},
+            )
+    elif role == "pc_opt":
+        sym0, pos0 = reactpath.parse_xyz(job.input_xyz)
+        lost = [p for p in bonds if _formed(sym0, pos0, *p) and not _formed(sym, pos, *p)]
+        if lost:
+            job.results = {
+                **(job.results or {}),
+                "finder_note": "Optimised freely, the product comes apart again: the picked "
+                "bond does not hold on its own at this charge and multiplicity.",
+            }
+            job.save(update_fields=["results"])
+        start_fragments(job, sym, pos)
+
+
+def electrons(sym: list[str], charge: int) -> int:
+    table = Chem.GetPeriodicTable()
+    return sum(table.GetAtomicNumber(s) for s in sym) - charge
+
+
+def start_fragments(pc: ComputeJob, sym, pos) -> list[ComputeJob]:
+    """The separate molecules of the product complex, each optimised on its own. A charged
+    complex is not split (where the charge sits is not known)."""
+    o = pc.options or {}
+    parts = reactpath.fragments(sym, pos)
+    if len(parts) < 2 or int(o.get("charge", 0)) != 0:
+        return []
+    out = []
+    for part in parts:
+        xyz = f"{len(part)}\nfragment\n" + "".join(
+            f"{sym[i]} {pos[i][0]:.6f} {pos[i][1]:.6f} {pos[i][2]:.6f}\n" for i in part
+        )
+        odd = electrons([sym[i] for i in part], 0) % 2
+        mult = 2 if odd else 1
+        spin = {"multiplicity": mult, "spinpol": True if mult > 1 else None, "charge": 0}
+        out.append(
+            start_end(
+                pc.user,
+                f"{pc.title}: product {len(out) + 1}",
+                {**_base(o), **spin},
+                "pc_frag",
+                xyz,
+                [],
+                o.get("end_of", ""),
+                extra={"frag_of": str(pc.id), "atoms": part},
+            )
+        )
+    return out
+
+
+# --- which ends a search uses ---------------------------------------------------------------
+
+
+def parent_finder(jobs: list[ComputeJob]) -> str | None:
+    return next(
+        (
+            (j.options or {}).get("reused_from")
+            for j in jobs
+            if (j.options or {}).get("reused_from")
+        ),
+        None,
+    )
+
+
+def ends(finder: str, user, jobs: list[ComputeJob] | None = None) -> dict:
+    """The complex, the product complex and the product molecules a search uses: its own
+    (latest, edited ones included), else those of the search it was re-run from."""
+    jobs = (
+        jobs
+        if jobs is not None
+        else list(
+            ComputeJob.objects.filter(options__finder=finder, user=user).order_by("created_at")
+        )
+    )
+    out: dict = {"rc": None, "rc_held": None, "pc": None, "frags": [], "from": None}
+    parent = parent_finder(jobs)
+    pools = [jobs]
+    if parent and parent != finder:
+        pools.append(
+            list(
+                ComputeJob.objects.filter(options__finder=parent, user=user).order_by("created_at")
+            )
+        )
+    for pool in pools:
+
+        def latest(role, pool=pool):
+            return next((j for j in reversed(pool) if (j.options or {}).get("role") == role), None)
+
+        if out["rc"] is None and (rc := latest("rc_opt")):
+            out["rc"] = rc
+            out["rc_held"] = next(
+                (
+                    j
+                    for j in reversed(pool)
+                    if (j.options or {}).get("role") == "rc_held"
+                    and (j.options or {}).get("held_of") == str(rc.id)
+                ),
+                None,
+            )
+        if out["pc"] is None and (pc := latest("pc_opt")):
+            out["pc"] = pc
+            out["frags"] = [
+                j
+                for j in pool
+                if (j.options or {}).get("role") == "pc_frag"
+                and (j.options or {}).get("frag_of") == str(pc.id)
+            ]
+        if out["from"] is None and (out["rc"] or out["pc"]):
+            out["from"] = "own" if pool is jobs else "parent"
+    return out
+
+
+def complex_job(e: dict) -> ComputeJob | None:
+    """The complex used: the held one when the free one bonded."""
+    held = e.get("rc_held")
+    if held is not None and held.status == "done":
+        return held
+    rc = e.get("rc")
+    return rc if rc is not None and rc.status == "done" else None
+
+
+# --- the IRC as a check ---------------------------------------------------------------------
+
+
+def irc_check(ts: ComputeJob, e: dict) -> dict | None:
+    """Do the two IRC minima agree with the scan's complex and product (by the picked bonds)?"""
+    r = ts.results or {}
+    c = r.get("irc_check")
+    if not c:
+        return None
+    rc, pc = complex_job(e), e.get("pc")
+    if rc is None and pc is None:
+        return None
+
+    def names(ps):
+        return ", ".join(f"{p['atoms'][0] + 1}–{p['atoms'][1] + 1}" for p in ps)
+
+    notes = []
+    if _same(c) and c.get("rc_changed"):
+        notes.append(
+            "Both IRC directions fall to the product: this saddle point does not lead back to "
+            "the reaction complex. At this level the reaction may have no barrier; the profile "
+            "uses the scan's complex and product."
+        )
+    elif _same(c):
+        notes.append(
+            "Neither IRC direction changes the picked bonds: this saddle point is a "
+            "conformational change, not the bond-forming step."
+        )
+    else:
+        if c.get("rc_changed"):
+            notes.append(
+                f"Towards the reactants the IRC already changes {names(c['rc_changed'])}: it "
+                "ends in another minimum than the scan's complex."
+            )
+        if c.get("pc_unchanged"):
+            notes.append(
+                f"Towards the product the IRC stops before {names(c['pc_unchanged'])} changes: "
+                "an intermediate, not the scan's product."
+            )
+    return {"agrees": not notes, "note": " ".join(notes)}
+
+
+def _same(c: dict) -> bool:
+    from .finder import same_sides
+
+    return same_sides(c)
+
+
+# --- the profile ----------------------------------------------------------------------------
+
+
+def accepted_ts(jobs: list[ComputeJob]) -> ComputeJob | None:
+    ts = next((j for j in reversed(jobs) if (j.options or {}).get("role") == "ts"), None)
+    if ts is None or ts.status != "done":
+        return None
+    r = ts.results or {}
+    return ts if r.get("imaginary") == 1 and not r.get("finder_note") else None
+
+
+def build_profile(finder: str, user) -> Mechanism | None:
+    """Reactants → complex → TS → product complex → products, once nothing of the search runs.
+    Kept in one Mechanism per search, updated when an end is optimised again."""
+    jobs = list(ComputeJob.objects.filter(options__finder=finder, user=user).order_by("created_at"))
+    if not jobs or any(j.status not in ("done", "failed") for j in jobs):
+        return None
+    e = ends(finder, user, jobs)
+    for j in (e["rc"], e["rc_held"], e["pc"], *e["frags"]):
+        if j is not None and j.status not in ("done", "failed"):
+            return None
+    rc, pc = complex_job(e), e["pc"] if e["pc"] and e["pc"].status == "done" else None
+    if rc is None and pc is None:
+        return None  # a search with no scan: the IRC gives the profile (finder.after_irc)
+    ts = accepted_ts(jobs)
+    reactants = [
+        j for j in jobs if (j.options or {}).get("role") == "reactant" and j.status == "done"
+    ]
+    species = []
+    if reactants:
+        species.append(
+            {
+                "id": "r",
+                "label": " + ".join(j.title.split(": ")[-1] for j in reactants) or "reactants",
+                "kind": "int",
+                "terms": [{"job": str(j.id), "coef": 1} for j in reactants],
+            }
+        )
+    if rc is not None:
+        held = (rc.options or {}).get("role") == "rc_held"
+        species.append(
+            {
+                "id": "rc",
+                "label": "reaction complex" + (" (held apart)" if held else ""),
+                "kind": "int",
+                "terms": [{"job": str(rc.id), "coef": 1}],
+            }
+        )
+    if ts is not None:
+        species.append(
+            {"id": "ts", "label": "TS", "kind": "ts", "terms": [{"job": str(ts.id), "coef": 1}]}
+        )
+    if pc is not None:
+        species.append(
+            {
+                "id": "pc",
+                "label": "product complex" if e["frags"] else "product",
+                "kind": "int",
+                "terms": [{"job": str(pc.id), "coef": 1}],
+            }
+        )
+    frags = [j for j in e["frags"] if j.status == "done"]
+    if frags and len(frags) == len(e["frags"]):
+        species.append(
+            {
+                "id": "p",
+                "label": " + ".join(f"product {k + 1}" for k in range(len(frags))),
+                "kind": "int",
+                "terms": [{"job": str(j.id), "coef": 1} for j in frags],
+            }
+        )
+    data = {"species": species, "cycle": False}
+    holder = next((j for j in reversed(jobs) if (j.results or {}).get("profile_mechanism")), None)
+    mech = None
+    if holder is not None:
+        mech = Mechanism.objects.filter(id=holder.results["profile_mechanism"]).first()
+    if mech is not None:
+        if mech.data != data:
+            mech.data = data
+            mech.save(update_fields=["data", "updated_at"])
+        return mech
+    title = next((j.options or {}).get("reaction_title") for j in jobs) or jobs[0].title
+    mech = Mechanism.objects.create(user=user, title=title or "Reaction", data=data)
+    holder = (
+        ts or next((j for j in jobs if (j.options or {}).get("role") == "scan"), None) or jobs[-1]
+    )
+    holder.results = {**(holder.results or {}), "profile_mechanism": str(mech.id)}
+    holder.save(update_fields=["results"])
+    return mech

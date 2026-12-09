@@ -234,11 +234,13 @@ Results are vertical (at the GFN2-xTB geometry) and S₁ is not spin-purified (�
 3. **Tap the atoms** in 3D, two per bond, up to four bonds. CheMTlab works out whether each bond forms or breaks and proposes its end distance (editable per bond); for two reactants, sliders set their distance and orientation. **Move a molecule by hand** shifts or turns one molecule at a time: every separate molecule is its own piece, also when one partner (or the computed complex you start from) holds several, such as an ion pair, a complex or a solvent molecule. Structures typed as several molecules (`C=C.[CH3]`) are built side by side, 3 Å apart, not on top of each other.
 4. **Find it.** One button runs the whole chain, each step starting by itself:
    - the separated reactants (for the profile);
-   - a relaxed scan;
-   - P-RFO from the best scan point, verified to have exactly one imaginary mode;
-   - a check that this mode really moves the forming or breaking bond(s);
-   - a quasi-IRC: the TS displaced along the imaginary mode both ways and optimised;
-   - the minima labelled reaction complex and product, and the profile.
+   - a relaxed scan, the backbone of the search;
+   - **its two ends optimised** (with frequencies): the start as the reaction complex, the end (the lowest point past the bond, never a squeezed one) as the product complex. A complex that falls into the bond while optimising is noted and optimised again with the picked bonds held at their start distance (*held apart*). A neutral product complex of two or more molecules is also split, and each molecule optimised on its own (radicals as doublets);
+   - P-RFO from the best scan point (or the one you pick), verified to have exactly one imaginary mode, and a check that this mode moves the forming or breaking bond(s);
+   - an **IRC check**: the TS displaced along the imaginary mode both ways and optimised. It only confirms what the scan gave: when both directions reach the scan's complex and product a short ✓ is shown; only when they reach something clearly different (for example both sides fall to the product) is a warning shown, with the two IRC structures. The TS is kept either way;
+   - the energy profile: reactants → reaction complex → TS → product complex → separate products.
+
+**Not happy with the complex or the product?** Open its full-page viewer, move the molecules, close it and press *Optimise this complex/product again*: only that optimisation runs again (and, for the product, its separate molecules), and the same profile is updated. *Undo the edit* restores the computed structure.
 
 ### Any kind of reaction: what to tap
 An atom may be in more than one bond, which is what carbenes, nitrenes and other one-atom partners need. The placement of the two reactants follows the bonds you tap: one bond between A and B gives a head-on approach, two bonds sharing an atom an apex approach, two separate bonds a face-to-face approach. Bonds inside one partner (a breaking C–X, a migrating H) are scanned but do not change the placement.

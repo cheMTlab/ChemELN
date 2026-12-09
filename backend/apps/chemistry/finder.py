@@ -31,7 +31,7 @@ import threading
 
 from django.conf import settings
 
-from . import compute, reactpath
+from . import compute, finder_ends, reactpath
 from .models import ComputeJob, Mechanism
 
 IRC_STEP = 0.6  # Å, largest atomic displacement along the imaginary mode
@@ -259,6 +259,9 @@ def after_scan(scan: ComputeJob) -> None:
         return
     if scan.status != "done":
         return
+    # the scan's two ends, optimised: the reaction complex and the product (whatever the TS)
+    finder_ends.start_ends(scan)
+    o = scan.options or {}
     n = len(scan.ensemble)
     r = scan.results or {}
     _kind, atoms = compute.scan_atoms(o)
@@ -298,24 +301,6 @@ def after_scan(scan: ComputeJob) -> None:
             ),
         }
         scan.save(update_fields=["options", "results"])
-        # the start of the scan is the complex; the end, optimised freely, is the product
-        _chain(
-            scan.user,
-            [
-                {
-                    "kind": "xtb_hess",
-                    "xyz": scan.ensemble[min(int(r.get("product_index", -1)), n - 1)]["xyz"],
-                    "options": {
-                        "role": "product",
-                        "independent": True,
-                        "bonds": o.get("bonds", []),
-                        "product_of": str(scan.id),
-                    },
-                }
-            ],
-            scan.title,
-            _base(o),
-        )
         return
     else:
         default = max(range(n), key=lambda k: scan.ensemble[k]["energy_eh"])
@@ -588,6 +573,10 @@ def after_irc(job: ComputeJob) -> None:
     bonds = o.get("bonds") or []
     rc = pc = None
     check = None
+    # with a scan behind the search, the complex and the product come from its two ends and the
+    # IRC is only a check of them: it never throws the TS away
+    finder = o.get("finder")
+    scan_backed = bool(finder) and bool((e := finder_ends.ends(finder, ts.user))["rc"] or e["pc"])
     if len(done) == 2:
         ref = reference_geometry(ts)
         if bonds and ref:
@@ -599,7 +588,7 @@ def after_irc(job: ComputeJob) -> None:
             rc, pc = (a, b) if check["rc"] == "a" else (b, a)
             freq = abs(((ts.results or {}).get("imaginary_freqs") or [0])[0])
             unchanged = not any(q["change"] for q in check.get("rc_pairs", []))
-            if same_sides(check) and (freq < SOFT_MODE or unchanged):
+            if not scan_backed and same_sides(check) and (freq < SOFT_MODE or unchanged):
                 # e.g. a rotor in a loose complex: both minimisations run on to the same side
                 why = (
                     f"Both sides of this saddle point ({freq:.0f}i cm⁻¹) end in the same structure "
@@ -633,7 +622,17 @@ def after_irc(job: ComputeJob) -> None:
         for j, sp in ((rc, "rc"), (pc, "pc")):
             j.options = {**(j.options or {}), "species": sp}
             j.save(update_fields=["options"])
-    finder = o.get("finder")
+    if check is not None:
+        check["same_sides"] = same_sides(check)
+    if scan_backed:
+        ts.results = {
+            **(ts.results or {}),
+            "irc_rc": str(rc.id) if rc else None,
+            "irc_pc": str(pc.id) if pc else None,
+            **({"irc_check": check} if check else {}),
+        }
+        ts.save(update_fields=["results"])
+        return  # the profile is built from the scan's ends once everything has finished
     reactants = (
         list(
             ComputeJob.objects.filter(
@@ -933,6 +932,10 @@ def on_finished(job: ComputeJob) -> None:
         after_keep_complex(job)
     elif job.kind == "xtb_hess" and o.get("product_of"):
         after_product(job)
+    elif job.kind == "xtb_hess" and o.get("end_of") is not None:
+        finder_ends.after_end(job)
+    # the profile, once nothing of the search runs any more
+    finder_ends.build_profile(o["finder"], job.user)
 
 
 def after_product(job: ComputeJob) -> None:
@@ -1080,29 +1083,16 @@ def status(finder: str, user) -> dict:
         }
 
     ts = (by_role.get("ts") or [None])[-1]
-    mech = (ts.results or {}).get("profile_mechanism") if ts else None
+    holder = next((j for j in reversed(jobs) if (j.results or {}).get("profile_mechanism")), None)
+    mech = holder.results["profile_mechanism"] if holder else None
     stages = {k: [brief(j) for j in v] for k, v in by_role.items()}
-    rc_id = (ts.results or {}).get("irc_rc") if ts else None
-    pc_id = (ts.results or {}).get("irc_pc") if ts else None
-    geoms = {}
-    for key, jid in (("ts", str(ts.id) if ts else None), ("rc", rc_id), ("pc", pc_id)):
-        j = next((x for x in jobs if str(x.id) == jid), None)
-        if j and j.status == "done":
-            geoms[key] = j.result_xyz or j.input_xyz
-    if ts is None:
-        # no barrier: the first scan point is the complex, the optimised end the product
-        prod = (by_role.get("product") or [None])[-1]
-        if prod and prod.status == "done" and prod.result_xyz:
-            geoms["pc"] = prod.result_xyz
+    geoms: dict = {}
+    if ts and ts.status == "done":
+        geoms["ts"] = ts.result_xyz or ts.input_xyz
+    irc_ids = {k: (ts.results or {}).get(f"irc_{k}") if ts else None for k in ("rc", "pc")}
+    irc_jobs = {k: next((x for x in jobs if str(x.id) == v), None) for k, v in irc_ids.items()}
     # a re-run from a scan point has no scan of its own: the search it came from has
-    parent = next(
-        (
-            (j.options or {}).get("reused_from")
-            for j in jobs
-            if (j.options or {}).get("reused_from")
-        ),
-        None,
-    )
+    parent = finder_ends.parent_finder(jobs)
     if not by_role.get("scan") and parent and parent != finder:
         borrowed = list(
             ComputeJob.objects.filter(
@@ -1112,17 +1102,62 @@ def status(finder: str, user) -> dict:
         if borrowed:
             by_role["scan"] = borrowed
             stages["scan"] = [brief(j) for j in borrowed]
-    # the complex a search started from, and its product, when no IRC gave them
     scan = next((j for j in reversed(by_role.get("scan", [])) if j.ensemble), None)
-    rc_from = pc_from = None
-    if "rc" not in geoms and scan:
-        geoms["rc"], rc_from = scan.ensemble[0]["xyz"], "scan"
     done = not any(j.status not in ("done", "failed") for j in jobs)
-    if "pc" not in geoms and scan and done and not mech:
-        sr = scan.results or {}
-        k = sr.get("product_index", sr.get("min_index"))
-        if isinstance(k, int) and 0 < k < len(scan.ensemble):
-            geoms["pc"], pc_from = scan.ensemble[k]["xyz"], "scan"
+    # the complex and the product: the scan's two ends, optimised
+    e = finder_ends.ends(finder, user, jobs)
+    scan_backed = bool(e["rc"] or e["pc"])
+    rc_from = pc_from = None
+    ends_info: dict = {}
+    irc = None
+    if scan_backed:
+        ends_jobs = [x for x in (e["rc"], e["rc_held"], e["pc"], *e["frags"]) if x]
+        stages["ends"] = [brief(x) for x in ends_jobs]
+        rc_job = finder_ends.complex_job(e)
+        pc_job = e["pc"] if e["pc"] and e["pc"].status == "done" else None
+        if rc_job:
+            geoms["rc"] = rc_job.result_xyz or rc_job.input_xyz
+            rc_from = "held" if (rc_job.options or {}).get("role") == "rc_held" else "opt"
+        if pc_job:
+            geoms["pc"] = pc_job.result_xyz or pc_job.input_xyz
+            pc_from = "opt"
+        frags = [x for x in e["frags"] if x.status == "done" and x.result_xyz]
+        if frags:
+            geoms["products"] = [x.result_xyz for x in frags]
+        ends_info = {
+            "rc_job": str(e["rc"].id) if e["rc"] else None,
+            "pc_job": str(e["pc"].id) if e["pc"] else None,
+            "rc_note": ((e["rc"].results or {}).get("finder_note", "") if e["rc"] else ""),
+            "pc_note": ((e["pc"].results or {}).get("finder_note", "") if e["pc"] else ""),
+            "rc_edited": bool(e["rc"] and (e["rc"].options or {}).get("edited")),
+            "pc_edited": bool(e["pc"] and (e["pc"].options or {}).get("edited")),
+            "running": any(x.status not in ("done", "failed") for x in ends_jobs),
+            "from": e["from"],
+        }
+        irc = finder_ends.irc_check(ts, e) if ts else None
+        if irc and not irc["agrees"]:
+            for k, j in irc_jobs.items():
+                if j and j.status == "done":
+                    geoms[f"irc_{k}"] = j.result_xyz or j.input_xyz
+    else:
+        # older searches and TS guesses with no scan: the IRC gives the two minima
+        for k, j in irc_jobs.items():
+            if j and j.status == "done":
+                geoms[k] = j.result_xyz or j.input_xyz
+                if k == "rc":
+                    rc_from = "irc"
+                else:
+                    pc_from = "irc"
+        prod = (by_role.get("product") or [None])[-1]
+        if "pc" not in geoms and prod and prod.status == "done" and prod.result_xyz:
+            geoms["pc"], pc_from = prod.result_xyz, "opt"
+        if "rc" not in geoms and scan:
+            geoms["rc"], rc_from = scan.ensemble[0]["xyz"], "scan"
+        if "pc" not in geoms and scan and done and not mech:
+            sr = scan.results or {}
+            k = sr.get("product_index", sr.get("min_index"))
+            if isinstance(k, int) and 0 < k < len(scan.ensemble):
+                geoms["pc"], pc_from = scan.ensemble[k]["xyz"], "scan"
     ts_r = (ts.results or {}) if ts else {}
     ts_ok = bool(ts) and ts_r.get("imaginary") == 1 and not ts_r.get("finder_note")
     return {
@@ -1130,6 +1165,7 @@ def status(finder: str, user) -> dict:
         "mechanism": mech,
         "geometries": geoms,
         "complete": bool(mech)
+        or (done and scan_backed)
         or (
             not any(j.status not in ("done", "failed") for j in jobs)
             and (
@@ -1147,10 +1183,17 @@ def status(finder: str, user) -> dict:
         "ts_ok": ts_ok,
         "rc_from": rc_from,
         "pc_from": pc_from,
+        "ends": ends_info or None,
+        "irc": irc,
         "request": original_request(jobs),
         "check": _check_summary(ts),
         "rc_fix": (ts.results or {}).get("rc_fix") if ts else None,
-        "next_step": _next_step(ts, jobs),
+        "next_step": _next_step(
+            ts,
+            jobs,
+            e["pc"] if scan_backed and e["pc"] and e["pc"].status == "done" else None,
+            e["rc"].input_xyz if scan_backed and e["rc"] else "",
+        ),
     }
 
 
@@ -1169,15 +1212,26 @@ def _check_summary(ts) -> dict | None:
     }
 
 
-def _next_step(ts, jobs) -> dict | None:
+def _next_step(ts, jobs, product=None, start: str = "") -> dict | None:
     """A new search can start from the product side (an intermediate when picked bonds are
     still to change): its geometry, the bonds left, and whether it is one molecule or more."""
     r = (ts.results or {}) if ts else {}
-    pc = next((j for j in jobs if str(j.id) == r.get("irc_pc") and j.status == "done"), None)
+    pc = product or next(
+        (j for j in jobs if str(j.id) == r.get("irc_pc") and j.status == "done"), None
+    )
     if pc is None:
         return None
     c = r.get("irc_check") or {}
     o = pc.options or {}
+    bonds = [q for q in o.get("bonds") or [] if len(q) == 2]
+    if product is not None and bonds and start:
+        # judged on the product itself against the start of the scan
+        states = reactpath.pair_states(start, pc.result_xyz or pc.input_xyz, bonds)
+        sym, pos = reactpath.parse_xyz(pc.result_xyz or pc.input_xyz)
+        c = {
+            "pc_unchanged": [q for q in states if not q["change"]],
+            "pc_fragments": len(reactpath.fragments(sym, pos)),
+        }
     return {
         "job": str(pc.id),
         "intermediate": bool(c.get("pc_unchanged")),

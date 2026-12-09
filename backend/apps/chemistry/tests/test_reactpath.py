@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from apps.chemistry import compute, finder, reactpath
+from apps.chemistry import compute, finder, finder_ends, reactpath
 from apps.chemistry.models import ComputeJob, Mechanism
 
 from .test_finder import G98, finish, xyz
@@ -76,7 +76,11 @@ def test_sides_are_told_apart_by_their_bonds():
     assert len(c["rc_changed"]) == 1 and c["rc_changed"][0]["change"] == "formed"
 
 
-def run_to_irc(api, monkeypatch, plus_xyz, minus_xyz, freq=-400.0):
+def run_to_irc(api, monkeypatch, plus_xyz, minus_xyz, freq=-400.0, ends=False):
+    """Scan → TS → IRC. Without `ends` the scan's ends are not optimised: the IRC alone
+    decides (the path of searches without a scan)."""
+    if not ends:
+        monkeypatch.setattr(finder_ends, "start_ends", lambda scan: None)
     monkeypatch.setattr(compute, "binary", lambda name: f"/opt/{name}")
     monkeypatch.setattr(compute, "dispatch", lambda job: None)
     r = api.post(
@@ -203,6 +207,15 @@ def test_a_soft_saddle_whose_sides_agree_is_rejected(api, make_user, monkeypatch
     assert ComputeJob.objects.filter(options__finder=fid, options__role="ts").exists()
 
 
+def test_with_scan_ends_the_irc_only_checks_the_ts(api, make_user, monkeypatch):
+    api.force_authenticate(make_user())
+    # the same soft saddle, but the scan's ends are the complex and product: the TS is kept
+    fid, ts = run_to_irc(api, monkeypatch, xyz(-1.85), xyz(-1.9), freq=-22.0, ends=True)
+    assert ts.options["role"] == "ts" and not ts.results.get("finder_note")
+    st = api.get(f"/api/chem/ts-finder/{fid}/").json()
+    assert st["ts_ok"] and st["irc"] and not st["irc"]["agrees"]
+
+
 # E2: HO- (O0, H1) + ethyl chloride; the picked H is H4 on C3, the base takes H5 (same CH2)
 E2_START = (
     "10\nE2\nO -3 0 0\nH -3.9 0 0\nC 0 0 0\nC 1.5 0 0\nH -0.4 1.0 0\nH -0.4 -0.5 0.9\n"
@@ -250,6 +263,9 @@ def test_a_barrierless_map_ends_the_search(api, make_user, monkeypatch):
         ensemble=frames,
         results={"ts_candidates": [], "grid_analysis": {"kind": "barrierless"}},
     )
+    # the scan's two ends, then the product's separate molecules
+    while job := ComputeJob.objects.filter(options__finder=fid, status="queued").first():
+        finish(job, energy_eh=-10.0, result_xyz=job.input_xyz)
     st = api.get(f"/api/chem/ts-finder/{fid}/").json()
     assert st["complete"] and "no barrier" in st["stages"]["scan"][0]["note"]
     assert not ComputeJob.objects.filter(options__finder=fid, kind="xtb_ts").exists()
