@@ -28,7 +28,8 @@ TRANSITIONS = {
     "approve": ({S.SUBMITTED}, S.APPROVED),
     "reject": ({S.SUBMITTED}, S.REJECTED),
     "place": ({S.APPROVED}, S.ORDERED),
-    "cancel": ({S.DRAFT, S.SUBMITTED, S.APPROVED, S.ORDERED}, S.CANCELLED),
+    # a partly received order can be cancelled: the rest is not coming
+    "cancel": ({S.DRAFT, S.SUBMITTED, S.APPROVED, S.ORDERED, S.PARTIAL}, S.CANCELLED),
 }
 
 
@@ -67,6 +68,18 @@ def allowed_actions(user, order: Order) -> list[str]:
     if order.status in (S.ORDERED, S.PARTIAL) and can_receive(user, order):
         actions.append("receive")
     return actions
+
+
+def over_budget(order: Order) -> str:
+    """Why the order does not fit its cost centre's remaining budget ("" when it fits)."""
+    cc = order.cost_centre
+    total = order.total_price
+    if cc and cc.budget is not None and total is not None and cc.remaining < total:
+        return (
+            f"Over budget: {cc.code} has {cc.remaining} {cc.currency} left, "
+            f"this order costs {total} {order.currency}."
+        )
+    return ""
 
 
 def _log(order: Order, user, old: str, note: str = ""):
@@ -118,15 +131,17 @@ def transition(order: Order, action: str, user, note: str = "", **fields) -> Ord
                 note = (f"{note} " if note else "") + (
                     f"Approved automatically (total {total} {order.currency} ≤ {limit})"
                 )
+        # an automatic approval never goes over budget: an approver must decide (and log it)
+        if order.status == S.APPROVED and (reason := over_budget(order)):
+            if fields.get("override_budget") and can_approve(user, order):
+                note = (note + " (budget override)").strip()
+            else:
+                order.status, order.decided_by, order.decided_at = S.SUBMITTED, None, None
+                note = (f"{note} " if note else "") + f"{reason} Waiting for an approver."
     elif action == "approve":
-        cc = order.cost_centre
-        total = order.total_price
-        if cc and cc.budget is not None and total is not None and cc.remaining < total:
+        if reason := over_budget(order):
             if not fields.get("override_budget"):
-                raise OrderError(
-                    f"Over budget: {cc.code} has {cc.remaining} {cc.currency} left, "
-                    f"this order costs {total} {order.currency}."
-                )
+                raise OrderError(reason)
             note = (note + " (budget override)").strip()
         order.status, order.decided_by, order.decided_at = S.APPROVED, user, now
     elif action == "reject":

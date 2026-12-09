@@ -4,7 +4,7 @@ Ordering follows the path from a request to a labelled bottle on the shelf. It i
 
 ```
 draft → submitted → approved → ordered → partially received → received
-              ↘ rejected (with reason; can be edited and resubmitted)     any open state → cancelled
+              ↘ rejected (with reason; can be edited and resubmitted)     any open state (also partially received) → cancelled
 ```
 
 | Step | Who |
@@ -14,7 +14,7 @@ draft → submitted → approved → ordered → partially received → received
 | Place with supplier (PO number, expected date) | **Central purchasing** capability, or the group's PI |
 | Receive | Purchasing, the PI, or any group member |
 
-- **Budgets.** Each group has **cost centres** (grants, accounts), optionally with a budget. An order that would exceed the remaining budget can only be approved with an explicit override, and the override is logged.
+- **Budgets.** Each group has **cost centres** (grants, accounts), optionally with a budget. An order that would exceed the remaining budget can only be approved with an explicit override, and the override is logged. This holds for automatic approvals too (a PI's own order, small orders, single-user set-ups): an order over budget waits for an approver unless the approver submits it with the override. A cost centre stays with its group: it cannot be moved to another group.
 - **Receiving** creates one inventory container per package. Each container gets its own barcode, plus the lot number, expiry date and storage location you enter, so labels can be printed straight away.
 - **Re-order** from any container page: this creates a draft with the same product, supplier, catalogue number and package size.
 - Every step is logged with the user, time and note. Orders also keep a full field history.
@@ -33,7 +33,7 @@ Each price is converted to **price per gram** (liquids through the density, mole
 
 **Search catalogues** opens each supplier's own search for the compound (by CAS number where the site supports it): Sigma-Aldrich, BLD Pharm, Fluorochem, TCI, Thermo Fisher (Alfa Aesar, Acros), Ambeed, abcr, Apollo Scientific, Carl Roth and Combi-Blocks. **Open all** opens them in one go. Combi-Blocks only shows prices after logging in.
 
-To record prices quickly, select the size/price table on the supplier's product page, copy it, and use **Paste price table**: every line with a package size and a price ("25 g  € 18,50") becomes one price. You can also **Add price** by hand. The cart button on any row starts an order with that supplier, catalogue number, package size and price filled in.
+To record prices quickly, select the size/price table on the supplier's product page, copy it, and use **Paste price table**: every line with a package size and a price ("25 g  € 18,50") becomes one price. A comma in a pack size is a decimal comma ("2,5 L" is 2.5 L) unless three digits follow it ("1,000 mL"). You can also **Add price** by hand. The cart button on any row starts an order with that supplier, catalogue number, package size and price filled in.
 
 CheMTlab does not read prices from supplier websites automatically: they have no public price interface, prices depend on your institution's contract, and automated scraping is against most suppliers' terms.
 

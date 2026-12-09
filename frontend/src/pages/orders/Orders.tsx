@@ -490,7 +490,7 @@ function OrderDetail({ id }: { id: string }) {
         <Group gap={6}>
           <Text size="sm">Containers:</Text>
           {o.container_barcodes.map((b) => (
-            <Anchor key={b} component={Link} to={`/inventory?q=${b}`} size="sm">
+            <Anchor key={b} component={Link} to={`/inventory?barcode=${encodeURIComponent(b)}`} size="sm">
               {b}
             </Anchor>
           ))}

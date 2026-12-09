@@ -6,6 +6,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.accounts.models import Capability, User
+from apps.inventory.params import uuid_param
 from apps.notifications.services import notify
 
 from .models import SEAT_KINDS, ItemStatus, LabMap, LabTool, MapItem, Seat
@@ -229,8 +230,8 @@ class MapItemViewSet(ManagerWrites, viewsets.ModelViewSet):
         qs = MapItem.objects.select_related("instrument", "storage", "link_map").prefetch_related(
             "seats__user"
         )
-        if self.request.query_params.get("map"):
-            qs = qs.filter(map=self.request.query_params["map"])
+        if map_id := uuid_param(self.request.query_params, "map"):
+            qs = qs.filter(map=map_id)
         if self.request.query_params.get("attention") in ("1", "true"):
             qs = qs.exclude(status=ItemStatus.OK)
         return qs
@@ -305,8 +306,8 @@ class SeatViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = Seat.objects.select_related("user", "map", "item")
-        if self.request.query_params.get("map"):
-            qs = qs.filter(map=self.request.query_params["map"])
+        if map_id := uuid_param(self.request.query_params, "map"):
+            qs = qs.filter(map=map_id)
         return qs
 
     def check_permissions(self, request):

@@ -79,7 +79,12 @@ class _RowError(Exception):
 
 
 def _normalise(row: dict) -> dict:
-    lowered = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+    # a row with more fields than the header puts the extras under the key None as a list
+    lowered = {
+        k.strip().lower(): (v or "").strip()
+        for k, v in row.items()
+        if isinstance(k, str) and (v is None or isinstance(v, str))
+    }
     out = {}
     for key, names in ALIASES.items():
         for n in names:
@@ -89,13 +94,20 @@ def _normalise(row: dict) -> dict:
     return out
 
 
-def _decimal(value: str, label: str) -> Decimal | None:
+def _decimal(value: str, label: str, maximum: Decimal = Decimal("1e10")) -> Decimal | None:
     if not value:
         return None
     try:
-        return Decimal(value.replace(",", ".").rstrip("%").strip())
+        number = Decimal(value.replace(",", ".").rstrip("%").strip())
     except InvalidOperation as exc:
         raise _RowError(f"{label} '{value}' is not a number") from exc
+    if not number.is_finite():
+        raise _RowError(f"{label} '{value}' is not a number")
+    if number < 0:
+        raise _RowError(f"{label} '{value}' cannot be negative")
+    if number >= maximum:
+        raise _RowError(f"{label} '{value}' is too large")
+    return number
 
 
 def _date(value: str, label: str) -> date | None:
@@ -169,7 +181,7 @@ def _import_row(data: dict, group, user, result: ImportResult, loc_cache: dict) 
         location=_location(data.get("location", ""), loc_cache),
         amount=amount,
         unit=unit,
-        purity=_decimal(data.get("purity", ""), "Purity"),
+        purity=_decimal(data.get("purity", ""), "Purity", maximum=Decimal("100.001")),
         supplier=data.get("supplier", ""),
         catalog_number=data.get("catalog_number", ""),
         lot_number=data.get("lot_number", ""),

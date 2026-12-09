@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  CloseButton,
   Group,
   Image,
   Menu,
@@ -88,6 +89,49 @@ function BulkChange({ ids, what, onClose, onDone }: { ids: string[]; what: 'stat
   )
 }
 
+/** Filters that arrive in the link (from Locations, a lab map, an order…), shown so they can be
+ * removed: otherwise a new search would quietly stay inside them. */
+const LINK_FILTERS = ['location', 'compound', 'group', 'mine', 'hazard', 'barcode', 'label_code'] as const
+
+function LinkFilters({ params, onClear }: { params: URLSearchParams; onClear: (keys: string[]) => void }) {
+  const location = params.get('location')
+  const compound = params.get('compound')
+  const loc = useQuery({
+    queryKey: ['location', location],
+    queryFn: () => api<{ path: string }>(`/api/locations/${location}/`),
+    enabled: !!location,
+  })
+  const cpd = useQuery({
+    queryKey: ['compound', compound],
+    queryFn: () => api<{ name: string }>(`/api/compounds/${compound}/`),
+    enabled: !!compound,
+  })
+  const text: Record<string, string> = {
+    location: `In ${loc.data?.path ?? 'one place'} (and inside it)`,
+    compound: `Compound: ${cpd.data?.name ?? '…'}`,
+    group: 'One group only',
+    mine: 'My bottles',
+    hazard: `Hazard: ${params.get('hazard')}`,
+    barcode: `Barcode ${params.get('barcode')}`,
+    label_code: `Code ${params.get('label_code')}`,
+  }
+  const active = LINK_FILTERS.filter((k) => params.get(k))
+  if (!active.length) return null
+  return (
+    <Group gap="xs">
+      <Text size="sm" c="dimmed">Showing only:</Text>
+      {active.map((k) => (
+        <Badge key={k} variant="light" size="lg" rightSection={
+          <CloseButton size="xs" aria-label={`Remove the filter ${text[k]}`} onClick={() => onClear([k])} />
+        }>
+          {text[k]}
+        </Badge>
+      ))}
+      {active.length > 1 && <Button size="xs" variant="subtle" onClick={() => onClear([...active])}>Clear all</Button>}
+    </Group>
+  )
+}
+
 export default function Inventory() {
   const { config } = useApp()
   const navigate = useNavigate()
@@ -118,9 +162,12 @@ export default function Inventory() {
   async function onSearch() {
     const value = text.trim()
     // A barcode scanner types the code and presses Enter: jump straight to that container.
+    // The short bottle code printed in bold in the list (e.g. "C06-3") works the same way.
     if (value) {
-      const hit = await api<Page<Container>>(`/api/containers/?barcode=${encodeURIComponent(value)}`)
-      if (hit.count === 1) return navigate(`/containers/${hit.results[0].id}`)
+      for (const key of ['barcode', 'label_code']) {
+        const hit = await api<Page<Container>>(`/api/containers/?${key}=${encodeURIComponent(value)}`)
+        if (hit.count === 1) return navigate(`/containers/${hit.results[0].id}`)
+      }
     }
     update({ q: value || null })
   }
@@ -191,6 +238,8 @@ export default function Inventory() {
           </Button>
         </Group>
       )}
+
+      <LinkFilters params={params} onClear={(keys) => update(Object.fromEntries(keys.map((k) => [k, null])))} />
 
       {params.get('trash') && (
         <Text size="sm" c="dimmed">Finished bottles that left the inventory because the group had other bottles of the same compound. They are kept here for good, with their full history.</Text>
@@ -290,7 +339,11 @@ export default function Inventory() {
         </Table>
       </Table.ScrollContainer>
 
-      {(results.data?.count ?? 0) > 50 && (
+      {structureQuery && params.has('similar') && (results.data?.count ?? 0) >= 200 && (
+        <Text size="sm" c="dimmed">Showing the 200 closest bottles. Raise the similarity or add a name to narrow the search.</Text>
+      )}
+      {/* a similarity search comes back in one list (closest first), not in pages */}
+      {!params.has('similar') && (results.data?.count ?? 0) > 50 && (
         <Pagination
           total={Math.ceil((results.data?.count ?? 0) / 50)}
           value={page}

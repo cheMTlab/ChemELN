@@ -23,8 +23,10 @@ On phones the main pages sit on tabs along the bottom (Home, Scan, Find, Map, Me
   1. Choose a shelf, cabinet or room, optionally including its sub-locations.
   2. Scan everything you find there.
   3. Select **Compare**. CheMTlab shows which containers are *in place*, which are *misplaced* (recorded elsewhere), which are *missing* (expected but not scanned) and which codes are *unknown*.
-  4. Select **Apply corrections**. Misplaced containers are moved to this location, missing ones are marked "missing", and missing containers you found again become "available". Every change goes into each container's history.
+  4. Select **Apply corrections**. Misplaced containers are moved to this location, missing ones are marked "missing", and missing containers you found again become "available". Every change goes into each container's history. *Apply* only works straight after *Compare*: scan more or change the place and you compare again first.
 
-The scan list is saved on the device. If the connection drops in a basement store room, nothing is lost: submit it when you are back online.
+  Codes match whatever their letter case. Binned bottles (in the trash bin) are not expected anywhere. A misplaced bottle of a group you do not belong to is not moved: it is listed so you can tell its group (it is still marked "found again" if it was missing).
+
+The scan list, the place and the *Include sub-locations* choice are saved on the device. If the connection drops in a basement store room, nothing is lost: submit it when you are back online.
 
 Camera access needs HTTPS (or `localhost`) and the browser's permission.

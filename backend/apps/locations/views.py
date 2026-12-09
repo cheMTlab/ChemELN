@@ -4,6 +4,7 @@ from rest_framework import viewsets
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.accounts.models import Capability
+from apps.inventory.params import uuid_param
 from apps.orgs.models import Role
 from apps.orgs.permissions import has_group_role
 
@@ -46,8 +47,12 @@ class LocationViewSet(viewsets.ModelViewSet):
         ).order_by("path")
         params = self.request.query_params
         if parent := params.get("parent"):
-            qs = qs.filter(parent__isnull=True) if parent == "root" else qs.filter(parent=parent)
-        if under := params.get("under"):
+            qs = (
+                qs.filter(parent__isnull=True)
+                if parent == "root"
+                else qs.filter(parent=uuid_param(params, "parent"))
+            )
+        if under := uuid_param(params, "under"):
             top = Location.objects.filter(pk=under).first()
             qs = qs.filter(path__startswith=top.path + PATH_SEPARATOR) if top else qs.none()
         if q := params.get("q"):

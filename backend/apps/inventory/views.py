@@ -12,6 +12,7 @@ from rest_framework.response import Response
 
 from apps.chemistry.models import Compound
 from apps.chemistry.views import SEARCH_PARAMS, apply_structure_search
+from apps.inventory.params import uuid_param
 from apps.locations.models import Location
 from apps.orgs.models import ResearchGroup
 from apps.orgs.permissions import IsStaffOrReadOnly, writable_group_ids
@@ -67,7 +68,7 @@ class ContainerViewSet(viewsets.ModelViewSet):
             return qs
         p = self.request.query_params
         if barcode := p.get("barcode"):
-            return qs.filter(barcode=barcode)
+            return qs.filter(barcode__iexact=barcode.strip())
         # the trash bin: finished bottles that left the inventory (kept for good)
         qs = (
             qs.filter(trashed_at__isnull=False)
@@ -79,11 +80,11 @@ class ContainerViewSet(viewsets.ModelViewSet):
         if any(p.get(k) for k in ("q", "substructure", "similar")):
             compounds = apply_structure_search(Compound.objects.all(), p, self._search_context)
             qs = qs.filter(compound__in=compounds)
-        if loc := p.get("location"):
+        if loc := uuid_param(p, "location"):
             qs = qs.filter(location__in=get_object_or_404(Location, pk=loc).descendant_ids())
-        if group := p.get("group"):
+        if group := uuid_param(p, "group"):
             qs = qs.filter(group=group)
-        if compound := p.get("compound"):
+        if compound := uuid_param(p, "compound"):
             qs = qs.filter(compound=compound)
         if hazard := p.get("hazard"):
             qs = qs.filter(compound__ghs_pictograms__icontains=hazard)
@@ -105,8 +106,12 @@ class ContainerViewSet(viewsets.ModelViewSet):
         scores = self._search_context.get("similarity")
         if not scores:
             return super().list(request, *args, **kwargs)
-        # a structure search: closest compounds first, each bottle with its score (capped list)
-        items = sorted(qs[:200], key=lambda c: -scores.get(c.compound_id, 0))
+        # a structure search: closest compounds first, each bottle with its score (capped list).
+        # Rank every match by its score before cutting the list, so the best ones are kept.
+        ranked = sorted(qs.values_list("pk", "compound_id"), key=lambda r: -scores.get(r[1], 0))
+        top = [pk for pk, _ in ranked[:200]]
+        by_pk = {c.pk: c for c in qs.filter(pk__in=top)}
+        items = [by_pk[pk] for pk in top if pk in by_pk]
         data = self.get_serializer(items, many=True).data
         for row, c in zip(data, items, strict=True):
             row["similarity"] = round(scores.get(c.compound_id, 0), 3)

@@ -58,6 +58,15 @@ _UNIT_CASE = {
 }
 
 
+def _amount(s: str) -> Decimal | None:
+    """A pack size: "2,5 L" is 2.5 L (decimal comma); only "1,000 mL" groups thousands."""
+    s = s.strip()
+    if "," in s and "." not in s:
+        head, _, tail = s.rpartition(",")
+        s = s.replace(",", "") if len(tail) == 3 else f"{head.replace(',', '')}.{tail}"
+    return _money(s)
+
+
 def _money(s: str) -> Decimal | None:
     s = s.strip()
     if "," in s and "." in s:  # 1,234.50 or 1.234,50
@@ -94,7 +103,9 @@ def parse_price_text(text: str) -> list[dict]:
         value = _money(price.group(2) or price.group(3))
         if value is None or value <= 0:
             continue
-        amount = _money(pack.group(1))
+        amount = _amount(pack.group(1))
+        if amount is None or amount <= 0:
+            continue
         unit = _UNIT_CASE[pack.group(2).lower()]
         key = (amount, unit)
         if key in seen:

@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from apps.accounts.models import Capability
 from apps.chemistry.models import Compound
 from apps.inventory.models import Container
+from apps.inventory.params import uuid_param
 from apps.inventory.serializers import ContainerSerializer
 from apps.locations.models import Location
 from apps.orgs.models import Role
@@ -81,7 +82,7 @@ class SupplierOfferViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = SupplierOffer.objects.select_related("supplier", "added_by")
-        if compound := self.request.query_params.get("compound"):
+        if compound := uuid_param(self.request.query_params, "compound"):
             qs = qs.filter(compound=compound)
         return qs
 
@@ -134,7 +135,7 @@ class CostCentreViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not sees_all_orders(user):
             qs = qs.filter(group__in=visible_group_ids(user))
-        if group := self.request.query_params.get("group"):
+        if group := uuid_param(self.request.query_params, "group"):
             qs = qs.filter(group=group)
         return qs
 
@@ -148,6 +149,10 @@ class CostCentreViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         self._check(serializer.instance.group)
+        new_group = serializer.validated_data.get("group")
+        if new_group is not None and new_group.pk != serializer.instance.group_id:
+            # its orders stay with the old group: a budget never moves to another group
+            raise ValidationError({"group": "A cost centre cannot move to another group."})
         serializer.save()
 
     def perform_destroy(self, instance):
@@ -186,7 +191,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         p = self.request.query_params
         if status := p.get("status"):
             qs = qs.filter(status__in=OrderStatus.OPEN if status == "open" else status.split(","))
-        if group := p.get("group"):
+        if group := uuid_param(p, "group"):
             qs = qs.filter(group=group)
         if p.get("mine") in ("1", "true"):
             qs = qs.filter(requested_by=user)
