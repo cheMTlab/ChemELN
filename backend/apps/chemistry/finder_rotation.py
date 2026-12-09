@@ -95,9 +95,14 @@ def start_back(scan: ComputeJob) -> ComputeJob | None:
 def _sweep(job: ComputeJob | None) -> list[dict]:
     if not job or job.status != "done":
         return []
+    # scans from before the sweep was recorded: their points in angle order
+    points = (job.results or {}).get("sweep") or sorted(
+        (f for f in job.ensemble or [] if f.get("angle") is not None),
+        key=lambda f: float(f["angle"]),
+    )
     return [
         {"angle": p["angle"], "energy_eh": p["energy_eh"]}
-        for p in (job.results or {}).get("sweep") or []
+        for p in points
         if p.get("angle") is not None and p.get("energy_eh") is not None
     ]
 

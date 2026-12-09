@@ -104,6 +104,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const nA = A?.sym.length ?? 0
   const nB = B?.sym.length ?? 0
   useEffect(() => { setTaps([]); setEnds({}) }, [start, approach, ga.xyz, gb.xyz])
+  // atom numbers belong to one structure: another structure, other atoms
+  useEffect(() => { setFollow([]); setPickFollow(false) }, [start, ga.xyz, gb.xyz, gc.xyz, gd.xyz, extras])
   const isPairs = approach !== 'dihedral'
   const maxPairs = approach === 'direct' ? 1 : MAX_PAIRS
   const minTaps = approach === 'concerted' || approach === 'dihedral' ? 4 : 2

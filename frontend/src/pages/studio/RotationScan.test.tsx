@@ -43,5 +43,13 @@ describe('rotation scan', () => {
     const s = html(rot, '720')
     expect(paths(s)).toBe(2)
     expect(s).toContain('repeated (the next turn)')
+    // backwards from +180°: the dihedral falls along the sweep, and starts again after 360°
+    const ticks = [...s.matchAll(/text-anchor="middle"[^>]*>([^<]*°)</g)].map((m) => m[1])
+    expect(ticks).toEqual(['±180°', '90°', '0°', '−90°', '±180°', '90°', '0°', '−90°', '±180°'])
+  })
+  it('labels the 360° axis with real minus signs', () => {
+    const rot: Rotation = { direction: 'forward', forward: sweep(-180, 180, 10), back: [], back_status: null }
+    const ticks = [...html(rot, '360').matchAll(/text-anchor="middle"[^>]*>([^<]*°)</g)].map((m) => m[1])
+    expect(ticks).toEqual(['±180°', '−120°', '−60°', '0°', '60°', '120°', '±180°'])
   })
 })

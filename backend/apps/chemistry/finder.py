@@ -1019,6 +1019,29 @@ def original_request(jobs: list) -> dict | None:
         ],
     }
     if scan is None:
+        coord = [int(x) for x in o.get("ts_coordinate") or []]
+        if o.get("rotation") and len(coord) == 4:
+            # a rotational TS guess (a rotation's scan point or TS): edited as a rotation, with
+            # the step and direction of the scan it came from
+            par = next(
+                (
+                    j
+                    for _f, pool in finder_ends.ancestors(o.get("finder") or "", head.user, jobs)
+                    for j in pool
+                    if (j.options or {}).get("role") == "scan"
+                ),
+                None,
+            )
+            po = (par.options or {}) if par else {}
+            req.update(
+                approach="dihedral",
+                atoms=coord,
+                pairs=[],
+                steps=int(po.get("scan_steps", 37)),
+                direction=po.get("direction") or "forward",
+                grid=None,
+            )
+            return req
         req.update(approach="direct", atoms=o.get("ts_coordinate") or [])
         return req
     atoms = [int(x) for x in o.get("atoms") or []]
@@ -1105,17 +1128,24 @@ def status(finder: str, user) -> dict:
         geoms["ts"] = ts.result_xyz or ts.input_xyz
     irc_ids = {k: (ts.results or {}).get(f"irc_{k}") if ts else None for k in ("rc", "pc")}
     irc_jobs = {k: next((x for x in jobs if str(x.id) == v), None) for k, v in irc_ids.items()}
-    # a re-run from a scan point has no scan of its own: the search it came from has
-    parent = finder_ends.parent_finder(jobs)
-    if not by_role.get("scan") and parent and parent != finder:
-        borrowed = list(
-            ComputeJob.objects.filter(
-                options__finder=parent, options__role="scan", user=user, status="done"
-            ).order_by("created_at")
-        )
-        if borrowed:
-            by_role["scan"] = borrowed
-            stages["scan"] = [brief(j) for j in borrowed]
+    # a re-run from a scan point has no scan of its own: the search it came from has (or that
+    # search's own source, for a re-run of a re-run); a rotation's backward sweep too
+    if not by_role.get("scan"):
+        for _parent, pool in finder_ends.ancestors(finder, user, jobs):
+            borrowed = [
+                j for j in pool if (j.options or {}).get("role") == "scan" and j.status == "done"
+            ]
+            if borrowed:
+                for role in ("scan", "scan_back"):
+                    got = [
+                        j
+                        for j in pool
+                        if (j.options or {}).get("role") == role and j.status == "done"
+                    ]
+                    if got:
+                        by_role[role] = got
+                        stages[role] = [brief(j) for j in got]
+                break
     scan = next((j for j in reversed(by_role.get("scan", [])) if j.ensemble), None)
     done = not any(j.status not in ("done", "failed") for j in jobs)
     rotation = None

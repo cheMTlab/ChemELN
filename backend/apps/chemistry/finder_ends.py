@@ -162,19 +162,36 @@ def start_fragments(pc: ComputeJob, sym, pos) -> list[ComputeJob]:
 
 
 def parent_finder(jobs: list[ComputeJob]) -> str | None:
-    return next(
-        (
-            (j.options or {}).get("reused_from")
-            for j in jobs
-            if (j.options or {}).get("reused_from")
-        ),
-        None,
-    )
+    """The search this one was re-run from: named by a TS guess taken from it (a scan point,
+    its TS), or by the reactant calculations reused from it."""
+    for key in ("rerun_of", "reused_from"):
+        for j in jobs:
+            if (j.options or {}).get(key):
+                return j.options[key]
+    return None
+
+
+def ancestors(finder: str, user, jobs: list[ComputeJob]) -> list[tuple[str, list[ComputeJob]]]:
+    """The searches this one was re-run from, nearest first (a re-run of a re-run…), each with
+    its jobs."""
+    out: list[tuple[str, list[ComputeJob]]] = []
+    seen, pool = {finder}, jobs
+    for _ in range(8):
+        parent = parent_finder(pool)
+        if not parent or parent in seen:
+            break
+        seen.add(parent)
+        pool = list(
+            ComputeJob.objects.filter(options__finder=parent, user=user).order_by("created_at")
+        )
+        out.append((parent, pool))
+    return out
 
 
 def ends(finder: str, user, jobs: list[ComputeJob] | None = None) -> dict:
     """The complex, the product complex and the product molecules a search uses: its own
-    (latest, edited ones included), else those of the search it was re-run from."""
+    (latest, edited ones included), else those of the search it was re-run from (or that
+    search's own source)."""
     jobs = (
         jobs
         if jobs is not None
@@ -183,14 +200,7 @@ def ends(finder: str, user, jobs: list[ComputeJob] | None = None) -> dict:
         )
     )
     out: dict = {"rc": None, "rc_held": None, "pc": None, "frags": [], "from": None}
-    parent = parent_finder(jobs)
-    pools = [jobs]
-    if parent and parent != finder:
-        pools.append(
-            list(
-                ComputeJob.objects.filter(options__finder=parent, user=user).order_by("created_at")
-            )
-        )
+    pools = [jobs, *(pool for _f, pool in ancestors(finder, user, jobs))]
     for pool in pools:
 
         def latest(role, pool=pool):

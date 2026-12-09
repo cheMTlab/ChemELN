@@ -332,6 +332,8 @@ In **Your calculations**, a TS search is one coloured reaction card. **Energy pr
 - **Use as TS guess and optimise**: P-RFO from that point, checked for one imaginary mode, then followed down to both sides;
 - **Edit this point first**: opens it in Edit and re-run.
 
+The new search keeps the scan, the reaction complex and the product of the search it came from (with or without reactants), so the profile and the IRC check use them. For a rotation, a scan point or the TS optimised again is a rotational TS (no IRC), shown on the same rotational curve; Edit and re-run then reopens it as a rotation with the same step and direction.
+
 If the highest point is at the start or end of the scan, the real top may lie beyond it, so extend the scan range.
 
 **Edit and re-run** reopens the search with everything filled in and the start structure in 3D, with the same tools as when you set it up:

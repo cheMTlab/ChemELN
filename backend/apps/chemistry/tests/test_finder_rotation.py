@@ -108,3 +108,66 @@ def test_follow_atoms_reach_every_ts_attempt(api, make_user, monkeypatch):
         format="json",
     )  # fmt: skip
     assert bad.status_code == 400
+
+
+def test_rotation_ts_guess_from_a_scan_point(api, make_user, monkeypatch):
+    """A scan point (or the TS) of a rotation, optimised directly: a rotational TS with no IRC,
+    shown with the rotation it came from and edited again as a rotation."""
+    api.force_authenticate(make_user())
+    fid = start(api, monkeypatch, "both")
+    scan = ComputeJob.objects.get(options__finder=fid, kind="xtb_scan")
+    angles = list(range(-180, 180, 5))
+    ens = [{**f, "xyz": ETHANE} for f in frames(angles)]
+    finish(scan, ensemble=ens, results={"sweep": frames([*angles, 180]), "ts_angle": 0})
+    back = ComputeJob.objects.get(options__finder=fid, options__role="scan_back")
+    finish(back, ensemble=ens, results={"sweep": frames(list(range(180, -185, -5)))})
+    r = api.post(
+        "/api/chem/ts-finder/",
+        {"title": "ethane (scan point 37)", "complex_xyz": ETHANE, "approach": "direct",
+         "atoms": [2, 0, 1, 5], "bonds": [], "reference_xyz": ETHANE, "rerun_of": fid,
+         "follow_atoms": [2, 5]},
+        format="json",
+    )  # fmt: skip
+    assert r.status_code == 201, r.json()
+    new = r.json()["finder"]
+    ts = ComputeJob.objects.get(options__finder=new, kind="xtb_ts")
+    assert ts.options["rotation"] and ts.options["bonds"] == [] and ts.options["follow_atoms"]
+    finish(ts, energy_eh=energy(0) - 0.0002, result_xyz=ETHANE, results={"imaginary": 1})
+    assert not ComputeJob.objects.filter(options__finder=new, options__irc_of__isnull=False)
+    st = api.get(f"/api/chem/ts-finder/{new}/").json()
+    assert st["complete"] and st["ts_ok"] and not st["mechanism"] and not st["next_step"]
+    rot = st["rotation"]
+    assert len(rot["forward"]) == 73 and len(rot["back"]) == 73
+    assert abs(rot["ts_barrier_kcal"] - 5.52) < 0.05
+    req = st["request"]
+    assert req["approach"] == "dihedral" and req["atoms"] == [2, 0, 1, 5]
+    assert req["direction"] == "both" and req["steps"] == 73
+
+
+def test_rotation_scan_from_before_the_sweep_was_recorded(api, make_user, monkeypatch):
+    api.force_authenticate(make_user())
+    fid = start(api, monkeypatch, "forward")
+    scan = ComputeJob.objects.get(options__finder=fid, kind="xtb_scan")
+    angles = list(range(-180, 180, 5))
+    ens = [{**f, "xyz": ETHANE} for f in frames(angles)]
+    finish(scan, ensemble=list(reversed(ens)), results={"ts_angle": 0})
+    rot = api.get(f"/api/chem/ts-finder/{fid}/").json()["rotation"]
+    assert [p["angle"] for p in rot["forward"]] == angles
+    assert abs(rot["summary"]["barrier_kcal"] - 5.65) < 0.1
+
+
+def test_a_rerun_of_a_rerun_keeps_the_first_scan(api, make_user, monkeypatch):
+    api.force_authenticate(make_user())
+    fid = start(api, monkeypatch, "forward")
+    scan = ComputeJob.objects.get(options__finder=fid, kind="xtb_scan")
+    angles = list(range(-180, 180, 5))
+    ens = [{**f, "xyz": ETHANE} for f in frames(angles)]
+    finish(scan, ensemble=ens, results={"sweep": frames([*angles, 180]), "ts_angle": 0})
+    body = {"complex_xyz": ETHANE, "approach": "direct", "atoms": [2, 0, 1, 5]}
+    one = api.post("/api/chem/ts-finder/", {**body, "rerun_of": fid}, format="json").json()
+    two = api.post(
+        "/api/chem/ts-finder/", {**body, "rerun_of": one["finder"]}, format="json"
+    ).json()
+    st = api.get(f"/api/chem/ts-finder/{two['finder']}/").json()
+    assert st["stages"]["scan"][0]["id"] == str(scan.id) and st["rotation"]["forward"]
+    assert st["request"]["approach"] == "dihedral" and st["request"]["steps"] == 73

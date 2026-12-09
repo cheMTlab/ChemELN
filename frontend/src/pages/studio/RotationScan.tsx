@@ -128,12 +128,11 @@ export function RotationCurve({ rot, view, tsAngle }: { rot: Rotation; view: '36
   const ticks = Array.from({ length: Math.floor((x1 - x0) / tickStep) + 1 }, (_, i) => x0 + i * tickStep)
   const sign = rot.direction === 'reverse' ? -1 : 1
   const tickLabel = (v: number) => {
-    if (view === '360') return `${v}°`
-    // the dihedral at that point of the 720° sweep
+    // the dihedral at that point (on 720°: of the sweep), with a real minus sign
     const start = rot.direction === 'reverse' ? 180 : -180
-    const raw = rot.back.length && v > 360 ? 180 - (v - 360) : start + sign * v
+    const raw = view === '360' ? v : rot.back.length && v > 360 ? 180 - (v - 360) : start + sign * v
     const a = ((raw + 180) % 360 + 360) % 360 - 180
-    return a === -180 ? '±180°' : `${a}°`
+    return a === -180 ? '±180°' : `${a < 0 ? '−' : ''}${Math.abs(a)}°`
   }
   const barrier = rot.summary?.barrier_kcal
   return (
