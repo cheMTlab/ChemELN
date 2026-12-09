@@ -36,7 +36,7 @@ export function CloneDialog({ e, opened, onClose }: { e: Experiment; opened: boo
   const books = useMyBooks(e.group)
   const [mode, setMode] = useState('same')
   const [title, setTitle] = useState('')
-  const [notebook, setNotebook] = useState<string | null>(e.notebook)
+  const [notebook, setNotebook] = useState<string | null>(e.can_write ? e.notebook : null)
   const [scale, setScale] = useState<number | ''>(1)
   const [copyText, setCopyText] = useState(true)
   const [cond, setCond] = useState({ temperature: e.temperature, duration: e.duration, atmosphere: e.atmosphere, solvent: e.solvent })
@@ -103,7 +103,7 @@ export function CloneDialog({ e, opened, onClose }: { e: Experiment; opened: boo
         ]} />
         <Group grow>
           {mode !== 'series' && <TextInput label="Title" value={title} onChange={(ev) => setTitle(ev.target.value)} />}
-          <Select label="Lab book" clearable data={(books.data?.results ?? []).map((b) => ({ value: b.id, label: `${b.title} (${b.prefix})` }))} value={notebook} onChange={setNotebook} />
+          <Select label="Lab book" clearable placeholder="My own lab book in this group" data={(books.data?.results ?? []).filter((b) => b.can_write !== false).map((b) => ({ value: b.id, label: `${b.title} (${b.prefix})` }))} value={notebook} onChange={setNotebook} />
         </Group>
         {mode === 'same' && <Text size="sm" c="dimmed">Same reagents, amounts, conditions and procedure. Results, attachments and signatures are not copied.</Text>}
         {mode === 'changes' && (

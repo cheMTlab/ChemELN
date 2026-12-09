@@ -244,6 +244,7 @@ export function LabBookPage() {
     mutationFn: (body: Partial<Notebook>) => patch<Notebook>(`/api/notebooks/${id}/`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['notebook', id] })
+      qc.invalidateQueries({ queryKey: ['notebooks'] })
       notifyOk('Saved')
     },
     onError: notifyError,
@@ -252,7 +253,7 @@ export function LabBookPage() {
   if (!b) return null
   const isOwner = b.owner === me?.id
   const manager = hasRole(me, b.group, 'pi') || can(me, 'user_manager')
-  const canWrite = (isOwner || manager) && b.is_active
+  const canWrite = b.can_write ?? ((isOwner || hasRole(me, b.group, 'pi')) && b.is_active)
   const list = exps.data?.results ?? []
   const signed = list.filter((e) => e.is_locked).length
   return (
@@ -346,7 +347,10 @@ export function LabBookPage() {
               {manager && (
                 <Group>
                   <Select label="Who can read it" data={[{ value: 'group', label: 'The whole group' }, { value: 'private', label: 'Only the owner and PIs' }]} value={b.visibility} onChange={(x) => x && update.mutate({ visibility: x as Notebook['visibility'] })} />
-                  <Button mt={24} variant="default" onClick={() => update.mutate({ is_active: !b.is_active })}>{b.is_active ? 'Archive (read-only)' : 'Re-open'}</Button>
+                  <Button mt={24} variant="default" onClick={() => {
+                    if (b.is_active && !confirm(`Archive "${b.title}"? Nobody can add or change entries until a PI re-opens it.`)) return
+                    update.mutate({ is_active: !b.is_active })
+                  }}>{b.is_active ? 'Archive (read-only)' : 'Re-open'}</Button>
                 </Group>
               )}
             </Stack>

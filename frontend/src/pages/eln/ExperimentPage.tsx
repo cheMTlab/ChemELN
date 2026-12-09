@@ -125,7 +125,7 @@ export default function ExperimentPage() {
 
   const e = exp.data
   if (!e) return null
-  const canWrite = hasRole(me, e.group, 'member')
+  const canWrite = e.can_write ?? hasRole(me, e.group, 'member')
   const locked = e.is_locked
   const editable = canWrite && !locked
   const isOwner = e.owner === me?.id
@@ -191,7 +191,7 @@ export default function ExperimentPage() {
               <Menu.Item leftSection={<IconCopy size={15} />} onClick={() => duplicate.mutate()}>Quick repeat</Menu.Item>
               <Menu.Item leftSection={<IconPrinter size={15} />} onClick={() => window.print()}>Print or save as PDF</Menu.Item>
               <Menu.Item leftSection={<IconDownload size={15} />} component="a" href={`/api/experiments/${id}/rocrate/`}>Export RO-Crate (FAIR)</Menu.Item>
-              <Menu.Item leftSection={<IconShieldCheck size={15} />} onClick={async () => setVerify(await api(`/api/experiments/${id}/verify/`))}>Verify signatures</Menu.Item>
+              <Menu.Item leftSection={<IconShieldCheck size={15} />} onClick={async () => { try { setVerify(await api(`/api/experiments/${id}/verify/`)) } catch (err) { notifyError(err) } }}>Verify signatures</Menu.Item>
               {!locked && isOwner && (
                 <>
                   <Menu.Divider />

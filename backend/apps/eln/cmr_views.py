@@ -19,13 +19,21 @@ User = get_user_model()
 
 
 def reportable_people(user):
-    """Who `user` may see a CMR record for: self; PIs their groups; safety officers everyone."""
+    """Who `user` may see a CMR record for: self; PIs their groups; safety officers everyone.
+    People who have left (inactive accounts) stay in: the record is kept for 40 years."""
     if user.is_staff or user.has_capability(Capability.SAFETY_OFFICER):
-        return User.objects.filter(is_active=True)
+        return User.objects.all()
     groups = group_ids_with_role(user, Role.PI)
     ids = set(Membership.objects.filter(group__in=groups).values_list("user_id", flat=True))
     ids.add(user.id)
-    return User.objects.filter(pk__in=ids, is_active=True)
+    return User.objects.filter(pk__in=ids)
+
+
+def _year_ago(today: date) -> date:
+    try:
+        return today.replace(year=today.year - 1)
+    except ValueError:  # 29 February
+        return today.replace(year=today.year - 1, day=28)
 
 
 def _date(v):
@@ -40,15 +48,18 @@ def _date(v):
 @api_view(["GET"])
 def cmr_people(request):
     """People whose record the requester can open, with their handlings in the last 12 months."""
-    since = timezone.now().date().replace(year=timezone.now().year - 1)
+    since = _year_ago(timezone.localdate())
     out = []
     for p in reportable_people(request.user).order_by("last_name", "first_name", "email"):
         rows = cmr.records(p, since)
+        if not p.is_active and not rows and not cmr.records(p):
+            continue  # left, and never handled a CMR substance: nothing to keep
         out.append(
             {
                 "id": str(p.id),
                 "name": p.display_name,
                 "email": p.email,
+                "active": p.is_active,
                 "handlings_12m": len(rows),
                 "category_1_12m": sum(1 for r in rows if r["category"] == "1A/1B"),
                 "last": rows[0]["date"] if rows else None,

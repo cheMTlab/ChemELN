@@ -163,6 +163,7 @@ export interface ExperimentSummary {
   owner_name: string
   reaction_smiles: string
   is_locked: boolean
+  can_write?: boolean
   signed_at: string | null
   witnessed_at: string | null
   best_yield: number | null
@@ -633,6 +634,7 @@ export interface Notebook {
   experiment_count: number
   campaign_count: number
   last_entry: string | null
+  can_write?: boolean
   created_at: string
   temporary_password?: string | null
   created_user?: boolean

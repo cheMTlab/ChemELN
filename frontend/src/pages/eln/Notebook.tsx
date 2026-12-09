@@ -253,6 +253,12 @@ function NewExperiment({
     template: null as string | null,
     aim: '',
   })
+  // Opened again (perhaps from another project): start from the project picked now.
+  const [wasOpen, setWasOpen] = useState(opened)
+  if (opened !== wasOpen) {
+    setWasOpen(opened)
+    if (opened) setV((x) => ({ ...x, project, group: projectGroup ?? x.group, title: '', template: null, aim: '' }))
+  }
   const templates = useQuery({ queryKey: ['templates'], queryFn: () => api<Page<Template>>('/api/experiment-templates/') })
   const create = useMutation({
     mutationFn: () => post<Experiment>('/api/experiments/', v),

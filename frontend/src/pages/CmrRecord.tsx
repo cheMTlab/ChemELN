@@ -28,9 +28,10 @@ type Rec = {
 }
 type Sub = { substance: string; cas: string; category: string; effects: string[]; h_codes: string[]; handlings: number; first: string; last: string; totals: Record<string, number> }
 type Report = { person: { id: string; name: string; email: string }; generated: string; summary: { handlings: number; days: number; category_1: number; substances: Sub[] }; records: Rec[] }
-type Person = { id: string; name: string; email: string; handlings_12m: number; category_1_12m: number; last: string | null }
+type Person = { id: string; name: string; email: string; handlings_12m: number; category_1_12m: number; last: string | null; active?: boolean }
 
-const iso = (d: Date) => d.toISOString().slice(0, 10)
+// local calendar date (toISOString would give the UTC date, a day off near midnight)
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const PERIODS = [
   { value: '3m', label: '3 months' },
   { value: '12m', label: '12 months' },
@@ -99,7 +100,7 @@ export default function CmrRecord() {
                     <Group justify="space-between" wrap="nowrap">
                       <div style={{ minWidth: 0 }}>
                         <Text size="sm" fw={active ? 600 : 500} style={{ wordBreak: 'break-word' }}>{p.name}</Text>
-                        <Text size="10px" c="dimmed">{p.last ? `last ${p.last}` : 'no CMR handling'}</Text>
+                        <Text size="10px" c="dimmed">{p.active === false ? 'left · ' : ''}{p.last ? `last ${p.last}` : 'no CMR handling'}</Text>
                       </div>
                       {p.category_1_12m > 0 ? <Badge color="red" variant="light">{p.category_1_12m}</Badge> : p.handlings_12m > 0 ? <Badge color="orange" variant="light">{p.handlings_12m}</Badge> : null}
                     </Group>

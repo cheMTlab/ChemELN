@@ -168,6 +168,11 @@ export function Products({ e, editable, canWrite, onChange, onRegister, numbers 
   const products = e.components.filter((c) => c.role === 'product')
   const nSteps = 1 + (e.steps?.length ?? 0)
   const [addStep, setAddStep] = useState(nSteps)
+  const [knownSteps, setKnownSteps] = useState(nSteps)
+  if (knownSteps !== nSteps) { // a step was added or removed: add to the last one
+    setKnownSteps(nSteps)
+    setAddStep(nSteps)
+  }
   const save = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Partial<Component> }) => patch(`/api/reaction-components/${id}/`, body),
     onSuccess: onChange,

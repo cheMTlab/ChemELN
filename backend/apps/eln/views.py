@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -28,6 +29,7 @@ from .permissions import (
     can_read_notebook,
     can_write_experiment,
     can_write_notebook,
+    readable_experiment_ids,
     readable_notebook_filter,
 )
 from .serializers import (
@@ -101,14 +103,15 @@ class NotebookViewSet(viewsets.ModelViewSet):
         serializer.save()
 
     def perform_destroy(self, nb):
-        if nb.experiments.exists():
-            raise ValidationError("Lab books with entries are archived, not deleted.")
         if not can_manage_notebooks(self.request.user, nb.group):
             raise PermissionDenied()
+        if nb.experiments.exists():
+            raise ValidationError("Lab books with entries are archived, not deleted.")
         nb.delete()
 
     @extend_schema(request=OnboardSerializer, responses=NotebookSerializer)
     @action(detail=False, methods=["post"])
+    @transaction.atomic  # taken initials must not leave a half-made account behind
     def onboard(self, request):
         """One step for a new student: account (if needed), group membership, lab book."""
         import secrets
@@ -166,7 +169,7 @@ class NotebookViewSet(viewsets.ModelViewSet):
             created_by=request.user,
             title=d["notebook_title"] or f"Lab book of {user.display_name}",
         )
-        data = dict(NotebookSerializer(nb).data)
+        data = dict(NotebookSerializer(nb, context={"request": request}).data)
         data["temporary_password"] = temp_password  # shown once, to hand over
         data["created_user"] = created
         return Response(data, status=201)
@@ -238,7 +241,7 @@ class NotebookViewSet(viewsets.ModelViewSet):
             )
         except (ValueError, ImportError_) as e:
             raise ValidationError({"detail": str(e)}) from e
-        return Response(NotebookSerializer(nb).data, status=201)
+        return Response(NotebookSerializer(nb, context={"request": request}).data, status=201)
 
 
 class ProjectViewSet(viewsets.ModelViewSet):
@@ -649,7 +652,7 @@ class ComponentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = ReactionComponent.objects.select_related("experiment", "container", "compound")
         if not self.request.user.is_staff:
-            qs = qs.filter(experiment__group__in=visible_group_ids(self.request.user))
+            qs = qs.filter(experiment__in=readable_experiment_ids(self.request.user))
         if exp := self.request.query_params.get("experiment"):
             qs = qs.filter(experiment=exp)
         return qs
@@ -664,6 +667,8 @@ class ComponentViewSet(viewsets.ModelViewSet):
         exp = serializer.validated_data.get("experiment") or serializer.instance.experiment
         if serializer.instance is not None:
             i = serializer.instance
+            if exp.pk != i.experiment_id:
+                raise ValidationError({"experiment": "A row cannot move to another experiment."})
             serializer._old = (i.step, i.role, i.smiles)
         self._check(exp)
         step = serializer.validated_data.get("step")
@@ -731,7 +736,7 @@ class AttachmentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = Attachment.objects.select_related("experiment", "uploaded_by")
         if not self.request.user.is_staff:
-            qs = qs.filter(experiment__group__in=visible_group_ids(self.request.user))
+            qs = qs.filter(experiment__in=readable_experiment_ids(self.request.user))
         if exp := self.request.query_params.get("experiment"):
             qs = qs.filter(experiment=exp)
         return qs
@@ -747,9 +752,24 @@ class AttachmentViewSet(viewsets.ModelViewSet):
         name = f.name if f else (link.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or link)
         serializer.save(uploaded_by=self.request.user, name=name[:255])
 
-    def perform_destroy(self, att):
+    def _check(self, att):
+        if not can_write_experiment(self.request.user, att.experiment):
+            raise PermissionDenied("You cannot change this experiment.")
         if att.experiment.is_locked:
             raise ValidationError({"detail": "Attachments of signed experiments are permanent."})
+
+    def perform_update(self, serializer):
+        # Only the description and kind can change: a new file is a new attachment (its
+        # checksum is part of the signed record), and files do not move between experiments.
+        att = serializer.instance
+        self._check(att)
+        d = serializer.validated_data
+        if "file" in d or "link" in d or d.get("experiment", att.experiment) != att.experiment:
+            raise ValidationError({"detail": "Upload a new file instead of replacing this one."})
+        serializer.save()
+
+    def perform_destroy(self, att):
+        self._check(att)
         att.delete()
 
 
@@ -764,14 +784,15 @@ class CommentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = Comment.objects.select_related("author")
         if not self.request.user.is_staff:
-            qs = qs.filter(experiment__group__in=visible_group_ids(self.request.user))
+            qs = qs.filter(experiment__in=readable_experiment_ids(self.request.user))
         if exp := self.request.query_params.get("experiment"):
             qs = qs.filter(experiment=exp)
         return qs
 
     def perform_create(self, serializer):
         exp = serializer.validated_data["experiment"]
-        if exp.group_id not in visible_group_ids(self.request.user):
+        readable = readable_experiment_ids(self.request.user).filter(pk=exp.pk).exists()
+        if not readable:
             raise PermissionDenied("You cannot comment on this experiment.")
         serializer.save(author=self.request.user, is_addendum=exp.is_locked)
 

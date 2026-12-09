@@ -99,6 +99,9 @@ def test_registry(api, biologist, group, make_user):
     assert api.get("/api/strains/").json()["count"] == 0
     api.force_authenticate(make_user("bso@example.org", capabilities=["biosafety_officer"]))
     assert api.get("/api/strains/").json()["count"] == 1
+    assert api.get(f"/api/strains/{s['id']}/").status_code == 200  # detail opens too
+    assert api.get(f"/api/plasmids/{p['id']}/").status_code == 200
+    assert api.patch(f"/api/strains/{s['id']}/", {"name": "x"}).status_code == 403
 
 
 def test_plate_workflow(api, biologist, group):
