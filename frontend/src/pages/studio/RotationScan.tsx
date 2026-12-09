@@ -1,7 +1,7 @@
 /** Find a TS, rotation around a bond: the scan settings (step, direction) and the result, shown
  * as in the rotational-barrier tool: the curve (forward and backward sweeps, 360° or 720°), the
  * barrier with half-life and atropisomer class, and the rotational TS. */
-import { Badge, Box, Button, Card, Group, Paper, SegmentedControl, SimpleGrid, Stack, Text } from '@mantine/core'
+import { Badge, Box, Button, Card, Group, Paper, SegmentedControl, SimpleGrid, Stack, Table, Text } from '@mantine/core'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
@@ -234,6 +234,70 @@ export function RotationResult({ rot, tsXyz, g98, tsFreq, tsOk, name, running, f
   )
 }
 
+type Thermo = { e_elec: number; g: number; g_qh: number }
+export type StudyRowLite = { id: string; role: string; frame: number | null; status: string; imaginary: number | null; thermo: Thermo | null }
+export type NeighbourBarrier = { ts: number; angle: number; ok: boolean; sides: { gs: number; angle: number; dE: number; dG: number }[] }
+
+/** Each TS of a rotation against the minimum on either side of it along the dihedral (the next
+ * labelled ground state going down in angle, and going up; the circle wraps round). Angles in
+ * degrees; energies in kcal/mol, ΔG quasi-harmonic. */
+export function neighbourBarriers(rows: StudyRowLite[], angleOf: (frame: number) => number | undefined): NeighbourBarrier[] {
+  const pts = rows
+    .filter((r) => r.status === 'done' && r.thermo && r.frame != null && angleOf(r.frame) != null)
+    .map((r) => ({ r, a: ((angleOf(r.frame!)! + 180) % 360 + 360) % 360 - 180 }))
+    .sort((x, y) => x.a - y.a)
+  const gs = pts.filter((p) => p.r.role === 'gs')
+  if (!gs.length) return []
+  return pts.filter((p) => p.r.role === 'ts').map((t) => {
+    const below = [...gs].reverse().find((g) => g.a < t.a) ?? gs[gs.length - 1]
+    const above = gs.find((g) => g.a > t.a) ?? gs[0]
+    const sides = (below === above ? [below] : [below, above]).map((g) => ({
+      gs: g.r.frame!, angle: g.a,
+      dE: (t.r.thermo!.e_elec - g.r.thermo!.e_elec) * KCAL,
+      dG: (t.r.thermo!.g_qh - g.r.thermo!.g_qh) * KCAL,
+    }))
+    return { ts: t.r.frame!, angle: t.a, ok: t.r.imaginary === 1, sides }
+  })
+}
+
+const deg = (a: number) => `${a < 0 ? '−' : ''}${Math.abs(Math.round(a))}°`
+
+/** The barriers of a study, each TS from the minima next to it. */
+function NeighbourTable({ workflow, scanId }: { workflow: string; scanId: string }) {
+  const study = useQuery({
+    queryKey: ['study-neighbours', workflow],
+    queryFn: () => api<{ rows: StudyRowLite[]; complete: boolean }>(`/api/chem/studies/${workflow}/`),
+    refetchInterval: (q) => ((q.state.data as { complete?: boolean } | undefined)?.complete ? false : 5000),
+  })
+  const scan = useQuery({ queryKey: ['compute-job', scanId], queryFn: () => api<ComputeJob>(`/api/compute-jobs/${scanId}/`), staleTime: 60_000 })
+  const rows = useMemo(() => {
+    const ens = scan.data?.ensemble ?? []
+    return study.data ? neighbourBarriers(study.data.rows, (f) => ens[f]?.angle ?? undefined) : []
+  }, [study.data, scan.data])
+  if (!rows.length) return null
+  return (
+    <Box>
+      <Text size="sm" fw={600} mb={2}>Each barrier from the minimum next to it</Text>
+      <Table fz="xs" verticalSpacing={3} withRowBorders={false}>
+        <Table.Thead>
+          <Table.Tr><Table.Th>Transition state</Table.Th><Table.Th>From the minimum at</Table.Th><Table.Th ta="right">ΔE‡</Table.Th><Table.Th ta="right">ΔG‡ (quasi-harmonic)</Table.Th></Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {rows.flatMap((b) => b.sides.map((sd, k) => (
+            <Table.Tr key={`${b.ts}-${sd.gs}`}>
+              <Table.Td>{k === 0 && <Text span size="xs" fw={600} c={b.ok ? undefined : 'orange'}>{deg(b.angle)} (point {b.ts}){b.ok ? '' : ' · not a clean TS'}</Text>}</Table.Td>
+              <Table.Td>{deg(sd.angle)} (point {sd.gs})</Table.Td>
+              <Table.Td ta="right" ff="ui-monospace, Menlo, monospace">{sd.dE.toFixed(2)}</Table.Td>
+              <Table.Td ta="right" ff="ui-monospace, Menlo, monospace">{sd.dG.toFixed(2)}</Table.Td>
+            </Table.Tr>
+          )))}
+        </Table.Tbody>
+      </Table>
+      <Text size="10px" c="dimmed">kcal/mol. The minima on either side are the nearest ground states you labelled going down and going up in angle (the circle wraps round): the barrier to turn that way out of that rotamer.</Text>
+    </Box>
+  )
+}
+
 /** Several barriers at once: ground states and TSs picked on a sweep (as in the rotational-barrier
  * tool), each optimised (opt + freq, P-RFO + freq) and compared as ΔE‡, ΔH‡, ΔG‡. */
 export function RotationStudies({ rot, finder }: { rot: Rotation; finder?: string }) {
@@ -266,6 +330,8 @@ export function RotationStudies({ rot, finder }: { rot: Rotation; finder?: strin
               ))}
             </Group>
           )}
+          <NeighbourTable key={`n-${shown}`} workflow={shown}
+            scanId={(studies.find((w) => w.workflow === shown)?.sweep ?? sweep) === 'back' && rot.back_id ? rot.back_id : rot.scan_id!} />
           <StudyResults key={shown} workflow={shown} />
         </Stack>
       )}
