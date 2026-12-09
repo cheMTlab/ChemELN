@@ -1,6 +1,7 @@
 import pytest
 
 from apps.chemistry import compute, torsion
+from apps.chemistry.rdkit_utils import InvalidStructure
 
 pytestmark = pytest.mark.django_db
 
@@ -14,7 +15,7 @@ def test_dihedral_choices_put_biaryl_axes_first():
 
 def test_butane_and_hindered_biaryl():
     r = torsion.scan("CCCC", [0, 1, 2, 3], 15)
-    assert abs(r["min_angle"]) == 180  # anti
+    assert abs(r["min_angle"]) > 170  # anti (the grid starts at the drawn angle)
     assert 3.5 < r["barrier_kcal"] < 7.5  # syn barrier, ~5 kcal/mol
     assert r["class"].startswith("Class 1")
     biaryl = torsion.dihedrals("Cc1ccccc1-c1ccccc1C")["dihedrals"][0]
@@ -22,6 +23,22 @@ def test_butane_and_hindered_biaryl():
     # racemisation goes over the lower (anti) transition state
     assert r["barrier_kcal"] < r["full_rotation_kcal"]
     assert 15 < r["barrier_kcal"] < 30
+
+
+def test_scan_directions_start_from_the_drawn_angle():
+    """As in Find a TS: forward θ0 → θ0 + 360°, reverse θ0 → θ0 − 360°, both = the two."""
+    r = torsion.scan("CCCC", [0, 1, 2, 3], 30, "both")
+    t0 = r["start_angle"]
+    f, b = r["forward"], r["reverse"]
+    assert len(f) == len(b) == 13
+    assert f[0]["angle"] == b[0]["angle"] == t0
+    assert f[-1]["angle"] == pytest.approx(t0 + 360) and b[-1]["angle"] == pytest.approx(t0 - 360)
+    assert r["hysteresis_kcal"] >= 0
+    assert len(r["points"]) == 13  # the circle, closed by its repeat
+    one = torsion.scan("CCCC", [0, 1, 2, 3], 30, "reverse")
+    assert one["forward"] == [] and len(one["reverse"]) == 13 and "hysteresis_kcal" not in one
+    with pytest.raises(InvalidStructure):
+        torsion.scan("CCCC", [0, 1, 2, 3], 30, "sideways")
 
 
 def test_eyring():

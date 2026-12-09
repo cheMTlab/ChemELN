@@ -9,6 +9,7 @@ import type { ScanResult } from '../../api/modules'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { responsiveSvg } from '../../components/svg'
 import type { Locked } from './locked'
+import { type Direction, type Pt, pointsFor, RotationSettings, SweepCurve, type Sweeps, sweepRanges, unwrap, xyzDihedral } from './rotationView'
 
 type Dihedral = { atoms: number[]; bond: number[]; label: string; kind: string }
 
@@ -69,32 +70,27 @@ function Conditions({ dg }: { dg: number }) {
   )
 }
 
-export function EnergyCurve({ points, ts }: { points: { angle: number; energy: number }[]; ts?: number }) {
-  const W = 520, H = 240, L = 44, B = 30, T = 12, Rr = 12
-  const emax = Math.max(1, ...points.map((p) => p.energy))
-  const top = Math.ceil(emax / 5) * 5 || 5
-  const x = (a: number) => L + ((a - points[0].angle) / 360) * (W - L - Rr)
-  const y = (e: number) => T + (1 - e / top) * (H - T - B)
-  const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.angle).toFixed(1)},${y(p.energy).toFixed(1)}`).join(' ')
-  const yt = Array.from({ length: 6 }, (_, i) => (top / 5) * i)
-  const start = points[0].angle
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: W, display: 'block' }} role="img" aria-label="Energy against dihedral angle">
-      {yt.map((v) => (
-        <g key={v}>
-          <line x1={L} x2={W - Rr} y1={y(v)} y2={y(v)} stroke="var(--ct-line, #e5e5ea)" />
-          <text x={L - 6} y={y(v) + 4} fontSize="10" textAnchor="end" fill="#86868b">{Number(v.toFixed(1))}</text>
-        </g>
-      ))}
-      {[0, 90, 180, 270, 360].map((o) => (
-        <text key={o} x={x(start + o)} y={H - 10} fontSize="10" textAnchor="middle" fill="#86868b">{start + o}°</text>
-      ))}
-      <text x={12} y={T + (H - T - B) / 2} fontSize="10" fill="#86868b" transform={`rotate(-90 12 ${T + (H - T - B) / 2})`} textAnchor="middle">kcal/mol</text>
-      {ts !== undefined && <line x1={x(ts)} x2={x(ts)} y1={T} y2={H - B} stroke="#ff9500" strokeDasharray="4 3" />}
-      <path d={d} fill="none" stroke="var(--mantine-color-apple-6, #0071e3)" strokeWidth={2.2} strokeLinejoin="round" />
-      {points.map((p) => <circle key={p.angle} cx={x(p.angle)} cy={y(p.energy)} r={2.2} fill="var(--mantine-color-apple-6, #0071e3)"><title>{`${p.angle}°: ${p.energy} kcal/mol`}</title></circle>)}
-    </svg>
-  )
+type QuickScan = ScanResult & {
+  direction?: Direction; start_angle?: number; forward?: Pt[]; reverse?: Pt[]; hysteresis_kcal?: number
+  sweep?: { angle: number; energy_eh: number }[]  // an xtb scan: every point in the order it ran
+}
+const KCAL = 627.509474
+
+/** The sweeps of a scan, for the curve: the quick estimate gives them; an xtb scan gives its
+ * points in the order they ran (forwards or backwards from where it started). */
+export function toSweeps(r: QuickScan): Sweeps {
+  const extra = { barrier: r.barrier_kcal, tsAngle: r.ts_angle }
+  if (r.forward || r.reverse) {
+    return { direction: r.direction ?? 'both', start: r.start_angle ?? 0, forward: r.forward ?? [], reverse: r.reverse ?? [], ...extra }
+  }
+  if (r.sweep?.length) {
+    const ang = unwrap(r.sweep.map((p) => p.angle))
+    const e0 = Math.min(...r.sweep.map((p) => p.energy_eh))
+    const pts = r.sweep.map((p, i) => ({ angle: ang[i], energy: (p.energy_eh - e0) * KCAL }))
+    const back = ang[ang.length - 1] < ang[0]
+    return { direction: back ? 'reverse' : 'forward', start: ang[0], forward: back ? [] : pts, reverse: back ? pts : [], ...extra }
+  }
+  return { direction: 'forward', start: r.points[0]?.angle ?? -180, forward: r.points, reverse: [], ...extra }
 }
 
 export function ScanSummary({ r }: { r: ScanResult }) {
@@ -134,7 +130,9 @@ export default function RotationBarrier({ molfile, xtbAvailable, external, locke
   const qc = useQueryClient()
   const [pick, setPick] = useState<string | null>(null)
   const [step, setStep] = useState('10')
-  const [shown, setShown] = useState<ScanResult | null>(null)
+  const [direction, setDirection] = useState<Direction>('both')
+  const [view, setView] = useState<'360' | '720'>('360')
+  const [shown, setShown] = useState<QuickScan | null>(null)
   const choices = useQuery({
     queryKey: ['dihedrals', molfile],
     queryFn: () => post<{ dihedrals: Dihedral[]; svg: string }>('/api/chem/dihedral-scan/', { structure: molfile }),
@@ -144,26 +142,38 @@ export default function RotationBarrier({ molfile, xtbAvailable, external, locke
   useEffect(() => { setPick(list.length ? '0' : null); setShown(null) }, [choices.data]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (external) setShown(external) }, [external])
   const chosen = pick !== null ? list[Number(pick)] : undefined
+  // the angle as drawn: every sweep starts there (the studio's 3D geometry, atoms as drawn)
+  const now = chosen && locked ? xyzDihedral(locked.xyz, chosen.atoms) : null
   const scan = useMutation({
-    mutationFn: () => post<ScanResult>('/api/chem/dihedral-scan/', { structure: molfile, atoms: chosen!.atoms, step: Number(step) }),
+    mutationFn: () => post<QuickScan>('/api/chem/dihedral-scan/', { structure: molfile, atoms: chosen!.atoms, step: Number(step), direction }),
     onSuccess: setShown,
     onError: notifyError,
   })
   const xtb = useMutation({
-    mutationFn: () => post('/api/compute-jobs/', {
-      kind: 'xtb_scan', title: `rotation ${chosen!.label}`,
-      // the studio's 3D geometry with its charge and multiplicity (a radical ion stays one);
-      // its atoms follow the drawing, as the dihedral's do
-      ...(locked ? { input_xyz: locked.xyz, smiles: locked.smiles } : { structure: molfile }),
-      options: {
-        dihedral: chosen!.atoms, scan_steps: Math.round(360 / Number(step)) + 1,
-        ...(locked ? { charge: locked.charge, multiplicity: locked.mult, ...(locked.keep.length ? { keep_conformations: locked.keep } : {}) } : {}),
-      },
-    }),
-    onSuccess: () => { notifyOk('xtb scan queued: it appears under Your calculations'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
+    mutationFn: async () => {
+      // one xtb job per sweep, each from the drawn angle (both: two at once, 720° in all)
+      const ranges = now != null ? sweepRanges(direction, now) : [{}]
+      for (const range of ranges) {
+        await post('/api/compute-jobs/', {
+          kind: 'xtb_scan', title: `rotation ${chosen!.label}${ranges.length > 1 ? (range === ranges[0] ? ' (forward)' : ' (reverse)') : ''}`,
+          // the studio's 3D geometry with its charge and multiplicity (a radical ion stays one);
+          // its atoms follow the drawing, as the dihedral's do
+          ...(locked ? { input_xyz: locked.xyz, smiles: locked.smiles } : { structure: molfile }),
+          options: {
+            dihedral: chosen!.atoms, scan_steps: pointsFor(Number(step)), ...range,
+            ...(locked ? { charge: locked.charge, multiplicity: locked.mult, ...(locked.keep.length ? { keep_conformations: locked.keep } : {}) } : {}),
+          },
+        })
+      }
+      return ranges.length
+    },
+    onSuccess: (n) => { notifyOk(`xtb scan${n > 1 ? 's' : ''} queued: ${n > 1 ? 'they appear' : 'it appears'} under Your calculations`); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
   const svg = shown?.svg ?? choices.data?.svg
+  const sweeps = shown ? toSweeps(shown) : null
+  const both = !!sweeps && sweeps.forward.length > 0 && sweeps.reverse.length > 0
+  const h = shown?.hysteresis_kcal
   return (
     <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
       <Stack gap="xs">
@@ -176,11 +186,8 @@ export default function RotationBarrier({ molfile, xtbAvailable, external, locke
           onChange={setPick}
           allowDeselect={false}
         />
-        <Group align="end" gap="xs">
-          <div>
-            <Text size="sm" fw={500} mb={4}>Step</Text>
-            <SegmentedControl size="xs" data={['5', '10', '15', '30'].map((v) => ({ value: v, label: `${v}°` }))} value={step} onChange={setStep} />
-          </div>
+        <RotationSettings step={step} setStep={setStep} direction={direction} setDirection={setDirection} now={now} />
+        <Group gap="xs">
           <Button leftSection={<IconRotate size={15} />} onClick={() => scan.mutate()} loading={scan.isPending} disabled={!chosen}>Quick estimate (MMFF94)</Button>
           <Button variant="light" leftSection={<IconPlayerPlay size={14} />} onClick={() => xtb.mutate()} loading={xtb.isPending} disabled={!chosen || !xtbAvailable}>
             Run with xtb (GFN2)
@@ -189,10 +196,22 @@ export default function RotationBarrier({ molfile, xtbAvailable, external, locke
         {!xtbAvailable && <Text size="xs" c="dimmed">xtb is not installed on this server, so only the force-field estimate is available.</Text>}
       </Stack>
       <Stack gap="xs">
-        {scan.isPending && <Text size="sm" c="dimmed">Scanning 360° with everything else relaxed…</Text>}
-        {shown ? (
+        {scan.isPending && <Text size="sm" c="dimmed">Scanning with everything else relaxed…</Text>}
+        {shown && sweeps ? (
           <>
-            <EnergyCurve points={shown.points} ts={shown.ts_angle} />
+            <Group justify="space-between" wrap="wrap">
+              <Text fw={600}>Rotational profile</Text>
+              <SegmentedControl size="xs" value={view} onChange={(v) => setView(v as '360' | '720')}
+                data={[{ value: '360', label: both ? '360° (overlaid)' : '360°' }, { value: '720', label: both ? '720° (reverse + forward)' : '720°' }]} />
+            </Group>
+            <SweepCurve s={sweeps} view={view} />
+            {h != null && (
+              <Text size="xs" c={h > 1 ? 'orange' : 'teal'}>
+                {h > 1
+                  ? `Hysteresis: forward and reverse differ by up to ${h} kcal/mol. The relaxed scan followed different conformations (another group turned or got stuck). The barrier below uses the lower energy at each angle.`
+                  : `No hysteresis: forward and reverse agree within ${Math.max(h, 0.1).toFixed(1)} kcal/mol.`}
+              </Text>
+            )}
             <ScanSummary r={shown} />
           </>
         ) : (

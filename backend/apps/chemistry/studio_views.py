@@ -149,6 +149,7 @@ class ScanSerializer(serializers.Serializer):
     structure = serializers.CharField(trim_whitespace=False)
     atoms = serializers.ListField(child=serializers.IntegerField(min_value=0), required=False)
     step = serializers.IntegerField(min_value=5, max_value=30, default=10)
+    direction = serializers.ChoiceField(choices=list(torsion.DIRECTIONS), default="both")
 
 
 @api_view(["POST"])
@@ -164,7 +165,7 @@ def dihedral_scan(request):
         mol = compchem.read_any(d["structure"])[0]
         if mol.GetNumAtoms() > 80:
             raise ValidationError("Too large for a quick scan (max 80 heavy atoms).")
-        return Response(torsion.scan(d["structure"], d["atoms"], d["step"]))
+        return Response(torsion.scan(d["structure"], d["atoms"], d["step"], d["direction"]))
     except InvalidStructure as e:
         raise ValidationError({"structure": str(e)}) from e
 
