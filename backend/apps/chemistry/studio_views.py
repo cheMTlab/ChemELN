@@ -452,7 +452,7 @@ def start_reaction_profile(request):
         "scan_end": d["d_end"],
         "scan_steps": d["steps"],
         "charge": q,
-        "multiplicity": unpaired + 1,
+        "multiplicity": (unpaired % 2) + 1,  # radicals pair up as the bond forms
         "independent": True,
     }
     if len(d["bond2"]) == 2:

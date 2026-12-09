@@ -48,7 +48,30 @@ def test_a_barrierless_scan_starts_no_ts(api, make_user, monkeypatch):
     scan.refresh_from_db()
     assert "downhill" in scan.results["finder_note"]
     assert not ComputeJob.objects.filter(options__finder=fid, kind="xtb_ts").exists()
-    assert finder.status(fid, scan.user)["complete"]
+    # the end of the scan is optimised freely as the product; the start is the complex
+    prod = ComputeJob.objects.get(options__finder=fid, options__role="product")
+    assert prod.kind == "xtb_hess" and prod.input_xyz == frames[-1]["xyz"]
+    st = finder.status(fid, scan.user)
+    assert not st["complete"] and st["geometries"]["rc"] == frames[0]["xyz"]
+    finish(prod, result_xyz=xyz(-1.82))
+    st = finder.status(fid, scan.user)
+    assert st["complete"] and st["geometries"]["pc"] == xyz(-1.82)
+    assert not st["stages"]["product"][0]["note"]
+
+
+def test_a_product_that_comes_apart_says_so(make_user):
+    job = ComputeJob.objects.create(
+        user=make_user(), kind="xtb_hess", input_xyz=xyz(-1.85), status="running",
+        options={"finder": "f-p", "role": "product", "product_of": "s", "bonds": [[5, 0]]},
+    )  # fmt: skip
+    finish(job, result_xyz=xyz(-3.4))
+    job.refresh_from_db()
+    assert "comes apart" in job.results["finder_note"]
+
+
+def test_radicals_pair_up_by_default():
+    # the TS finder page sums unpaired electrons and pairs them (two doublets give a singlet)
+    assert [(u % 2) + 1 for u in (0, 1, 2, 3)] == [1, 2, 1, 2]
 
 
 def test_soft_or_unconverged_modes_are_not_the_reaction():

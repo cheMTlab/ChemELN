@@ -1,7 +1,7 @@
 /** "Find the TS": a four-step, touch-friendly guide. What you have → how to look for the TS →
  * tap the atoms → find it. The server scans, optimises and verifies the TS, follows it down to
  * the reaction complex and the product (quasi-IRC) and draws the profile. */
-import { Accordion, Alert, Badge, Box, Button, Card, Collapse, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Slider, Stack, Stepper, Text, ThemeIcon, UnstyledButton } from '@mantine/core'
+import { Accordion, Alert, Badge, Box, Button, Card, Collapse, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Slider, Stack, Stepper, Switch, Text, ThemeIcon, UnstyledButton } from '@mantine/core'
 import { IconArrowsJoin, IconAtom2, IconBolt, IconBox, IconEdit, IconFlask, IconLink, IconMathFunction, IconRefresh, IconRotate360, IconTarget } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
@@ -78,6 +78,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   // where the molecules were left in the full-page viewer (the buttons' moves come on top)
   const [hand, setHand] = useState<Vec[] | null>(null)
   const [frag, setFrag] = useState('0')
+  const [highSpin, setHighSpin] = useState(false)
   const [taps, setTaps] = useState<number[]>([])
   const [d0, setD0] = useState(3.2)
   const [deg, setDeg] = useState(0)
@@ -167,7 +168,9 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const endOf = (k: number) => Number(ends[k] || changes[k]?.target)
   const partners = start === 'pair' ? [ga, gb, ...(C ? [gc] : []), ...(D ? [gd] : [])] : [ga]
   const charge = partners.reduce((q, g) => q + g.charge, 0)
-  const mult = partners.reduce((m, g) => m + g.mult - 1, 0) + 1
+  // radicals that meet pair their electrons when the bond forms: low spin unless asked
+  const unpaired = partners.reduce((m, g) => m + g.mult - 1, 0)
+  const mult = highSpin ? unpaired + 1 : (unpaired % 2) + 1
   const nudge = (k: keyof Move, v: number) => setMoves((ms) => pieces.map((_, i) => { const m = ms[i] ?? NO_MOVE; return i === Number(frag) ? { ...m, [k]: m[k] + v } : m }))
   const label = (i: number) => (structure ? `${structure.sym[i]}${i + 1}` : '')
   const ready = !!xyz && taps.length >= minTaps && (isPairs ? taps.length % 2 === 0 : taps.length === 4)
@@ -337,7 +340,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 </Card>
               )}
               {gridOk && <GridOption on={useGrid} setOn={setUseGrid} n={gridN} setN={setGridN} />}
-              <Text size="sm" c="dimmed">Charge {charge}, multiplicity {mult}{mult > 1 ? ' (open shell, spin-polarised)' : ''}</Text>
+              <Text size="sm" c="dimmed">Charge {charge}, multiplicity {mult}{mult > 1 ? ' (open shell, spin-polarised)' : ''}{unpaired >= 2 && !highSpin ? `: the ${unpaired} unpaired electrons pair up as the bond forms (two radicals coupling give a singlet)` : ''}</Text>
+              {unpaired >= 2 && <Switch size="sm" checked={highSpin} onChange={(e) => setHighSpin(e.currentTarget.checked)} label={`Keep all ${unpaired} unpaired electrons parallel (multiplicity ${unpaired + 1}, e.g. triplet O₂ or a triplet carbene)`} />}
             </Stack>
           </SimpleGrid>
           <Group justify="space-between" mt="md">
@@ -436,6 +440,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
         </Text>
       )}
       {!tsB && scanDone?.note && <Alert color="gray" radius="lg">{scanDone.note}</Alert>}
+      {!tsB && s.product?.map((b) => b.note && <Alert key={b.id} color="orange" radius="lg">{b.note}</Alert>)}
       {tsB?.status === 'done' && (
         <Alert color={tsB.imaginary === 1 && !tsB.note ? 'teal' : 'orange'} radius="lg">
           {tsB.imaginary === 1 && !tsB.note ? `Transition state found: one imaginary mode at ${Math.abs(tsB.imaginary_freqs[0] ?? 0).toFixed(0)}i cm⁻¹.` : tsB.note || 'The TS search did not give a clean saddle point.'}
@@ -448,7 +453,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
               <Text fw={600} mb={4}>{l}</Text>
               {k === 'ts' && ts.data?.files?.['normal-modes.g98.out'] && q.data?.geometries.ts
                 ? <ModeViewer xyz={q.data.geometries.ts} g98={ts.data.files['normal-modes.g98.out']} height={240} name={`${req?.title ?? 'reaction'} TS`} />
-                : q.data?.geometries[k] ? <Viewer3D xyz={q.data.geometries[k]!} height={240} name={`${req?.title ?? 'reaction'} ${l}`} /> : <Text size="sm" c="dimmed">…</Text>}
+                : q.data?.geometries[k] ? <Viewer3D xyz={q.data.geometries[k]!} height={240} name={`${req?.title ?? 'reaction'} ${l}`} /> : <Text size="sm" c="dimmed">{k === 'ts' && !tsB && q.data?.complete ? 'None: no barrier on the way' : '…'}</Text>}
             </Card>
           ))}
         </SimpleGrid>

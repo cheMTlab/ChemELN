@@ -290,6 +290,24 @@ def after_scan(scan: ComputeJob) -> None:
             "scan points, or a solvent.",
         }
         scan.save(update_fields=["options", "results"])
+        # the start of the scan is the complex; the end, optimised freely, is the product
+        _chain(
+            scan.user,
+            [
+                {
+                    "kind": "xtb_hess",
+                    "xyz": scan.ensemble[-1]["xyz"],
+                    "options": {
+                        "role": "product",
+                        "independent": True,
+                        "bonds": o.get("bonds", []),
+                        "product_of": str(scan.id),
+                    },
+                }
+            ],
+            scan.title,
+            _base(o),
+        )
         return
     else:
         default = max(range(n), key=lambda k: scan.ensemble[k]["energy_eh"])
@@ -905,6 +923,35 @@ def on_finished(job: ComputeJob) -> None:
         after_irc(job)
     elif o.get("fix_of"):
         after_keep_complex(job)
+    elif job.kind == "xtb_hess" and o.get("product_of"):
+        after_product(job)
+
+
+def after_product(job: ComputeJob) -> None:
+    """The product of a barrierless scan: say so if the picked bond did not survive."""
+    if job.status != "done" or not job.result_xyz:
+        return
+    pairs = [p for p in (job.options or {}).get("bonds") or [] if len(p) == 2]
+    syms, _ = _parse(job.result_xyz)
+    broken = [
+        p for p in pairs if _distance(job.result_xyz, p) > 1.3 * bond_length(syms[p[0]], syms[p[1]])
+    ]
+    if broken:
+        job.results = {
+            **(job.results or {}),
+            "finder_note": "Optimised freely, the end of the scan comes apart again: the picked "
+            "bond does not hold on its own at this charge and multiplicity. For two radicals "
+            "coupling, the product is a singlet (multiplicity 1).",
+        }
+        job.save(update_fields=["results"])
+
+
+COVALENT = {"H": 0.31, "B": 0.84, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57, "Si": 1.11,
+            "P": 1.07, "S": 1.05, "Cl": 1.02, "Br": 1.20, "I": 1.39}  # fmt: skip
+
+
+def bond_length(a: str, b: str) -> float:
+    return COVALENT.get(a, 1.2) + COVALENT.get(b, 1.2)
 
 
 def original_request(jobs: list) -> dict | None:
@@ -1029,6 +1076,17 @@ def status(finder: str, user) -> dict:
         j = next((x for x in jobs if str(x.id) == jid), None)
         if j and j.status == "done":
             geoms[key] = j.result_xyz or j.input_xyz
+    if ts is None:
+        # no barrier: the first scan point is the complex, the optimised end the product
+        scan = next(
+            (j for j in reversed(by_role.get("scan", [])) if (j.results or {}).get("barrierless")),
+            None,
+        )
+        prod = (by_role.get("product") or [None])[-1]
+        if scan and scan.ensemble:
+            geoms["rc"] = scan.ensemble[0]["xyz"]
+        if prod and prod.status == "done" and prod.result_xyz:
+            geoms["pc"] = prod.result_xyz
     return {
         "stages": stages,
         "mechanism": mech,
