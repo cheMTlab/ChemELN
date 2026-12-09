@@ -89,7 +89,7 @@ def relationships(variables: list[dict], responses: list[dict], runs: list[dict]
 
     # 2. Interactions
     for resp in responses:
-        rows, y = observed_data(variables, done, resp["id"])
+        rows, y = observed_data(variables, runs, resp)
         Y = np.array(y, dtype=float)
         matrix: list[list[dict | None]] = [[None] * len(vars_) for _ in vars_]
         notes = []

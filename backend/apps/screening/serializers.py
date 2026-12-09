@@ -88,6 +88,20 @@ class RunSerializer(serializers.ModelSerializer):
             "performed_at",
         ]
         extra_kwargs = {"index": {"required": False}}
+        # the unique (campaign, index) check would make index required: the view numbers new
+        # runs itself, and validate() refuses a number already taken
+        validators = []
+
+    def validate(self, attrs):
+        campaign = attrs.get("campaign", getattr(self.instance, "campaign", None))
+        index = attrs.get("index")
+        if index is not None and campaign is not None:
+            taken = Run.objects.filter(campaign=campaign, index=index)
+            if self.instance is not None:
+                taken = taken.exclude(pk=self.instance.pk)
+            if taken.exists():
+                raise serializers.ValidationError({"index": f"Run {index} already exists."})
+        return attrs
 
 
 class CampaignSerializer(serializers.ModelSerializer):

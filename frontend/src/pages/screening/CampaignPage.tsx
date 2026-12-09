@@ -4,6 +4,7 @@ import {
   ActionIcon,
   Alert,
   Anchor,
+  Autocomplete,
   Badge,
   Button,
   Card,
@@ -34,6 +35,10 @@ import { Link, useParams } from 'react-router-dom'
 
 import { api, del, patch, post } from '../../api/client'
 import type { Campaign, ResponseAnalysis, ResponseDef, Run, Suggestion, Variable } from '../../api/modules'
+
+// fields the screening API sends beyond the shared types
+type Sug = Suggestion & { near_failure?: string[] }
+type Residual = { observed: number; predicted: number; failed?: boolean }
 import { hasRole, useApp } from '../../components/context'
 import { fmt, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
 import { ReactionScheme } from '../../components/SmilesImage'
@@ -535,6 +540,9 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
                     onChange={(s) => s && save.mutate({ id: run.id, body: { status: s as Run['status'] } })}
                     renderOption={({ option }) => <StatusBadge status={option.value} />}
                   />
+                  {run.status === 'failed' && (
+                    <FailureReason run={run} disabled={!canWrite} onSave={(failure_reason) => save.mutate({ id: run.id, body: { failure_reason } })} />
+                  )}
                 </Table.Td>
                 <Table.Td>
                   <NotesCell run={run} disabled={!canWrite} onSave={(body) => save.mutate({ id: run.id, body })} />
@@ -574,6 +582,30 @@ function ResultCell({ value, disabled, onSave }: { value: number | undefined; di
         const next = v === '' || !Number.isFinite(n) ? null : n
         if (next !== (value ?? null)) onSave(next)
       }}
+    />
+  )
+}
+
+// failed runs are data: the models count them as the worst result, and the reason is kept
+const FAILURE_REASONS = ['No conversion', 'Decomposition', 'Insoluble / heterogeneous', 'Exotherm / unsafe', 'Side product only', 'Set-up error']
+
+function FailureReason({ run, disabled, onSave }: { run: Run; disabled: boolean; onSave: (reason: string) => void }) {
+  const [v, setV] = useState(run.failure_reason)
+  useEffect(() => setV(run.failure_reason), [run.failure_reason])
+  if (disabled) return run.failure_reason ? <Text size="xs" c="red">{run.failure_reason}</Text> : null
+  const commit = (x: string) => x.trim() !== run.failure_reason && onSave(x.trim().slice(0, 255))
+  return (
+    <Autocomplete
+      size="xs"
+      w={110}
+      mt={4}
+      placeholder="Why?"
+      data={FAILURE_REASONS}
+      value={v}
+      onChange={setV}
+      onOptionSubmit={(x) => { setV(x); commit(x) }}
+      onBlur={() => commit(v)}
+      error={!run.failure_reason}
     />
   )
 }
@@ -757,7 +789,10 @@ function ResponseCard({ r, c, layer }: { r: ResponseAnalysis; c: Campaign; layer
             {r.model && (
               <ScatterChart
                 h={240}
-                data={[{ color: 'teal.6', name: 'runs', data: r.model.residuals.map((p) => ({ measured: p.observed, predicted: p.predicted })) }]}
+                data={[
+                  { color: 'teal.6', name: 'runs', data: r.model.residuals.filter((p) => !(p as Residual).failed).map((p) => ({ measured: p.observed, predicted: p.predicted })) },
+                  { color: 'red.6', name: 'failed runs (worst result)', data: r.model.residuals.filter((p) => (p as Residual).failed).map((p) => ({ measured: p.observed, predicted: p.predicted })) },
+                ].filter((d) => d.data.length)}
                 dataKey={{ x: 'measured', y: 'predicted' }}
                 xAxisLabel="measured"
                 yAxisLabel="predicted"
@@ -865,16 +900,16 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
   const [k, setK] = useState(4)
   const [explore, setExplore] = useState(true)
   const [method, setMethod] = useState('model')
-  const [sug, setSug] = useState<Suggestion[] | null>(null)
+  const [sug, setSug] = useState<Sug[] | null>(null)
   const [seed, setSeed] = useState(0)
   const [added, setAdded] = useState(false)
   const [factors, setFactors] = useState<Record<string, string | number>>({})
   const [resp, setResp] = useState<string | null>(c.responses[0]?.id ?? null)
-  const [pred, setPred] = useState<null | { prediction: number; interval95: number[] | null; extrapolation: boolean; warnings: string[] }>(null)
+  const [pred, setPred] = useState<null | { prediction: number; interval95: number[] | null; extrapolation: boolean; warnings: string[]; near_failure?: string[] }>(null)
   const suggest = useMutation({
     // "Add to runs" repeats the request with the same seed, so exactly the shown runs are added
     mutationFn: ({ add, seed }: { add: boolean; seed: number }) =>
-      post<{ suggestions: Suggestion[] }>(`/api/campaigns/${c.id}/suggest/`, { k, explore, add, method, seed }),
+      post<{ suggestions: Sug[] }>(`/api/campaigns/${c.id}/suggest/`, { k, explore, add, method, seed }),
     onSuccess: (r, { add }) => {
       setSug(r.suggestions)
       setAdded(add)
@@ -975,6 +1010,13 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
                           </Badge>
                         </Tooltip>
                       )}
+                      {!!s.near_failure?.length && (
+                        <Tooltip label={s.near_failure.join('; ')} multiline w={280}>
+                          <Badge color="red" size="xs" variant="light">
+                            near a failed run
+                          </Badge>
+                        </Tooltip>
+                      )}
                     </Table.Td>
                   </Table.Tr>
                 ))}
@@ -1011,6 +1053,11 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
               <Alert color={pred.extrapolation ? 'orange' : 'blue'} title={`≈ ${fmt(pred.prediction, 2)}`}>
                 {pred.interval95 && `95 % range ${fmt(pred.interval95[0], 1)} – ${fmt(pred.interval95[1], 1)}. `}
                 {pred.extrapolation ? `Extrapolation: ${pred.warnings.join('; ')}. Treat as a hypothesis to test.` : 'Inside the tested region.'}
+                {!!pred.near_failure?.length && (
+                  <Text size="sm" c="red" mt={4}>
+                    Careful: {pred.near_failure.join('; ')}.
+                  </Text>
+                )}
               </Alert>
             )}
           </Stack>

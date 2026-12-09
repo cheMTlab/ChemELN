@@ -29,6 +29,15 @@ A **campaign** optimises one reaction. It works for manual vials, HTE plates, fl
    - *What if…?* predicts any condition, with a 95 % range.
    - Anything outside the tested region is clearly flagged as **extrapolation**.
 
+## Failed runs
+A run that did not work is data, not a gap. Set its status to **failed** and pick a reason (no conversion, decomposition, insoluble, exotherm, side product only, set-up error) or type your own.
+
+- If you measured something anyway (say 3 % yield), that value is used as it is.
+- Otherwise the run counts as the **worst plausible result** for each goal: 0 for a maximised response such as yield, the worst value seen so far for a minimised one (cost, E-factor), and the value farthest from the target for a target goal. "Only record" responses ignore failures.
+- The models, *What next?* and the Bayesian method all learn from this, so they steer away from conditions that failed. The analysis says how many failed runs were counted and at what value; in the expert view they show in red on the predicted-vs-measured plot.
+- A suggestion or a *What if…?* prediction close to a failed run (same choices, numbers within about 15 % of their range) carries a **near a failed run** warning with the run number and reason.
+- *Best so far* and the colouring of the runs table use measured runs only. Failed runs and their reasons are included in the CSV export.
+
 ## Screening a reaction from the lab book
 **Screen this reaction** on an experiment lists everything a chemist might change, grouped by component:
 

@@ -58,7 +58,13 @@ def _resps(campaign):
 
 def _runs(campaign):
     return [
-        {"factors": r.factors, "results": r.results, "status": r.status}
+        {
+            "index": r.index,
+            "factors": r.factors,
+            "results": r.results,
+            "status": r.status,
+            "failure_reason": r.failure_reason,
+        }
         for r in campaign.runs.all()
     ]
 
@@ -176,10 +182,15 @@ class CampaignViewSet(viewsets.ModelViewSet):
         resp = next((r for r in _resps(c) if r["id"] == str(request.data.get("response"))), None)
         if not resp:
             raise ValidationError({"response": "Unknown response."})
+        factors = request.data.get("factors") or {}
         try:
-            return R(analysis.predict(_vars(c), resp, _runs(c), request.data.get("factors") or {}))
+            out = analysis.predict(_vars(c), resp, _runs(c), factors)
         except ValueError as e:
             raise ValidationError({"detail": str(e)}) from e
+        vars_ = analysis.make_vars(_vars(c))  # predict() has checked every factor is given
+        f = analysis.complete_factors(vars_, factors)
+        out["near_failure"] = analysis.failed_runs_near(vars_, _runs(c), f)
+        return R(out)
 
     @action(detail=True, methods=["post"])
     def suggest(self, request, pk=None):
@@ -222,6 +233,10 @@ class CampaignViewSet(viewsets.ModelViewSet):
                 )
         except ValueError as e:
             raise ValidationError({"detail": str(e)}) from e
+        vars_, runs = analysis.make_vars(_vars(c)), _runs(c)
+        for sug in out["suggestions"]:  # the model already avoids failures; say when it is close
+            f = analysis.complete_factors(vars_, sug["factors"])
+            sug["near_failure"] = analysis.failed_runs_near(vars_, runs, f) if f else []
         if request.data.get("add"):
             if c.group_id not in writable_group_ids(request.user):
                 raise PermissionDenied("You cannot change this campaign.")
@@ -236,9 +251,14 @@ class CampaignViewSet(viewsets.ModelViewSet):
                     well=well,
                     factors=sug["factors"],
                     source="suggestion",
-                    notes=("Extrapolation: " + "; ".join(sug["warnings"]))[:500]
-                    if sug["extrapolation"]
-                    else sug["purpose"],
+                    notes="; ".join(
+                        (
+                            ["Extrapolation: " + "; ".join(sug["warnings"])]
+                            if sug["extrapolation"]
+                            else [sug["purpose"]]
+                        )
+                        + [f"Note: {x}" for x in sug["near_failure"]]
+                    )[:500],
                 )
             booking.sync_campaign(c, request.user)
         return R(out)
@@ -300,14 +320,14 @@ class CampaignViewSet(viewsets.ModelViewSet):
             ["run", "plate", "well", "status"]
             + [f"{v.name} ({v.unit})" if v.unit else v.name for v in variables]
             + [f"{r.name} ({r.unit})" if r.unit else r.name for r in responses]
-            + ["notes"]
+            + ["failure reason", "notes"]
         )
         for run in c.runs.all():
             w.writerow(
                 [run.index, run.plate or "", run.well, run.status]
                 + [run.factors.get(str(v.id), "") for v in variables]
                 + [run.results.get(str(r.id), "") for r in responses]
-                + [run.notes]
+                + [run.failure_reason, run.notes]
             )
         resp = HttpResponse(buf.getvalue(), content_type="text/csv")
         resp["Content-Disposition"] = f'attachment; filename="campaign-{c.id}.csv"'

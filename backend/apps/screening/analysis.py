@@ -213,23 +213,89 @@ def complete_factors(vars_: list[Var], factors: dict) -> dict | None:
     return f
 
 
-def observed_data(variables, runs, response_id):
+def _value(x) -> float | None:
+    if x is None or x == "":
+        return None
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def failed_fill(response: dict, measured: list[float]) -> float | None:
+    """The value a failed run stands for when nothing was measured: the worst plausible result.
+
+    Maximise: 0 (no product, no conversion) when every result is ≥ 0, else the lowest seen.
+    Minimise: the highest (worst) seen. Target: the result farthest from the target.
+    "Only record" responses learn nothing from a failure (None).
+    """
+    goal = response.get("goal", "maximize")
+    if goal == "monitor" or not measured:
+        return None
+    if goal == "minimize":
+        return max(measured)
+    if goal == "target" and response.get("target") is not None:
+        t = float(response["target"])
+        return max(measured, key=lambda v: abs(v - t))
+    return 0.0 if min(measured) >= 0 else min(measured)
+
+
+def observed_points(variables, runs, response) -> tuple[list[dict], list[float], list[bool]]:
+    """Rows, values and a per-row flag 'failed run, value filled in'.
+
+    Finished runs give what was measured. Failed runs are kept: with a measured value it is
+    used; without one they count as the worst plausible result (failed_fill), so the models
+    learn where not to go.
+    """
+    if not isinstance(response, dict):
+        response = {"id": response}
+    rid = str(response["id"])
     vars_ = make_vars(variables)
-    rows, y = [], []
+    rows, y, filled, pending = [], [], [], []
     for r in runs:
-        val = (r.get("results") or {}).get(str(response_id))
-        if r.get("status") != "done" or val in (None, ""):
-            continue
-        try:
-            val = float(val)
-        except (TypeError, ValueError):
+        if r.get("status") not in ("done", "failed"):
             continue
         f = complete_factors(vars_, r.get("factors"))
-        if f is None or not math.isfinite(val):
+        if f is None:
             continue
-        rows.append(f)
-        y.append(val)
+        val = _value((r.get("results") or {}).get(rid))
+        if val is not None:
+            rows.append(f)
+            y.append(val)
+            filled.append(False)
+        elif r.get("status") == "failed":
+            pending.append(f)
+    fill = failed_fill(response, [v for v, x in zip(y, filled, strict=True) if not x])
+    if fill is not None:
+        rows += pending
+        y += [fill] * len(pending)
+        filled += [True] * len(pending)
+    return rows, y, filled
+
+
+def observed_data(variables, runs, response):
+    rows, y, _ = observed_points(variables, runs, response)
     return rows, y
+
+
+def failed_runs_near(vars_: list[Var], runs: list[dict], factors: dict) -> list[str]:
+    """Failed runs at conditions close to these: same choices, numbers within ~15 % of range."""
+    out = []  # (distance, text), closest first, at most 3
+    for r in runs:
+        if r.get("status") != "failed":
+            continue
+        f = complete_factors(vars_, r.get("factors"))
+        if f is None:
+            continue
+        if any(not v.numeric and f[v.id] != factors.get(v.id) for v in vars_):
+            continue
+        d2 = sum((v.code(f[v.id]) - v.code(factors[v.id])) ** 2 for v in vars_ if v.numeric)
+        if d2 <= 0.09:  # coded units: 0.3 of the half-range ≈ 15 % of the full range
+            why = f" ({r['failure_reason']})" if r.get("failure_reason") else ""
+            label = f"run {r['index']}" if r.get("index") is not None else "a run"
+            out.append((d2, f"{label} failed at similar conditions{why}"))
+    return [text for _, text in sorted(out, key=lambda t: t[0])[:3]]
 
 
 def incomplete_runs(variables, runs) -> int:
@@ -285,7 +351,7 @@ def main_effects(vars_: list[Var], rows: list[dict], y: list[float], bins: int =
 
 def analyse(variables: list[dict], response: dict, runs: list[dict]) -> dict:
     vars_ = make_vars(variables)
-    rows, y = observed_data(variables, runs, response["id"])
+    rows, y, filled = observed_points(variables, runs, response)
     name, unit = response["name"], response.get("unit", "")
     result = {"response": str(response["id"]), "name": name, "n": len(y)}
     skipped = incomplete_runs(variables, runs)
@@ -297,20 +363,36 @@ def analyse(variables: list[dict], response: dict, runs: list[dict]) -> dict:
         if skipped
         else []
     )
-    if not y:
+    n_failed = sum(filled)
+    if n_failed:
+        fill = y[filled.index(True)]
+        left_out.append(
+            f"{n_failed} failed run{'s' if n_failed != 1 else ''} counted as the worst result "
+            f"({fill:.4g} {unit}), so the model steers away from those conditions."
+        )
+    if not any(not x for x in filled):
         result["plain"] = [f"No finished runs with a value for {name} yet.", *left_out]
         return result
     Y = np.array(y)
-    best_i = int(Y.argmin() if response.get("goal") == "minimize" else Y.argmax())
+    measured = [i for i, x in enumerate(filled) if not x]  # what was really measured
+    M = Y[measured]
+    goal = response.get("goal")
+    if goal == "minimize":
+        best_i = measured[int(M.argmin())]
+    elif goal == "target" and response.get("target") is not None:
+        best_i = measured[int(np.abs(M - float(response["target"])).argmin())]
+    else:
+        best_i = measured[int(M.argmax())]
+    result["n_failed"] = n_failed
     result["observed"] = {
-        "min": round(float(Y.min()), 4),
-        "max": round(float(Y.max()), 4),
-        "mean": round(float(Y.mean()), 4),
+        "min": round(float(M.min()), 4),
+        "max": round(float(M.max()), 4),
+        "mean": round(float(M.mean()), 4),
         "best_factors": rows[best_i],
         "best_value": round(float(Y[best_i]), 4),
     }
     result["main_effects"] = main_effects(vars_, rows, y)
-    plain = [f"Best so far: {Y[best_i]:.4g} {unit} ({len(y)} finished runs).", *left_out]
+    plain = [f"Best so far: {Y[best_i]:.4g} {unit} ({len(M)} finished runs).", *left_out]
     min_runs = 1 + sum(1 if v.numeric else max(1, len(v.levels) - 1) for v in vars_) + 2
     if len(y) < min_runs:
         plain.append(
@@ -419,8 +501,12 @@ def analyse(variables: list[dict], response: dict, runs: list[dict]) -> dict:
                 "metrics": metrics,
                 "terms": terms,
                 "residuals": [
-                    {"observed": round(float(a), 4), "predicted": round(float(b), 4)}
-                    for a, b in zip(fit.y, fit.yhat, strict=True)
+                    {
+                        "observed": round(float(a), 4),
+                        "predicted": round(float(b), 4),
+                        "failed": bool(x),  # a failed run, its value filled in
+                    }
+                    for a, b, x in zip(fit.y, fit.yhat, filled, strict=True)
                 ],
             },
             "importance": importance,
@@ -459,7 +545,7 @@ def predict(variables, response, runs, factors: dict) -> dict:
     if f is None:
         missing = [v.name for v in vars_ if complete_factors([v], factors) is None]
         raise ValueError("Give a value for " + ", ".join(missing) + ".")
-    rows, y = observed_data(variables, runs, response["id"])
+    rows, y = observed_data(variables, runs, response)
     if len(y) < 3:
         raise ValueError("Not enough finished runs to predict.")
     fit = fit_model(vars_, rows, y)
@@ -495,7 +581,7 @@ def suggest(variables, responses, runs, k: int = 4, explore: bool = True, seed=N
         raise ValueError("Give at least one response a goal (maximize, minimize, target).")
     fits = []
     for resp in active:
-        rows, y = observed_data(variables, runs, resp["id"])
+        rows, y = observed_data(variables, runs, resp)
         if len(y) < 3:
             raise ValueError(f"Not enough finished runs with {resp['name']} to suggest.")
         fits.append((resp, fit_model(vars_, rows, y), min(y), max(y), rows))
