@@ -9,9 +9,10 @@ import { useEffect, useState } from 'react'
 
 import { api, post } from '../../api/client'
 import type { ComponentRole } from '../../api/modules'
-import type { Container, Page } from '../../api/types'
+import type { Container, Page, PubChemResult } from '../../api/types'
 import { useApp } from '../../components/context'
 import { notifyError } from '../../components/pickers'
+import PubChemCard from '../../components/PubChemCard'
 import { SmilesImage } from '../../components/SmilesImage'
 import StructureEditorModal from '../../components/StructureEditorModal'
 
@@ -96,6 +97,13 @@ export default function InventoryPicker({ opened, onClose, mode, experimentId, s
     onError: notifyError,
   })
 
+  // not in the inventory: a row filled in from PubChem (name, structure, molar mass, density)
+  const addPubChem = useMutation({
+    mutationFn: (d: PubChemResult) => post('/api/reaction-components/', { experiment: experimentId, step, role: r, container: null, compound: d.existing_id, name: d.name, smiles: d.smiles, mw: d.mw, density: d.density ?? null, equivalents: eq === '' ? null : eq }),
+    onSuccess: (_x, d) => { setAdded((x) => ({ ...x, [`cid-${d.pubchem_cid}`]: true })); onAdded?.() },
+    onError: notifyError,
+  })
+
   const useDrawing = async (mol: string) => {
     setDrawing(false)
     setStructure(mol)
@@ -166,6 +174,19 @@ export default function InventoryPicker({ opened, onClose, mode, experimentId, s
                 No bottle found{!all ? ' that can be used now' : ''}.{' '}
                 {!all && <Anchor size="sm" onClick={() => setAll(true)}>Include empty and finished ones</Anchor>}
               </Text>
+            )}
+            {hits.data && !list.length && (
+              <PubChemCard query={structSmiles || (structure ? '' : q)} smiles={!!structSmiles} actions={(d) => (
+                <>
+                  {mode === 'add' && (
+                    <Button size="compact-sm" loading={addPubChem.isPending} disabled={!!added[`cid-${d.pubchem_cid}`]} color={added[`cid-${d.pubchem_cid}`] ? 'teal' : 'blue'}
+                      leftSection={added[`cid-${d.pubchem_cid}`] ? <IconCheck size={14} /> : <IconPlus size={14} />} onClick={() => addPubChem.mutate(d)}>
+                      {added[`cid-${d.pubchem_cid}`] ? 'Added' : 'Add to the reaction (no bottle)'}
+                    </Button>
+                  )}
+                  <Button size="compact-sm" variant="light" component="a" href={`/inventory/new?q=${encodeURIComponent(d.cas || d.smiles || d.name)}`} target="_blank" rel="noreferrer">Register a bottle of it</Button>
+                </>
+              )} />
             )}
             {list.map((c) => <Row key={c.id} c={c} done={!!added[c.id]} busy={add.isPending && add.variables?.id === c.id} action={mode === 'add' ? 'Add' : 'Use this bottle'} onPick={() => pick(c)} />)}
             {!!hits.data?.more && <Text size="xs" c="dimmed" ta="center">{hits.data.more} more: narrow the search to see them.</Text>}

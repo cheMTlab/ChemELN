@@ -8,6 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, post } from '../api/client'
 import { useApp } from '../components/context'
+import PubChemCard from '../components/PubChemCard'
 import { SmilesImage } from '../components/SmilesImage'
 import StructureEditorModal from '../components/StructureEditorModal'
 
@@ -73,6 +74,11 @@ export default function StructureSearch() {
               <Text size="sm" c="dimmed">{q.data.total} match{q.data.total === 1 ? '' : 'es'} in {q.data.areas.filter((a) => a.count).length} area(s)</Text>
             </div>
           </Group>
+          {mode !== 'substructure' && !q.data.areas.find((a) => a.area === 'inventory')?.items.some((it) => it.exact) && (
+            <PubChemCard query={q.data.query.smiles || structure} smiles={!!q.data.query.smiles} actions={(d) => (
+              <Button size="compact-sm" component={Link} to={`/inventory/new?q=${encodeURIComponent(d.cas || d.smiles || d.name)}`}>Add a bottle to the inventory</Button>
+            )} />
+          )}
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
             {q.data.areas.map((a) => (
               <Card key={a.area} withBorder padding="md" style={{ opacity: a.count ? 1 : 0.6 }}>

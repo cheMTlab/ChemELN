@@ -131,6 +131,15 @@ export interface PubChemResult {
   h_statements: string[]
   p_statements: string[]
   existing_id: string | null
+  iupac_name?: string
+  density?: number | null
+  mp_low?: number | null
+  mp_high?: number | null
+  bp?: number | null
+  bp_pressure_mbar?: number | null
+  flash_point?: number | null
+  refractive_index?: number | null
+  solubility?: string
 }
 
 export type AlertKey = 'expired' | 'expiring_soon' | 'peroxide_retest' | 'low_stock' | 'storage_conflicts'

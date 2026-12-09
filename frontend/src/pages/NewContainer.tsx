@@ -19,8 +19,8 @@ import {
   Title,
 } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { ApiError, api } from '../api/client'
 import {
@@ -66,11 +66,11 @@ export default function NewContainer() {
   const [drawing, setDrawing] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  async function lookupPubChem(smiles?: string, molfile?: string) {
+  async function lookupPubChem(smiles?: string, molfile?: string, text?: string) {
     setError(null)
     setBusy(true)
     try {
-      const q = smiles ?? search.trim()
+      const q = smiles ?? (text ?? search).trim()
       const kind = smiles || looksLikeSmiles(q) ? 'smiles' : 'auto'
       const data = await api<PubChemResult>(
         `/api/compounds/lookup/?q=${encodeURIComponent(q)}&kind=${kind}`,
@@ -87,6 +87,16 @@ export default function NewContainer() {
       setBusy(false)
     }
   }
+
+  // from "Register a bottle of it" (experiment picker, structure search): look it up at once
+  const [params] = useSearchParams()
+  useEffect(() => {
+    const q = params.get('q')?.trim()
+    if (!q) return
+    setSearch(q)
+    setSubmitted(q)
+    if (config.external_lookups) lookupPubChem(undefined, undefined, q)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function createCompound() {
     setError(null)

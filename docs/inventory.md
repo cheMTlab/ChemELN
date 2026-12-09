@@ -28,6 +28,7 @@
 ## Everyday tasks
 - **Find:** type a name, CAS number, formula or synonym. You can also *scan a barcode* (USB scanners act as a keyboard) to jump straight to that container. *Draw structure* runs a substructure or similarity search.
 - **Add:** *Add container* → find the compound here, look it up in PubChem (if your admin enabled it), or draw it. Then fill in the amount, location and supplier details. Labels print straight away.
+- **Not in the inventory?** When the reagent picker of an experiment or the *Structure search* finds no bottle of a compound, a *From PubChem* card shows it as PubChem knows it: name, CAS, formula, molar mass, density, melting and boiling point, flash point and hazards (only with external lookups on; only the search term is sent). From the experiment you can add it to the reaction without a bottle, with molar mass and density filled in, so the stoichiometry works straight away. *Register a bottle of it* opens *Add container* with the lookup already done.
 - **Use:** on the container page, enter the amount used in any compatible unit (e.g. 250 mg from a 1 g bottle). Empty containers are marked automatically.
 - **Find it:** on the container page, *Show on map* walks you through the [lab maps](labs.md) to the building, floor, lab and cabinet where the bottle is.
 - **Labels:** select containers and choose *Print labels*: a 62 × 29 mm label printer roll, or A4 sheets of 3 × 7 (Avery L7160-compatible).
