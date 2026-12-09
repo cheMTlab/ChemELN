@@ -1,6 +1,6 @@
 /** One-click molecular properties: bond dissociation energies, excited states (triplet energy,
  * phosphorescence, UV-Vis and fluorescence with sTDA-xTB), redox potentials. */
-import { Alert, Badge, Box, Button, Card, Group, Loader, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text } from '@mantine/core'
+import { Accordion, Alert, Badge, Box, Button, Card, Group, Loader, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text } from '@mantine/core'
 import { IconBolt, IconPlayerPlay, IconScissors, IconSun } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
@@ -115,6 +115,45 @@ type Excited = {
   s1_analysis?: { transitions?: Transition[]; character?: string }
   t1_analysis?: { character?: string; somo_low?: { type: string; atoms: string[] }; somo_high?: { type: string; atoms: string[] } }
   t1_job?: string | null; s0_job?: string | null
+  gxtb_available?: boolean
+  gxtb?: { s1_ev?: number; t1_ev?: number; delta_est_ev?: number; s1_config?: string; t1_config?: string; s1_s2?: number
+    runs: { state: string; config: string; ev?: number; s2?: number; ok: boolean; collapsed: boolean }[] }
+}
+
+const CONFIG_LABEL: Record<string, string> = { HL: 'HOMO→LUMO', H1L: 'HOMO−1→LUMO', HL1: 'HOMO→LUMO+1', H1L1: 'HOMO−1→LUMO+1' }
+
+/** S1, T1 and the gap from excited-state g-xTB (ΔSCF): the OLED-emitter screen (TADF, INVEST). */
+function GxtbCard({ g }: { g: NonNullable<Excited['gxtb']> }) {
+  const gap = g.delta_est_ev
+  const kind = gap == null ? null : gap < 0 ? { c: 'grape', t: 'inverted gap (INVEST): S₁ below T₁' } : gap < 0.2 ? { c: 'teal', t: 'small gap: TADF candidate' } : { c: 'gray', t: 'ordinary gap' }
+  return (
+    <Card withBorder padding="sm">
+      <Group gap={6} mb={4} wrap="wrap">
+        <Text fw={600} size="sm">S<sub>1</sub> and T<sub>1</sub> by excited-state g-xTB (ΔSCF)</Text>
+        {kind && <Badge color={kind.c} variant="light" style={{ textTransform: 'none' }}>{kind.t}</Badge>}
+      </Group>
+      <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
+        <Value label={<>E(S<sub>1</sub>), vertical</>} ev={g.s1_ev} extra={g.s1_config ? CONFIG_LABEL[g.s1_config] : ''} />
+        <Value label={<>E(T<sub>1</sub>), vertical</>} ev={g.t1_ev} extra={g.t1_config ? CONFIG_LABEL[g.t1_config] : ''} />
+        <Value label={<>ΔE<sub>ST</sub> = S<sub>1</sub> − T<sub>1</sub></>} ev={gap} extra={gap != null ? `${(gap * 1000).toFixed(0)} meV` : ''} />
+      </SimpleGrid>
+      <Accordion variant="contained" mt={6} chevronPosition="left">
+        <Accordion.Item value="runs">
+          <Accordion.Control><Text size="xs">All eight ΔSCF solutions</Text></Accordion.Control>
+          <Accordion.Panel>
+            <Stack gap={2}>
+              {g.runs.map((r) => (
+                <Text key={`${r.state}${r.config}`} size="xs" ff={MONO} c={!r.ok || r.collapsed ? 'dimmed' : undefined}>
+                  {r.state} {CONFIG_LABEL[r.config] ?? r.config}: {r.ok ? `${r.ev?.toFixed(3)} eV` : 'did not converge'}{r.collapsed ? ' (fell back to S₀)' : ''}{r.s2 != null ? ` · ⟨S²⟩ ${r.s2.toFixed(2)}` : ''}
+                </Text>
+              ))}
+            </Stack>
+          </Accordion.Panel>
+        </Accordion.Item>
+      </Accordion>
+      <Text size="10px" c="dimmed" mt={4}>At the GFN2-xTB S<sub>0</sub> geometry. Each state is the lowest of four maximum-overlap SCF solutions (HOMO, HOMO−1 to LUMO, LUMO+1) that converged and did not collapse to S<sub>0</sub>; S<sub>1</sub> is the broken-symmetry open-shell singlet (⟨S²⟩ ≈ 1), not spin-purified. Unlike sTDA, ΔSCF can give the inverted singlet–triplet gaps of INVEST emitters. Method: Grimme group, ChemRxiv 2026 (doi 10.26434/chemrxiv.15013339).</Text>
+    </Card>
+  )
 }
 
 /** Gaussian-broadened spectrum (σ in eV) on a wavelength axis. */
@@ -271,8 +310,10 @@ export function ExcitedResults({ workflow }: { workflow: string }) {
           <Text size="10px" c="dimmed" mt={4}>Where the two unpaired electrons sit in the relaxed triplet: the reactive sites for HAT and radical addition.</Text>
         </Card>
       )}
+      {d.gxtb && <GxtbCard g={d.gxtb} />}
       {!d.complete && <Alert color="gray" p="xs">Running: <St s="S" n={0} /> and <St s="T" n={1} /> optimisations with frequencies, then the vertical single points{d.stda_available ? ' and the sTDA-xTB spectra' : ''}.</Alert>}
       {d.absorption && d.absorption.length > 0 && <Spectrum lines={d.absorption} emission={d.fluorescence_nm} />}
+      {d.gxtb_available === false && <Text size="xs" c="dimmed">S<sub>1</sub>–T<sub>1</sub> gaps for OLED emitters (TADF, inverted gaps) need excited-state g-xTB (xtb_ST-gxtb) on the server: your administrator can add it.</Text>}
       {!d.stda_available && <Text size="xs" c="dimmed">UV-Vis, S<sub>1</sub> and fluorescence need sTDA-xTB (stda + xtb4stda) on the server; the triplet energy and phosphorescence come from xtb alone.</Text>}
       {d.states.filter((s) => s.status === 'failed').map((s) => <Alert key={s.role} color="red" p="xs">{s.role}: {s.error}</Alert>)}
       <Text size="10px" c="dimmed">ΔSCF with spin-polarised GFN2-xTB for T<sub>1</sub>; S<sub>1</sub> from sTDA-xTB (vertical). Phosphorescence = vertical T<sub>1</sub>→S<sub>0</sub> gap at the T<sub>1</sub> geometry; the fluorescence estimate uses the T<sub>1</sub> geometry as a stand-in for the relaxed S<sub>1</sub>. Good for ranking and screening; refine with TD-DFT (DFT input from any geometry).</Text>
@@ -291,7 +332,7 @@ function ExcitedPanel({ molfile, charge, locked }: { molfile?: string; charge: n
   })
   return (
     <Card withBorder>
-      <Group gap={6} mb={4}><IconSun size={16} /><Text fw={600}>Excited states: triplet energy, emission, UV-Vis</Text></Group>
+      <Group gap={6} mb={4}><IconSun size={16} /><Text fw={600}>Excited states: triplet energy, S<sub>1</sub>–T<sub>1</sub> gap, emission, UV-Vis</Text></Group>
       <Group gap="xs" align="end" mb="xs">
         <NumberInput size="xs" w={90} label="Charge" value={v.charge} onChange={(x) => setV({ ...v, charge: Number(x) || 0 })} />
         <Select size="xs" w={180} label="Solvent (ALPB)" placeholder="gas phase" clearable data={SOLVENTS} value={v.solvent || null} onChange={(x) => setV({ ...v, solvent: x ?? '' })} />

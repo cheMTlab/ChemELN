@@ -6,7 +6,7 @@ from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from . import compchem, compute, torsion
+from . import compchem, compute, gxtb, torsion
 from .models import ComputeJob, Mechanism
 from .rdkit_utils import InvalidStructure
 
@@ -822,9 +822,13 @@ def start_excited(request):
                 "options": {"role": "uv_t1", "multiplicity": 1},
             },
         ]
+    stda = len(specs) > 4
+    if gxtb.available():
+        # S1, T1 and the gap by ΔSCF at the S0 geometry (OLED emitters: TADF, inverted gaps)
+        specs.append({"kind": "gxtb_st", "start_from": "step:0", "options": {"role": "gxtb"}})
     wf, jobs = _chain(request.user, specs, d["title"] or smiles or "excited states", smiles, base)
     return Response(
-        {"workflow": str(wf), "jobs": [str(j.id) for j in jobs], "stda": len(specs) > 4}, status=201
+        {"workflow": str(wf), "jobs": [str(j.id) for j in jobs], "stda": stda}, status=201
     )
 
 
@@ -880,6 +884,9 @@ def excited_results(request, workflow):
         window = [x for x in out["absorption"] if x["nm"] >= 200] or out["absorption"]
         out["lambda_max_nm"] = max(window, key=lambda x: x["f"])["nm"]
     out["stda_available"] = bool(compute.binary("stda") and compute.binary("xtb4stda"))
+    out["gxtb_available"] = gxtb.available()
+    if (j := jobs.get("gxtb")) and j.status == "done":
+        out["gxtb"] = {k: v for k, v in (j.results or {}).items() if k != "s0_eh"}
     # S1: the first singlet excitation (vertical, sTDA at the S0 geometry) and the singlet-
     # triplet gap; which orbitals make S1 and T1, and their character
     if out.get("absorption"):

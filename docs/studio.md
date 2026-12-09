@@ -159,6 +159,7 @@ The **Properties** tab of the Comp-chem studio:
   - S₀ and T₁ are optimised with frequencies, giving the adiabatic triplet energy and E₀₋₀.
   - Cross single points give the vertical S₀→T₁ gap and the **phosphorescence** estimate (vertical T₁→S₀ at the T₁ geometry).
   - With **sTDA-xTB** installed (`stda` and `xtb4stda` on the server, Linux), you also get the **UV-Vis spectrum** (excitations broadened into a spectrum, λmax) and a **fluorescence** estimate. The fluorescence uses the S₁ energy at the T₁ geometry as a stand-in for the relaxed S₁.
+  - With **excited-state g-xTB** installed (see below), you also get **S₁, T₁ and ΔE_ST** by ΔSCF: the screen for OLED emitters. A small gap (below 0.2 eV) marks a TADF candidate; a negative one an inverted-gap (INVEST) emitter, which sTDA cannot describe.
 
 ## Concerted scans (cycloadditions)
 A bond scan can drive a **second bond at the same time** (`atoms2`): both distances change together, as in a Diels–Alder or other concerted cycloaddition. The robust way is the retro scan: start from the optimised product and stretch both new σ-bonds from about 1.55 to 3.3 Å.
@@ -218,6 +219,13 @@ Jobs wait in a queue and run two at a time on the server (`CHEMTLAB_MAX_PARALLEL
 
 ## UV-Vis with sTDA-xTB
 With `stda` and `xtb4stda` installed (official Linux binaries from github.com/grimme-lab/xtb4stda; set `CHEMTLAB_STDA` and `CHEMTLAB_XTB4STDA`, and `XTB4STDAHOME` to the folder with the `.param_stda*` files), UV-Vis is available as a workflow step and in the excited-state calculation. On a Windows workstation the Linux binaries run through WSL via two small `.cmd` launchers. Benzene's lowest excited state comes out at 5.00 eV / 248 nm (experiment about 4.9 eV / 254 nm).
+
+**Excited-state g-xTB (S₁–T₁ gaps).** The Grimme group's `xtb_ST-gxtb` (github.com/grimme-lab/SI-OLEDgxtb; preprint doi 10.26434/chemrxiv.15013339) computes S₁ and T₁ as separate maximum-overlap SCF solutions (ΔSCF). It is licensed **CC BY-NC-SA 4.0 (non-commercial)**, so CheMTlab does not ship it: unpack `release-xtb_ST-gxtb.tar.xz` from that repository on the server and set `CHEMTLAB_GXTB_ST` to the binary and `CHEMTLAB_GXTB_PARAM` to `gxtb-030926-release.toml` (on Windows, a `.cmd` launcher into WSL as for sTDA, with the WSL path of the parameter file). The excited-state calculation then adds one step at the S₀ geometry:
+- S₀, spin-polarised; its wavefunction starts every excited state;
+- S₁ (open-shell singlet) and T₁ from HOMO→LUMO, HOMO−1→LUMO, HOMO→LUMO+1 and HOMO−1→LUMO+1;
+- each state is the lowest solution that converged and did not fall back to S₀ (all eight are listed);
+- with a solvent, CPCM with that solvent's dielectric constant.
+Results are vertical (at the GFN2-xTB geometry) and S₁ is not spin-purified (⟨S²⟩ ≈ 1), as in the paper's screening protocol.
 
 ## Find a TS (step by step)
 **Calculations → Find a TS** finds a transition state in four touch-friendly steps:

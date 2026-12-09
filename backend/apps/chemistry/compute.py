@@ -62,6 +62,7 @@ TIMEOUT = {
     "xtb_scan": 3 * 3600,
     "crest": 12 * 3600,
     "uvvis": 30 * 60,
+    "gxtb_st": 3 * 3600,
     "xtb_confs": 4 * 3600,
 }
 XTB_KINDS = (
@@ -253,11 +254,18 @@ def binary(name: str) -> str | None:
     return shutil.which(name)
 
 
+def _gxtb_available() -> bool:
+    from . import gxtb
+
+    return gxtb.available()
+
+
 def availability() -> dict:
     return {
         "xtb": bool(binary("xtb")),
         "crest": bool(binary("crest")),
         "stda": bool(binary("stda") and binary("xtb4stda")),
+        "gxtb": _gxtb_available(),
         "xtb_path": binary("xtb") or "",
         "crest_path": binary("crest") or "",
     }
@@ -1098,6 +1106,11 @@ def run_job(job_id) -> None:
             _run_ts_optimisation(job, work)
         if job.kind == "uvvis":
             _run_stda(job, work)
+            return
+        if job.kind == "gxtb_st":
+            from . import gxtb
+
+            gxtb.run(job, work)
             return
         if job.kind == "xtb_confs":
             _run_confsearch(job, work)

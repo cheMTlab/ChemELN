@@ -125,6 +125,7 @@ class ComputeJob(BaseModel):
         ("xtb_fukui", "xtb Fukui indices (reactive sites)"),
         ("xtb_ipea", "xtb vertical ionisation potential / electron affinity"),
         ("uvvis", "UV-Vis spectrum (sTDA-xTB)"),
+        ("gxtb_st", "S1 and T1 energies (excited-state g-xTB, ΔSCF)"),
         ("xtb_scan", "xtb relaxed dihedral scan (GFN2)"),
         ("crest", "CREST conformer search"),
         ("xtb_confs", "Conformer search (RDKit sampling + xtb)"),
