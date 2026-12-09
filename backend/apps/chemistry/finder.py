@@ -287,7 +287,15 @@ def after_scan(scan: ComputeJob) -> None:
             f"at this level ({r.get('method') or 'xTB'}; the largest bump is "
             f"{r.get('barrier_height', 0):.1f} kcal/mol), so there is no TS to look for. The end "
             "of the scan is the product. For a small barrier, try a better level (DFT) on the "
-            "scan points, or a solvent.",
+            "scan points, or a solvent."
+            + (
+                f" The scan went on past the bond (to {o.get('scan_end')} Å): beyond "
+                f"{r['squeezed']['x']:.2f} Å it only squeezed the new bond "
+                f"(+{r['squeezed']['rise_kcal']:.0f} kcal/mol), which is not a barrier; the "
+                "product is taken at the bond."
+                if r.get("squeezed")
+                else ""
+            ),
         }
         scan.save(update_fields=["options", "results"])
         # the start of the scan is the complex; the end, optimised freely, is the product
@@ -296,7 +304,7 @@ def after_scan(scan: ComputeJob) -> None:
             [
                 {
                     "kind": "xtb_hess",
-                    "xyz": scan.ensemble[-1]["xyz"],
+                    "xyz": scan.ensemble[min(int(r.get("product_index", -1)), n - 1)]["xyz"],
                     "options": {
                         "role": "product",
                         "independent": True,
@@ -1078,15 +1086,16 @@ def status(finder: str, user) -> dict:
             geoms[key] = j.result_xyz or j.input_xyz
     if ts is None:
         # no barrier: the first scan point is the complex, the optimised end the product
-        scan = next(
-            (j for j in reversed(by_role.get("scan", [])) if (j.results or {}).get("barrierless")),
-            None,
-        )
         prod = (by_role.get("product") or [None])[-1]
-        if scan and scan.ensemble:
-            geoms["rc"] = scan.ensemble[0]["xyz"]
         if prod and prod.status == "done" and prod.result_xyz:
             geoms["pc"] = prod.result_xyz
+    # the complex a search started from, when the IRC gave none
+    scan = next((j for j in reversed(by_role.get("scan", [])) if j.ensemble), None)
+    rc_from = None
+    if "rc" not in geoms and scan:
+        geoms["rc"], rc_from = scan.ensemble[0]["xyz"], "scan"
+    ts_r = (ts.results or {}) if ts else {}
+    ts_ok = bool(ts) and ts_r.get("imaginary") == 1 and not ts_r.get("finder_note")
     return {
         "stages": stages,
         "mechanism": mech,
@@ -1106,6 +1115,8 @@ def status(finder: str, user) -> dict:
             "budget": RESCUE_BUDGET,
         },
         "ts_id": str(ts.id) if ts else None,
+        "ts_ok": ts_ok,
+        "rc_from": rc_from,
         "request": original_request(jobs),
         "check": _check_summary(ts),
         "rc_fix": (ts.results or {}).get("rc_fix") if ts else None,

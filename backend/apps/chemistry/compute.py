@@ -495,6 +495,22 @@ def is_barrierless(energies: list[float]) -> bool:
     return energies[-1] < energies[0] - BARRIER_MIN and linear_barrier(energies) < BARRIER_MIN
 
 
+def squeezed_from(energies: list[float]) -> int | None:
+    """A forming-bond scan run past the bond length: the energy falls to a minimum (the bond
+    formed) and then only climbs as the bond is crushed (C–I scanned to 1.4 Å: +128 kcal/mol).
+    The index of that minimum, or None. The climb is a wall, not a barrier, and must never give
+    the TS guess."""
+    n = len(energies)
+    if n < 4:
+        return None
+    i = min(range(n), key=lambda k: energies[k])
+    if i in (0, n - 1) or energies[i] > energies[0] - BARRIER_MIN:
+        return None
+    tail = energies[i:]
+    rises = all(b >= a - 0.1 for a, b in zip(tail, tail[1:], strict=False))
+    return i if rises and tail[-1] - tail[0] > BARRIER_MIN else None
+
+
 IMPLAUSIBLE_KCAL = 400.0  # a scan point this far from the scan's median energy is broken
 
 
@@ -529,15 +545,35 @@ def _read_linear_scan(frames: list[dict], kind: str, atoms: list[int], o: dict) 
                 "energy": round((f["energy_eh"] - e0) * EH_TO_KCAL, 3),
             }
         )
-    i_max = max(range(len(pts)), key=lambda i: pts[i]["energy"])
+    energies = [p["energy"] for p in pts]
+    # a forming bond scanned past its length: only the part up to the bond counts
+    forming = kind == "distance" and float(o.get("scan_end", 0)) < float(o.get("scan_start", 0))
+    cut = squeezed_from(energies) if forming else None
+    use = energies[: cut + 1] if cut is not None else energies
+    i_max = max(range(len(use)), key=lambda i: use[i])
     i_min = min(range(len(pts)), key=lambda i: pts[i]["energy"])
-    candidates = ts_candidates([p["energy"] for p in pts])
-    flat = kind == "distance" and is_barrierless([p["energy"] for p in pts])
+    candidates = ts_candidates(use)
+    if cut is not None:
+        # no maximum before the bond formed: nothing at the wall is a TS either
+        candidates = [c for c in candidates if 0 < c < cut]
+    flat = kind == "distance" and (is_barrierless(use) or (cut is not None and not candidates))
     method = METHOD_LABEL.get(o.get("method", "gfn2"), "GFN2-xTB")
     return {
         "ts_candidates": [] if flat else candidates,
-        "barrier_height": round(linear_barrier([p["energy"] for p in pts]), 2),
+        "barrier_height": round(linear_barrier(use), 2),
         **({"barrierless": True} if flat else {}),
+        "product_index": cut if cut is not None else len(pts) - 1,
+        **(
+            {
+                "squeezed": {
+                    "index": cut,
+                    "x": pts[cut]["x"],
+                    "rise_kcal": round(energies[-1] - energies[cut], 1),
+                }
+            }
+            if cut is not None
+            else {}
+        ),
         "scan_type": kind,
         "unit": "Å" if kind == "distance" else "°",
         "method": method,

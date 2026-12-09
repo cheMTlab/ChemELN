@@ -334,6 +334,9 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                       <Group key={k} gap="xs" wrap="nowrap">
                         <Text size="sm" w={150} component="div">{label(pairs[k][0])}···{label(pairs[k][1])} <Text span c="dimmed" size="xs">{c.breaking ? 'breaks' : 'forms'}, now {c.now} Å</Text></Text>
                         <NumberInput size="sm" step={0.05} decimalScale={2} min={0.5} max={10} placeholder={String(c.target)} value={ends[k] ?? ''} onChange={(x) => setEnds({ ...ends, [k]: x === '' ? '' : Number(x) })} w={110} />
+                        {!c.breaking && endOf(k) < 0.85 * (c.target / 1.05) && (
+                          <Text size="xs" c="orange">Shorter than a {structure?.sym[pairs[k][0]]}–{structure?.sym[pairs[k][1]]} bond (about {(c.target / 1.05).toFixed(2)} Å): the end only squeezes it. Suggested: {c.target} Å.</Text>
+                        )}
                       </Group>
                     ))}
                   </Stack>
@@ -381,7 +384,7 @@ export type { FinderRequest }
 type PairState = { atoms: number[]; change: string; distance: number }
 type Check = { rc_bonded: PairState[]; rc_bonded_before: PairState[]; intermediate: PairState[]; extra_rc: { atoms: number[]; change: string }[]; extra_pc: { atoms: number[]; change: string }[]; pc_fragments: number | null }
 type Status = {
-  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null
+  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null
   rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null
   check?: Check | null; rc_fix?: { status: 'running' | 'done' | 'failed'; note?: string; auto?: boolean } | null; next_step?: NextStep | null
 }
@@ -420,6 +423,12 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const check = q.data?.check
   const fix = q.data?.rc_fix
   const nextStep = q.data?.next_step
+  // the complex the search started from when no IRC gave one; a failed TS is not called a TS
+  const placed = !q.data?.geometries.rc && q.data?.complete ? req?.complex_xyz : undefined
+  const geo = { ...(q.data?.geometries ?? {}), ...(placed ? { rc: placed } : {}) }
+  const tsBad = !!geo.ts && !!q.data?.complete && !q.data?.ts_ok
+  const rcLabel = placed ? 'Reaction complex (as placed, not optimised)' : q.data?.rc_from === 'scan' ? 'Reaction complex (start of the scan)' : 'Reaction complex'
+  const tsLabel = tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : 'Transition state'
   const atomsOf = (xyz?: string) => (xyz ? parseXyzMol(xyz).sym : [])
   const symTs = atomsOf(q.data?.geometries.ts ?? req?.complex_xyz)
   const bondName = (ab: number[]) => `${symTs[ab[0]] ?? ''}${ab[0] + 1}–${symTs[ab[1]] ?? ''}${ab[1] + 1}`
@@ -446,14 +455,14 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
           {tsB.imaginary === 1 && !tsB.note ? `Transition state found: one imaginary mode at ${Math.abs(tsB.imaginary_freqs[0] ?? 0).toFixed(0)}i cm⁻¹.` : tsB.note || 'The TS search did not give a clean saddle point.'}
         </Alert>
       )}
-      {(q.data?.geometries.rc || q.data?.geometries.ts || q.data?.geometries.pc) && (
+      {(geo.rc || geo.ts || geo.pc) && (
         <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
-          {([['rc', 'Reaction complex'], ['ts', 'Transition state'], ['pc', 'Product']] as const).map(([k, l]) => (
+          {([['rc', rcLabel], ['ts', tsLabel], ['pc', 'Product']] as const).map(([k, l]) => (
             <Card key={k} withBorder padding="xs" radius="lg">
-              <Text fw={600} mb={4}>{l}</Text>
-              {k === 'ts' && ts.data?.files?.['normal-modes.g98.out'] && q.data?.geometries.ts
-                ? <ModeViewer xyz={q.data.geometries.ts} g98={ts.data.files['normal-modes.g98.out']} height={240} name={`${req?.title ?? 'reaction'} TS`} />
-                : q.data?.geometries[k] ? <Viewer3D xyz={q.data.geometries[k]!} height={240} name={`${req?.title ?? 'reaction'} ${l}`} /> : <Text size="sm" c="dimmed">{k === 'ts' && !tsB && q.data?.complete ? 'None: no barrier on the way' : '…'}</Text>}
+              <Text fw={600} mb={4} c={k === 'ts' && tsBad ? 'orange' : undefined}>{l}</Text>
+              {k === 'ts' && ts.data?.files?.['normal-modes.g98.out'] && geo.ts
+                ? <ModeViewer xyz={geo.ts} g98={ts.data.files['normal-modes.g98.out']} height={240} name={`${req?.title ?? 'reaction'} TS`} />
+                : geo[k] ? <Viewer3D xyz={geo[k]!} height={240} name={`${req?.title ?? 'reaction'} ${l}`} /> : <Text size="sm" c="dimmed">{k === 'ts' && !tsB && q.data?.complete ? 'None: no barrier on the way' : '…'}</Text>}
             </Card>
           ))}
         </SimpleGrid>

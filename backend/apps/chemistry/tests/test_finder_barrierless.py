@@ -102,3 +102,46 @@ def test_rescue_attempts_keep_the_starting_structure(make_user, monkeypatch):
         user=u, kind="xtb_ts", input_xyz=xyz(-2.4), options={"finder": "f-ref"}
     )
     assert finder.reference_geometry(later) == start
+
+
+# phenyl radical + iodocyclohexane (XAT), C(Ph)···I from 3.7 to 1.4 Å: downhill to the C–I bond
+# at 2.13 Å (−12 kcal/mol, PhI + cyclohexyl), then only the squeezed bond up to +128 kcal/mol
+XAT = [0, -0.45, -0.98, -1.59, -2.25, -2.92, -3.55, -4.08, -4.52, -4.95, -5.51, -7.04, -10.6,
+       -12.24, -9.85, -1.1, 16.29, 43.77, 81.47, 128.44]  # fmt: skip
+
+
+def test_a_scan_past_the_bond_is_cut_at_the_bond():
+    assert compute.squeezed_from(XAT) == 13
+    # a real barrier then a product well, and a normal downhill scan, are not cut
+    assert compute.squeezed_from([0, 5, 10, 3, -5, -8]) is None
+    assert compute.squeezed_from(GIESE) is None
+    frames = [{"energy_eh": -37.5 + e / 627.5095, "xyz": xyz(-(3.7 - 0.121 * k))}
+              for k, e in enumerate(XAT)]  # fmt: skip
+    r = compute._read_linear_scan(frames, "distance", [5, 0], {"scan_start": 3.7, "scan_end": 1.4})
+    assert r["barrierless"] and r["ts_candidates"] == []
+    assert r["product_index"] == 13 and r["squeezed"]["rise_kcal"] > 100
+
+
+def test_the_product_of_a_squeezed_scan_is_the_bond_minimum(api, make_user, monkeypatch):
+    monkeypatch.setattr(compute, "binary", lambda name: f"/opt/{name}")
+    monkeypatch.setattr(compute, "dispatch", lambda job: None)
+    api.force_authenticate(make_user())
+    r = api.post(
+        "/api/chem/ts-finder/",
+        {"complex_xyz": xyz(-3.7), "approach": "bond", "atoms": [5, 0], "scan_start": 3.7,
+         "scan_end": 1.4, "steps": 20, "multiplicity": 1},
+        format="json",
+    )  # fmt: skip
+    fid = r.json()["finder"]
+    scan = ComputeJob.objects.get(options__finder=fid, kind="xtb_scan")
+    frames = [{"energy_eh": -37.5 + e / 627.5, "xyz": xyz(-(3.7 - 0.121 * k))}
+              for k, e in enumerate(XAT)]  # fmt: skip
+    squeezed = {"index": 13, "x": 2.13, "rise_kcal": 140.7}
+    res = {"barrierless": True, "product_index": 13, "squeezed": squeezed}
+    finish(scan, ensemble=frames, results=res)
+    scan.refresh_from_db()
+    assert "squeezed the new bond" in scan.results["finder_note"]
+    prod = ComputeJob.objects.get(options__finder=fid, options__role="product")
+    assert prod.input_xyz == frames[13]["xyz"]
+    st = finder.status(fid, scan.user)
+    assert st["rc_from"] == "scan" and not st["ts_ok"]
