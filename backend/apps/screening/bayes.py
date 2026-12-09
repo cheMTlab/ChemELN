@@ -52,7 +52,7 @@ def _objective(variables, responses, runs):
             ds.append(math.log(desirability(d[k], r, min(vals), max(vals))) * w)
             wsum += w
         rows.append(rows_by_key[k])
-        ys.append(math.exp(sum(ds) / wsum))
+        ys.append(math.exp(sum(ds) / (wsum or 1.0)))
     return rows, np.array(ys)
 
 

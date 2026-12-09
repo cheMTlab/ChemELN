@@ -63,6 +63,20 @@ def _runs(campaign):
     ]
 
 
+def _free_wells(campaign, n: int) -> list[tuple[int | None, str]]:
+    """The next n empty wells of an HTE campaign (after the last used one); none otherwise."""
+    if campaign.equipment != "hte_plate":
+        return [(None, "")] * n
+    names = design.well_names(campaign.plate_format)
+    used = [  # position in the sequence plate 1 A1, A2 … plate 2 A1 …
+        ((p or 1) - 1) * len(names) + names.index(w)
+        for p, w in campaign.runs.exclude(well="").values_list("plate", "well")
+        if w in names
+    ]
+    first = max(used) + 1 if used else 0
+    return design.assign_wells(first + n, campaign.plate_format)[first:]
+
+
 class CampaignViewSet(viewsets.ModelViewSet):
     """Optimization campaigns: variables, responses, designed runs, analysis, suggestions."""
 
@@ -115,11 +129,11 @@ class CampaignViewSet(viewsets.ModelViewSet):
         if d["randomize_order"]:
             random.Random(d["seed"]).shuffle(points)  # noqa: S311 - run order, not security
         start = (campaign.runs.aggregate(m=Max("index"))["m"] or 0) + 1
-        wells = design.assign_wells(start - 1 + len(points), campaign.plate_format)
+        wells = _free_wells(campaign, len(points))
         runs = []
         for i, f in enumerate(points):
             idx = start + i
-            plate, well = wells[idx - 1] if campaign.equipment == "hte_plate" else (None, "")
+            plate, well = wells[i]
             runs.append(
                 Run(
                     campaign=campaign,
@@ -171,16 +185,23 @@ class CampaignViewSet(viewsets.ModelViewSet):
     def suggest(self, request, pk=None):
         """Next runs to try.
 
-        Body: {"k": 4, "method": "model"|"bayes", "explore": true, "add": false}
+        Body: {"k": 4, "method": "model"|"bayes", "explore": true, "add": false, "seed": 1}
         """
         c = self.get_object()
-        k = max(1, min(24, int(request.data.get("k", 4))))
+        try:
+            k = max(1, min(24, int(request.data.get("k", 4))))
+        except (TypeError, ValueError) as e:
+            raise ValidationError({"k": "Number of runs must be a whole number."}) from e
+        try:  # the same seed gives the same suggestions: "Add to runs" adds the ones shown
+            seed = int(request.data["seed"]) if request.data.get("seed") is not None else None
+        except (TypeError, ValueError) as e:
+            raise ValidationError({"seed": "The seed must be a whole number."}) from e
         method = request.data.get("method", "model")
         try:
             if method == "bayes":
                 from . import bayes
 
-                out = bayes.suggest(_vars(c), _resps(c), _runs(c), k=k)
+                out = bayes.suggest(_vars(c), _resps(c), _runs(c), k=k, seed=seed)
                 for sug in out["suggestions"]:  # per-response estimates for display
                     sug["predicted"] = {}
                     for r in _resps(c):
@@ -197,6 +218,7 @@ class CampaignViewSet(viewsets.ModelViewSet):
                     _runs(c),
                     k=k,
                     explore=bool(request.data.get("explore", True)),
+                    seed=seed,
                 )
         except ValueError as e:
             raise ValidationError({"detail": str(e)}) from e
@@ -204,10 +226,14 @@ class CampaignViewSet(viewsets.ModelViewSet):
             if c.group_id not in writable_group_ids(request.user):
                 raise PermissionDenied("You cannot change this campaign.")
             start = (c.runs.aggregate(m=Max("index"))["m"] or 0) + 1
+            wells = _free_wells(c, len(out["suggestions"]))
             for i, sug in enumerate(out["suggestions"]):
+                plate, well = wells[i]
                 Run.objects.create(
                     campaign=c,
                     index=start + i,
+                    plate=plate,
+                    well=well,
                     factors=sug["factors"],
                     source="suggestion",
                     notes=("Extrapolation: " + "; ".join(sug["warnings"]))[:500]
@@ -297,7 +323,13 @@ class CampaignViewSet(viewsets.ModelViewSet):
         text = f.read().decode("utf-8-sig") if f else request.data.get("csv", "")
         if not text.strip():
             raise ValidationError({"detail": "Empty file."})
-        reader = csv.DictReader(io.StringIO(text), dialect=csv.Sniffer().sniff(text[:2000]))
+        try:
+            dialect = csv.Sniffer().sniff(text[:2000], delimiters=",;	")
+        except csv.Error:
+            dialect = csv.excel  # one column, or too irregular to guess: assume commas
+        reader = csv.DictReader(io.StringIO(text), dialect=dialect)
+        if not {(h or "").strip().lower() for h in reader.fieldnames or []} & {"run", "well"}:
+            raise ValidationError({"detail": "The file needs a 'run' or a 'well' column."})
         resp_by_name = {}
         for r in c.responses.all():
             resp_by_name[r.name.lower()] = r

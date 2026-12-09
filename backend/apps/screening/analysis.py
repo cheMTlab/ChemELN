@@ -192,17 +192,54 @@ def _quality_word(q2, r2) -> str:
 # --- public API ----------------------------------------------------------------------------
 
 
+def complete_factors(vars_: list[Var], factors: dict) -> dict | None:
+    """The run's factors keyed by variable id, or None if one is missing or not a number.
+
+    A variable added after some runs were done has no value in those runs: they cannot enter
+    a model that includes it (rather than crash, they are left out).
+    """
+    f = {str(k): v for k, v in (factors or {}).items()}
+    for v in vars_:
+        x = f.get(v.id)
+        if x is None or x == "":
+            return None
+        if v.numeric:
+            try:
+                f[v.id] = float(x)
+            except (TypeError, ValueError):
+                return None
+            if not math.isfinite(f[v.id]):
+                return None
+    return f
+
+
 def observed_data(variables, runs, response_id):
+    vars_ = make_vars(variables)
     rows, y = [], []
     for r in runs:
         val = (r.get("results") or {}).get(str(response_id))
-        if r.get("status") == "done" and val not in (None, ""):
-            try:
-                y.append(float(val))
-            except (TypeError, ValueError):
-                continue
-            rows.append({str(k): v for k, v in r["factors"].items()})
+        if r.get("status") != "done" or val in (None, ""):
+            continue
+        try:
+            val = float(val)
+        except (TypeError, ValueError):
+            continue
+        f = complete_factors(vars_, r.get("factors"))
+        if f is None or not math.isfinite(val):
+            continue
+        rows.append(f)
+        y.append(val)
     return rows, y
+
+
+def incomplete_runs(variables, runs) -> int:
+    """Finished runs left out of the models because a variable has no value in them."""
+    vars_ = make_vars(variables)
+    return sum(
+        1
+        for r in runs
+        if r.get("status") == "done" and complete_factors(vars_, r.get("factors")) is None
+    )
 
 
 def main_effects(vars_: list[Var], rows: list[dict], y: list[float], bins: int = 5) -> list:
@@ -251,8 +288,17 @@ def analyse(variables: list[dict], response: dict, runs: list[dict]) -> dict:
     rows, y = observed_data(variables, runs, response["id"])
     name, unit = response["name"], response.get("unit", "")
     result = {"response": str(response["id"]), "name": name, "n": len(y)}
+    skipped = incomplete_runs(variables, runs)
+    left_out = (
+        [
+            f"{skipped} finished run{'s' if skipped != 1 else ''} left out: a variable has no "
+            "value in them (added later?). Fill it in the runs table to use them."
+        ]
+        if skipped
+        else []
+    )
     if not y:
-        result["plain"] = [f"No finished runs with a value for {name} yet."]
+        result["plain"] = [f"No finished runs with a value for {name} yet.", *left_out]
         return result
     Y = np.array(y)
     best_i = int(Y.argmin() if response.get("goal") == "minimize" else Y.argmax())
@@ -264,7 +310,7 @@ def analyse(variables: list[dict], response: dict, runs: list[dict]) -> dict:
         "best_value": round(float(Y[best_i]), 4),
     }
     result["main_effects"] = main_effects(vars_, rows, y)
-    plain = [f"Best so far: {Y[best_i]:.4g} {unit} ({len(y)} finished runs)."]
+    plain = [f"Best so far: {Y[best_i]:.4g} {unit} ({len(y)} finished runs).", *left_out]
     min_runs = 1 + sum(1 if v.numeric else max(1, len(v.levels) - 1) for v in vars_) + 2
     if len(y) < min_runs:
         plain.append(
@@ -409,14 +455,16 @@ def is_extrapolation(vars_, box, factors) -> list[str]:
 
 def predict(variables, response, runs, factors: dict) -> dict:
     vars_ = make_vars(variables)
+    f = complete_factors(vars_, factors)
+    if f is None:
+        missing = [v.name for v in vars_ if complete_factors([v], factors) is None]
+        raise ValueError("Give a value for " + ", ".join(missing) + ".")
     rows, y = observed_data(variables, runs, response["id"])
     if len(y) < 3:
         raise ValueError("Not enough finished runs to predict.")
     fit = fit_model(vars_, rows, y)
-    mean, se = fit.predict({str(k): v for k, v in factors.items()})
-    reasons = is_extrapolation(
-        vars_, _explored(vars_, rows), {str(k): v for k, v in factors.items()}
-    )
+    mean, se = fit.predict(f)
+    reasons = is_extrapolation(vars_, _explored(vars_, rows), f)
     return {
         "prediction": round(mean, 4),
         "interval95": [round(mean - 2 * se, 4), round(mean + 2 * se, 4)] if se else None,
@@ -479,7 +527,7 @@ def suggest(variables, responses, runs, k: int = 4, explore: bool = True, seed=N
             preds[str(resp["id"])] = round(m, 3)
             ds.append(desirability(m, resp, lo, hi) ** resp.get("weight", 1.0))
             unc += se / ((hi - lo) or 1)
-        total_w = sum(r.get("weight", 1.0) for r, *_ in fits)
+        total_w = sum(r.get("weight", 1.0) for r, *_ in fits) or 1.0
         score = float(np.prod(ds) ** (1 / total_w))
         scored.append((score, unc, c, preds))
     scored.sort(key=lambda t: -t[0])

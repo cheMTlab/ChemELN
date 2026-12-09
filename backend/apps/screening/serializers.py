@@ -51,6 +51,18 @@ class ResponseSerializer(serializers.ModelSerializer):
         model = Response
         fields = ["id", "campaign", "name", "unit", "goal", "target", "weight", "position"]
 
+    def validate_weight(self, value):
+        if value < 0:
+            raise serializers.ValidationError("The weight cannot be negative.")
+        return value
+
+    def validate(self, attrs):
+        goal = attrs.get("goal", getattr(self.instance, "goal", None))
+        target = attrs.get("target", getattr(self.instance, "target", None))
+        if goal == "target" and target is None:
+            raise serializers.ValidationError({"target": "Give the target value to hit."})
+        return attrs
+
 
 class RunSerializer(serializers.ModelSerializer):
     experiment_code = serializers.CharField(source="experiment.code", read_only=True, default="")

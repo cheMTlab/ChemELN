@@ -58,6 +58,8 @@ export default function CampaignPage() {
     qc.invalidateQueries({ queryKey: ['campaign', id] })
     qc.invalidateQueries({ queryKey: ['runs', id] })
     qc.invalidateQueries({ queryKey: ['analysis', id] })
+    qc.invalidateQueries({ queryKey: ['relationships', id] })
+    qc.invalidateQueries({ queryKey: ['materials', id] })
   }
   const [open, setOpen] = useState<string[] | null>(null)
   const c = campaign.data
@@ -384,8 +386,10 @@ function factorLabel(_v: Variable, val: string | number | undefined) {
 function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWrite: boolean; onChange: () => void }) {
   // results are colour-scaled per response (green = better for that goal), so the good runs stand out
   const [order, setOrder] = useState('run')
+  // only finished runs count: a failed or skipped run with a stray value must not rank as best
+  const done = runs.filter((x) => x.status === 'done')
   const ranges = Object.fromEntries(c.responses.map((r) => {
-    const vals = runs.map((x) => x.results[r.id]).filter((v): v is number => typeof v === 'number')
+    const vals = done.map((x) => x.results[r.id]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
     return [r.id, vals.length ? [Math.min(...vals), Math.max(...vals)] : null]
   }))
   const score = (r: ResponseDef, v: number | undefined) => {
@@ -402,8 +406,9 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
     return t === null ? undefined : { background: `rgba(52, 199, 89, ${(0.06 + 0.5 * t * t).toFixed(3)})` }
   }
   const main = c.responses[0]
+  const rank = (x: Run) => (x.status === 'done' && main ? score(main, x.results[main.id]) ?? -1 : -2)
   const ordered = order === 'best' && main
-    ? [...runs].sort((a, b) => (score(main, b.results[main.id]) ?? -1) - (score(main, a.results[main.id]) ?? -1))
+    ? [...runs].sort((a, b) => rank(b) - rank(a))
     : runs
   const save = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Partial<Run> }) => patch(`/api/campaign-runs/${id}/`, body),
@@ -565,7 +570,8 @@ function ResultCell({ value, disabled, onSave }: { value: number | undefined; di
       value={v}
       onChange={setV}
       onBlur={() => {
-        const next = v === '' ? null : Number(v)
+        const n = Number(v)
+        const next = v === '' || !Number.isFinite(n) ? null : n
         if (next !== (value ?? null)) onSave(next)
       }}
     />
@@ -596,7 +602,10 @@ function PlateMap({ c, runs }: { c: Campaign; runs: Run[] }) {
   const plates = [...new Set(runs.map((r) => r.plate ?? 1))].sort()
   const [rows, cols] = PLATE_SHAPES[c.plate_format] ?? [8, 12]
   const byWell = new Map(runs.filter((r) => String(r.plate ?? 1) === plate).map((r) => [r.well, r]))
-  const vals = runs.map((r) => (resp ? r.results[resp] : undefined)).filter((x): x is number => x !== undefined)
+  const vals = runs
+    .filter((r) => r.status === 'done')
+    .map((r) => (resp ? r.results[resp] : undefined))
+    .filter((x): x is number => typeof x === 'number' && Number.isFinite(x))
   const lo = Math.min(...vals)
   const hi = Math.max(...vals)
   return (
@@ -857,13 +866,18 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
   const [explore, setExplore] = useState(true)
   const [method, setMethod] = useState('model')
   const [sug, setSug] = useState<Suggestion[] | null>(null)
+  const [seed, setSeed] = useState(0)
+  const [added, setAdded] = useState(false)
   const [factors, setFactors] = useState<Record<string, string | number>>({})
   const [resp, setResp] = useState<string | null>(c.responses[0]?.id ?? null)
   const [pred, setPred] = useState<null | { prediction: number; interval95: number[] | null; extrapolation: boolean; warnings: string[] }>(null)
   const suggest = useMutation({
-    mutationFn: (add: boolean) => post<{ suggestions: Suggestion[] }>(`/api/campaigns/${c.id}/suggest/`, { k, explore, add, method }),
-    onSuccess: (r, add) => {
+    // "Add to runs" repeats the request with the same seed, so exactly the shown runs are added
+    mutationFn: ({ add, seed }: { add: boolean; seed: number }) =>
+      post<{ suggestions: Suggestion[] }>(`/api/campaigns/${c.id}/suggest/`, { k, explore, add, method, seed }),
+    onSuccess: (r, { add }) => {
       setSug(r.suggestions)
+      setAdded(add)
       if (add) {
         notifyOk('Suggestions added to the run list')
         onChange()
@@ -902,12 +916,24 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
           <Group align="end" mb="sm">
             <NumberInput label="How many" min={1} max={24} value={k} onChange={(x) => setK(Number(x) || 4)} w={110} />
             {method === 'model' && <Checkbox label="Include an exploration run" checked={explore} onChange={(e) => setExplore(e.currentTarget.checked)} />}
-            <Button onClick={() => suggest.mutate(false)} loading={suggest.isPending}>
+            <Button
+              onClick={() => {
+                const s = Math.floor(Math.random() * 2 ** 31)
+                setSeed(s)
+                suggest.mutate({ add: false, seed: s })
+              }}
+              loading={suggest.isPending && !suggest.variables?.add}
+            >
               Suggest
             </Button>
             {sug && canWrite && (
-              <Button variant="light" onClick={() => suggest.mutate(true)}>
-                Add to runs
+              <Button
+                variant="light"
+                onClick={() => suggest.mutate({ add: true, seed })}
+                loading={suggest.isPending && suggest.variables?.add}
+                disabled={added}
+              >
+                {added ? 'Added' : 'Add to runs'}
               </Button>
             )}
           </Group>
@@ -965,12 +991,19 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
           <Stack gap="xs">
             {c.variables.map((v) =>
               v.kind === 'categorical' ? (
-                <Select key={v.id} label={v.name} data={v.levels.map(String)} value={factors[v.id] !== undefined ? String(factors[v.id]) : null} onChange={(x) => x && setFactors({ ...factors, [v.id]: x })} />
+                <Select key={v.id} label={v.name} data={v.levels.map(String)} value={factors[v.id] !== undefined ? String(factors[v.id]) : null} onChange={(x) => { if (x) { setFactors({ ...factors, [v.id]: x }); setPred(null) } }} />
               ) : (
-                <NumberInput key={v.id} label={`${v.name} ${v.unit ? `(${v.unit})` : ''}`} value={factors[v.id] as number | undefined} onChange={(x) => setFactors({ ...factors, [v.id]: Number(x) })} />
+                <NumberInput key={v.id} label={`${v.name} ${v.unit ? `(${v.unit})` : ''}`} value={factors[v.id] as number | undefined} onChange={(x) => {
+                  const rest = { ...factors }
+                  const n = Number(x)
+                  if (x === '' || !Number.isFinite(n)) delete rest[v.id]
+                  else rest[v.id] = n
+                  setFactors(rest)
+                  setPred(null)
+                }} />
               ),
             )}
-            <Select label="Response" data={c.responses.map((r) => ({ value: r.id, label: r.name }))} value={resp} onChange={setResp} />
+            <Select label="Response" data={c.responses.map((r) => ({ value: r.id, label: r.name }))} value={resp} onChange={(x) => { setResp(x); setPred(null) }} />
             <Button onClick={() => predict.mutate()} disabled={Object.keys(factors).length < c.variables.length}>
               Predict
             </Button>
