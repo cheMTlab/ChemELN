@@ -10,6 +10,7 @@ import type { ComputeJob } from '../../api/modules'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { eyringK, halfLife } from './RotationBarrier'
 import Viewer3D, { ModeViewer } from './Viewer3D'
+import { NoResultYet, untilComplete } from './resultState'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
@@ -151,13 +152,12 @@ export function StudyResults({ workflow }: { workflow: string }) {
   const q = useQuery({
     queryKey: ['study', workflow, t, cutoff, conc],
     queryFn: () => api<Study>(`/api/chem/studies/${workflow}/?T=${t || 298.15}&cutoff=${cutoff === '' ? 100 : cutoff}&conc=${conc}`),
-    refetchInterval: (qq) => (qq.state.error || (qq.state.data as Study | undefined)?.complete ? false : 5000),
+    refetchInterval: untilComplete(5000),
     // a new temperature or cutoff keeps the panel (and the field being typed in) on screen
     placeholderData: keepPreviousData,
   })
   const d = q.data
-  if (q.isError) return <Alert color="red" p="xs">{(q.error as Error).message}</Alert>
-  if (!d) return <Text size="sm" c="dimmed">Loading…</Text>
+  if (!d) return <NoResultYet q={q} what="barrier study" />
   const rel = (row: StudyRow, key: 'e_elec' | 'h' | 'g' | 'h_qh' | 'g_qh') => {
     const gsRow = d.rows.find((r) => r.id === d.gs_id)
     if (!row.thermo || !gsRow?.thermo) return '—'

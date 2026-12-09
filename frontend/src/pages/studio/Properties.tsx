@@ -9,6 +9,7 @@ import { api, post } from '../../api/client'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { PhotoredoxResults, PhotoredoxStart } from './Photoredox'
 import Viewer3D from './Viewer3D'
+import { NoResultYet, untilComplete } from './resultState'
 import { type Locked, lockedBody } from './locked'
 
 const MONO = 'ui-monospace, Menlo, monospace'
@@ -28,9 +29,9 @@ const sym = (xyz: string, i: number) => xyz.trim().split('\n')[2 + i]?.trim().sp
 type Bde = { bonds: { bond: string; fragments: string[]; status: string; dE?: number; dH?: number; dG?: number; dH_qh?: number; dG_qh?: number }[]; failed: string[]; complete: boolean; temperature: number }
 
 export function BdeResults({ workflow }: { workflow: string }) {
-  const q = useQuery({ queryKey: ['bde', workflow], queryFn: () => api<Bde>(`/api/chem/bde/${workflow}/`), refetchInterval: (qq) => ((qq.state.data as Bde | undefined)?.complete ? false : 5000) })
+  const q = useQuery({ queryKey: ['bde', workflow], queryFn: () => api<Bde>(`/api/chem/bde/${workflow}/`), refetchInterval: untilComplete(5000) })
   const d = q.data
-  if (!d) return null
+  if (!d) return <NoResultYet q={q} what="bond dissociation energies" />
   const done = d.bonds.filter((b) => b.dH != null)
   const weakest = done.length ? done.reduce((a, b) => (b.dH! < a.dH! ? b : a)) : null
   return (
@@ -254,9 +255,9 @@ function TransitionOrbitals({ jobId, transitions }: { jobId: string; transitions
 }
 
 export function ExcitedResults({ workflow }: { workflow: string }) {
-  const q = useQuery({ queryKey: ['excited', workflow], queryFn: () => api<Excited>(`/api/chem/excited/${workflow}/`), refetchInterval: (qq) => ((qq.state.data as Excited | undefined)?.complete ? false : 5000) })
+  const q = useQuery({ queryKey: ['excited', workflow], queryFn: () => api<Excited>(`/api/chem/excited/${workflow}/`), refetchInterval: untilComplete(5000) })
   const d = q.data
-  if (!d) return null
+  if (!d) return <NoResultYet q={q} what="excited-state results" />
   const nm = (ev?: number | null) => (ev && ev > 0.1 ? `${Math.round(1239.84 / ev)} nm` : '—')
   const s1 = d.s1_analysis
   const t1 = d.t1_analysis

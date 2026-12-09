@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { api, post } from '../../api/client'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { type Locked, lockedBody } from './locked'
+import { NoResultYet, untilComplete } from './resultState'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const SOLVENTS = ['acetonitrile', 'dmf', 'dmso', 'ch2cl2', 'methanol', 'water', 'thf', 'acetone', 'toluene', 'benzene']
@@ -45,10 +46,10 @@ export function PhotoredoxResults({ workflow }: { workflow: string }) {
   const q = useQuery({
     queryKey: ['photoredox', workflow],
     queryFn: () => api<Redox>(`/api/chem/photoredox/${workflow}/`),
-    refetchInterval: (qq) => ((qq.state.data as Redox | undefined)?.complete ? false : 5000),
+    refetchInterval: untilComplete(5000),
   })
   const d = q.data
-  if (!d) return null
+  if (!d) return <NoResultYet q={q} what="redox potentials" />
   const pots = [
     { k: 'E(PC•+/PC*)', v: d.e_ox_excited, help: 'the excited catalyst as a reductant (oxidative quenching)', c: '#af52de' },
     { k: 'E(PC/PC•−)', v: d.e_red, help: 'ground-state reduction', c: '#0071e3' },
