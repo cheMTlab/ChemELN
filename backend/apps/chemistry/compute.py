@@ -861,7 +861,8 @@ def _attempt(job, xyz: str, sub: Path) -> dict | None:
             return r.stdout
 
         coord = [int(a) for a in (job.options or {}).get("ts_coordinate") or []] or None
-        res = tsopt.optimise_ts(xyz, run_xtb, sub, coordinate=coord, max_iter=80)
+        focus = [int(a) for a in (job.options or {}).get("follow_atoms") or []] or None
+        res = tsopt.optimise_ts(xyz, run_xtb, sub, coordinate=coord, focus=focus, max_iter=80)
         geom = res["xyz"]
         (sub / "input.xyz").write_text(geom, encoding="utf-8")
     proc = _run_low(  # noqa: S603 - fixed argument list
@@ -1010,8 +1011,9 @@ def _run_ts_optimisation(job, work: Path) -> None:
 
     o = job.options or {}
     coordinate = [int(a) for a in o.get("ts_coordinate") or []] or None
+    focus = [int(a) for a in o.get("follow_atoms") or []] or None
     kw = {"max_iter": int(o["ts_max_iter"])} if o.get("ts_max_iter") else {}
-    res = tsopt.optimise_ts(job.input_xyz, run_xtb, work, coordinate=coordinate, **kw)
+    res = tsopt.optimise_ts(job.input_xyz, run_xtb, work, coordinate=coordinate, focus=focus, **kw)
     job.input_xyz = res["xyz"]
     (work / "input.xyz").write_text(res["xyz"], encoding="utf-8")
     job.options = {

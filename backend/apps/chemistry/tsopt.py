@@ -170,6 +170,15 @@ def coordinate_direction(x: np.ndarray, atoms: list[int]) -> np.ndarray:
     return d / n if n else d
 
 
+def focus_share(mode: np.ndarray, atoms: list[int]) -> float:
+    """Share of a (Cartesian) mode's motion carried by these atoms, 0–1."""
+    d = mode.reshape(-1, 3)
+    total = float(np.sum(d**2))
+    if not total:
+        return 0.0
+    return float(sum(np.sum(d[i] ** 2) for i in atoms if 0 <= i < len(d)) / total)
+
+
 def optimise_ts(
     xyz: str,
     run_xtb: Callable[[list[str]], str],
@@ -178,12 +187,15 @@ def optimise_ts(
     recalc: int = 4,
     trust: float = 0.15,
     coordinate: list[int] | None = None,
+    focus: list[int] | None = None,
 ) -> dict:
     """run_xtb(extra_args) runs xtb on work/geom.xyz and returns its output.
 
     `coordinate`: atoms (0-based) of the reaction coordinate (bond, angle or dihedral). The
     optimiser maximises along the Hessian mode that overlaps best with it at every step, so it
     cannot drift onto a soft rotor. Without it, the lowest mode at the start is followed.
+    `focus`: atoms the user wants the imaginary mode to move (any number): the start mode is the
+    soft mode that moves them most (and the coordinate, when both are given).
 
     Returns {xyz, converged, iterations, trace, trajectory, log}.
     """
@@ -218,12 +230,17 @@ def optimise_ts(
         v = internal_basis(x.reshape(-1, 3))
         h_int, g_int = v.T @ h @ v, v.T @ g
         gmax, grms = float(np.max(np.abs(g))), float(np.sqrt(np.mean(g**2)))
-        if follow is None and coordinate:
-            # start on the soft mode that moves the reaction coordinate the most
+        if follow is None and (coordinate or focus):
+            # start on the soft mode that moves the reaction coordinate (or the chosen atoms)
             b0, u0 = np.linalg.eigh(h_int)
             soft = min(SOFT_MODES, len(b0))
-            ref = v.T @ coordinate_direction(x, coordinate)
-            follow = v @ u0[:, int(np.argmax(np.abs(u0[:, :soft].T @ ref)))]
+            score = np.zeros(soft)
+            if coordinate:
+                ref = v.T @ coordinate_direction(x, coordinate)
+                score += np.abs(u0[:, :soft].T @ ref)
+            if focus:
+                score += np.array([focus_share(v @ u0[:, i], focus) for i in range(soft)])
+            follow = v @ u0[:, int(np.argmax(score))]
         follow_int = None if follow is None else v.T @ follow
         # near the saddle point, smaller steps: soft modes (methyl rotors) otherwise make
         # the optimiser slide back and forth at full step length
@@ -234,9 +251,11 @@ def optimise_ts(
         xmax = float(np.max(np.abs(dx)))
         n_neg = int(np.sum(b_all < SPURIOUS))
         lost = lost + 1 if n_neg == 0 else 0
-        overlap = None
+        overlap = share = None
         if exact and coordinate:
             overlap = float(abs(follow @ coordinate_direction(x, coordinate)))
+        if exact and focus:
+            share = focus_share(follow, focus)
         trace.append(
             {
                 "step": it,
@@ -247,6 +266,7 @@ def optimise_ts(
                 "negative_modes": n_neg,
                 "mode_eigenvalue": float(b_k),
                 **({"coordinate_overlap": round(overlap, 3)} if overlap is not None else {}),
+                **({"focus_share": round(share, 3)} if share is not None else {}),
             }
         )
         log.append(

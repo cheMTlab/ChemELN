@@ -81,3 +81,30 @@ def test_reverse_rotation_scans_backwards(api, make_user, monkeypatch):
     scan = ComputeJob.objects.get(options__finder=fid, kind="xtb_scan")
     assert (scan.options["scan_start"], scan.options["scan_end"]) == (180.0, -180.0)
     assert compute.scan_input(scan.options).count("180.0000,-180.0000,73") == 1
+
+
+def test_follow_atoms_reach_every_ts_attempt(api, make_user, monkeypatch):
+    api.force_authenticate(make_user())
+    monkeypatch.setattr(compute, "binary", lambda name: f"/opt/{name}")
+    monkeypatch.setattr(compute, "dispatch", lambda job: None)
+    r = api.post(
+        "/api/chem/ts-finder/",
+        {"title": "ethane", "complex_xyz": ETHANE, "approach": "dihedral", "atoms": [2, 0, 1, 5],
+         "steps": 37, "follow_atoms": [5, 2, 2]},
+        format="json",
+    )  # fmt: skip
+    fid = r.json()["finder"]
+    scan = ComputeJob.objects.get(options__finder=fid, kind="xtb_scan")
+    angles = list(range(-180, 180, 10))
+    ens = [{**f, "xyz": ETHANE} for f in frames(angles)]
+    finish(scan, ensemble=ens, results={"sweep": frames(angles), "ts_angle": 0, "maxima": [0]})
+    ts = ComputeJob.objects.get(options__finder=fid, kind="xtb_ts")
+    assert ts.options["follow_atoms"] == [2, 5]
+    assert api.get(f"/api/chem/ts-finder/{fid}/").json()["request"]["follow_atoms"] == [2, 5]
+    bad = api.post(
+        "/api/chem/ts-finder/",
+        {"complex_xyz": ETHANE, "approach": "dihedral", "atoms": [2, 0, 1, 5],
+         "follow_atoms": [40]},
+        format="json",
+    )  # fmt: skip
+    assert bad.status_code == 400

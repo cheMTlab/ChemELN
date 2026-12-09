@@ -14,6 +14,7 @@ import { type Depth, estimateSeconds, formatDuration } from './searchtime'
 import GridMap, { type Grid, type GridAnalysis, KIND_TEXT } from './GridMap'
 import Viewer3D from './Viewer3D'
 import { type Direction, pointsFor, RotationOptions, stepOf } from './RotationScan'
+import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
 
 export type Approach = 'bond' | 'concerted' | 'dihedral' | 'direct'
 export type ScanPair = { atoms: number[]; start?: number | null; end?: number | null }
@@ -21,7 +22,7 @@ export type FinderRequest = {
   title: string; complex_xyz: string; charge: number; multiplicity: number; solvent: string; method: 'gfn2' | 'gfn1'
   bonds: number[][]; reactants: { xyz: string; charge: number; multiplicity: number; label: string; smiles: string; status: string }[]
   approach: Approach; atoms: number[]; pairs?: ScanPair[]; scan_start?: number | null; scan_end?: number | null; steps?: number; direction?: Direction
-  grid?: number | null; depth?: Depth; on_bonded?: OnBonded
+  grid?: number | null; depth?: Depth; on_bonded?: OnBonded; follow_atoms?: number[]
 }
 export type Geometries = { ts?: string; rc?: string; pc?: string }
 export const SOLVENTS = ['acetonitrile', 'water', 'methanol', 'dmso', 'dmf', 'ch2cl2', 'chcl3', 'thf', 'toluene', 'benzene', 'hexane']
@@ -48,6 +49,7 @@ function directBody(req: FinderRequest, xyz: string, title: string, pairs: Pair[
     // the bonds of the TS's two sides are judged against the structure the search started from
     reference_xyz: req.complex_xyz,
     ...(req.depth ? { depth: req.depth } : {}), ...(req.on_bonded ? { on_bonded: req.on_bonded } : {}),
+    follow_atoms: req.follow_atoms ?? [],
     ...extra,
   }
 }
@@ -278,7 +280,8 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
   // where the pieces were left in the full-page viewer (the buttons' moves come on top)
   const [hand, setHand] = useState<Vec[] | null>(null)
   const [piece, setPiece] = useState(0)
-  const [mode, setMode] = useState<'move' | 'bonds'>('move')
+  const [mode, setMode] = useState<'move' | 'bonds' | 'follow'>('move')
+  const [follow, setFollow] = useState<number[]>(() => (next ? [] : req.follow_atoms ?? []))
   const [taps, setTaps] = useState<number[]>(() => (next ? next.pairs.flat() : dihedral ? req.atoms.slice(0, 4) : requestPairs(req).flat()))
   const [ranges, setRanges] = useState<Record<number, { start?: number | ''; end?: number | '' }>>(() => (next ? {} :
     Object.fromEntries((req.pairs?.length ? req.pairs : [{ atoms: req.atoms, start: req.scan_start, end: req.scan_end }]).map((p, k) => [k, { start: p.start ?? '', end: p.end ?? '' }]))))
@@ -299,6 +302,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
 
   const onTap = (i: number) => {
     if (mode === 'move') { const f = fragOf(i); if (f >= 0) setPiece(f); return }
+    if (mode === 'follow') { setFollow((f) => toggleAtom(f, i)); return }
     if (dihedral) { setTaps(taps.length >= 4 ? [i] : taps.includes(i) ? taps : [...taps, i]); return }
     const next = taps.length >= 8 ? [i] : [...taps, i]
     if (next.length % 2 === 0) {
@@ -331,6 +335,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
         reactants: onward ? [] : req.reactants.map(({ xyz: rx, charge: c, multiplicity: m, label: l, smiles }) => ({ xyz: rx, charge: c, multiplicity: m, label: l, smiles })),
         reuse_from: reuse && canReuse ? finder : null,
         depth: prefs.depth, on_bonded: prefs.on_bonded,
+        follow_atoms: follow,
       }
       let body: Record<string, unknown>
       if (direct) body = { ...directBody({ ...req, atoms: dihedral ? taps : req.atoms }, xyz, title, pairs, finder), ...common }
@@ -374,13 +379,14 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
         {mol && (
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
             <Box>
-              <Viewer3D xyz={xyz} labels highlight={mode === 'move' ? frags[piece] ?? [] : taps} onPick={onTap} height={380} name={title}
+              <Viewer3D xyz={xyz} labels highlight={mode === 'move' ? frags[piece] ?? [] : taps} colours={followColours(follow)} onPick={onTap} height={380} name={title}
                 onEdit={(x) => { setHand(parseXyzMol(x).pos); setMoves(frags.map(() => NO_MOVE)) }} />
-              <Text size="xs" c="dimmed" mt={4}>{mode === 'move' ? 'Tap an atom to choose the piece to move.' : dihedral ? 'Tap the four atoms of the dihedral.' : 'Tap two atoms for each bond that forms or breaks (up to four bonds).'}</Text>
+              <Text size="xs" c="dimmed" mt={4}>{mode === 'move' ? 'Tap an atom to choose the piece to move.' : mode === 'follow' ? 'Tap the atoms the imaginary mode should move (violet).' : dihedral ? 'Tap the four atoms of the dihedral.' : 'Tap two atoms for each bond that forms or breaks (up to four bonds).'}</Text>
             </Box>
             <Stack gap="sm">
               <SegmentedControl size="sm" value={mode} onChange={(v) => setMode(v as typeof mode)}
-                data={[{ value: 'move', label: 'Move a piece' }, { value: 'bonds', label: dihedral ? 'Change the dihedral' : 'Change the bonds' }]} />
+                data={[{ value: 'move', label: 'Move a piece' }, { value: 'bonds', label: dihedral ? 'Change the dihedral' : 'Change the bonds' }, { value: 'follow', label: 'Mode atoms' }]} />
+              {(mode === 'follow' || follow.length > 0) && <FollowAtoms picking={mode === 'follow'} setPicking={(on) => setMode(on ? 'follow' : 'bonds')} atoms={follow} setAtoms={setFollow} label={label} />}
               {mode === 'bonds' && (
                 <Group gap={6}>
                   {dihedral

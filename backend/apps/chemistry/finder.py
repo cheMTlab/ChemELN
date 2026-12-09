@@ -60,6 +60,7 @@ BASE_KEYS = (
     "reaction_title",
     "depth",
     "on_bonded",
+    "follow_atoms",  # atoms the user wants the TS's imaginary mode to move (every TS attempt)
 )
 
 
@@ -1003,6 +1004,7 @@ def original_request(jobs: list) -> dict | None:
         "bonds": o.get("bonds") or [],
         "depth": o.get("depth") or "thorough",
         "on_bonded": o.get("on_bonded") or "ask",
+        "follow_atoms": o.get("follow_atoms") or [],
         "reactants": [
             {
                 "xyz": j.input_xyz,

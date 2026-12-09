@@ -1,5 +1,5 @@
 /** Interactive 3D view of an XYZ geometry (3Dmol.js): rotate, zoom, click atoms. */
-import { ActionIcon, Box, Group, Loader, Menu, SegmentedControl, Slider, Switch, Text, Tooltip } from '@mantine/core'
+import { ActionIcon, Badge, Box, Button, Group, Loader, Menu, Modal, ScrollArea, SegmentedControl, Slider, Switch, Text, Tooltip } from '@mantine/core'
 import { IconDownload, IconMaximize } from '@tabler/icons-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -47,10 +47,63 @@ export function movedXyz(xyz: string, pos: [number, number, number][]): string |
 
 export type AtomColour = { index: number; colour: string; radius?: number }
 
-export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, height = 300, labels: labelsDefault = false, mode, volume, name = 'molecule', tools = true, onEdit }: {
+/** "350i cm⁻¹" or "1650 cm⁻¹". */
+export const freqLabel = (f: number, digits = 0) => `${f < 0 ? `${Math.abs(f).toFixed(digits)}i` : f.toFixed(digits)} cm⁻¹`
+
+/** The frequency of the vibrating mode, on the 3D view. */
+function FreqTag({ mode, index, big }: { mode: NormalMode; index?: number; big?: boolean }) {
+  return (
+    <Box pos="absolute" top={big ? 10 : 6} left={big ? 10 : 6} style={{ zIndex: 2, pointerEvents: 'none' }}>
+      <Badge size={big ? 'xl' : 'md'} radius="sm" variant="filled" color={mode.freq < 0 ? 'red' : 'dark'} style={{ textTransform: 'none', opacity: 0.88 }}>
+        {index != null ? `Mode ${index + 1} · ` : ''}{freqLabel(mode.freq, big ? 1 : 0)}{mode.freq < 0 ? ' · imaginary' : ''}{big && mode.ir != null ? ` · IR ${mode.ir.toFixed(1)} km/mol` : ''}
+      </Badge>
+    </Box>
+  )
+}
+
+/** Every mode as a button (imaginary ones in red). */
+function ModeChips({ modes, k, onPick, max = 40 }: { modes: NormalMode[]; k: number; onPick: (i: number) => void; max?: number }) {
+  return (
+    <Group gap={4}>
+      {modes.slice(0, max).map((x, i) => (
+        <Box key={i} component="button" onClick={() => onPick(i)} title={x.ir != null ? `IR ${x.ir.toFixed(1)} km/mol` : undefined} style={{
+          border: `1px solid ${x.freq < 0 ? '#ff3b30' : '#d2d2d7'}`, background: i === k ? (x.freq < 0 ? '#ff3b30' : '#1d1d1f') : 'white',
+          color: i === k ? 'white' : x.freq < 0 ? '#ff3b30' : '#1d1d1f', borderRadius: 999, padding: '1px 8px', fontSize: 11,
+          fontFamily: 'ui-monospace, Menlo, monospace', cursor: 'pointer',
+        }}>{x.freq < 0 ? `${Math.abs(x.freq).toFixed(0)}i` : x.freq.toFixed(0)}</Box>
+      ))}
+      {modes.length > max && <Text size="xs" c="dimmed">+{modes.length - max}</Text>}
+    </Group>
+  )
+}
+
+/** Full-page vibrations: a large view of the chosen mode, every frequency to pick from. */
+function VibrationStage({ opened, onClose, xyz, modes, k, onPick, name, onStage }: {
+  opened: boolean; onClose: () => void; xyz: string; modes: NormalMode[]; k: number; onPick: (i: number) => void; name: string; onStage: () => void
+}) {
+  const m = modes[Math.min(k, modes.length - 1)]
+  const h = typeof window === 'undefined' ? 600 : Math.max(320, window.innerHeight - 260)
+  return (
+    <Modal opened={opened} onClose={onClose} title={`${name}: vibrations`} size="calc(100vw - 48px)" centered padding="sm" radius="lg">
+      <ScrollArea.Autosize mah={110} mb="xs"><ModeChips modes={modes} k={k} onPick={onPick} max={400} /></ScrollArea.Autosize>
+      {m && <Viewer3D xyz={xyz} mode={m} modeIndex={k} bigTag height={h} name={`${name} mode ${k + 1}`} tools={false} />}
+      <Group justify="space-between" mt={4}>
+        <Text size="xs" c="dimmed">{modes.filter((x) => x.freq < 0).length} imaginary of {modes.length} modes{m?.freq < 0 ? ' · the imaginary mode is the motion along the reaction coordinate' : ''}</Text>
+        <Button size="xs" variant="default" onClick={onStage}>Open in the molecule stage (commands, surfaces)</Button>
+      </Group>
+    </Modal>
+  )
+}
+
+export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, height = 300, labels: labelsDefault = false, mode, modes, modeIndex, onMode, bigTag = false, volume, name = 'molecule', tools = true, onEdit }: {
   xyz: string
   /** animate this normal mode (displacements per atom) */
   mode?: NormalMode | null
+  /** all the modes: the full-page view then shows them all, to pick from */
+  modes?: NormalMode[]
+  modeIndex?: number
+  onMode?: (i: number) => void
+  bigTag?: boolean
   /** isosurfaces from a Gaussian cube: ± lobes for orbitals and spin density */
   volume?: { cube: string; iso: number; signed: boolean } | null
   highlight?: number[]
@@ -73,6 +126,7 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
   const [amp, setAmp] = useState(1)
   const [arrows, setArrows] = useState(true)
   const [stage, setStage] = useState(false)
+  const [vib, setVib] = useState(false)
   const pick = useRef(onPick)
   pick.current = onPick
 
@@ -132,9 +186,10 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
       <Box pos="relative" h={height} style={{ border: '1px solid var(--ct-line)', borderRadius: 12, overflow: 'hidden' }}>
         {!ready && <Group justify="center" pos="absolute" inset={0}><Loader size="sm" /></Group>}
         <div ref={host} style={{ width: '100%', height: '100%', position: 'relative' }} />
+        {ready && mode && <FreqTag mode={mode} index={modeIndex} big={bigTag} />}
         {tools && ready && (
           <Group gap={2} pos="absolute" top={6} right={6} style={{ zIndex: 2 }}>
-            <Tooltip label="Open the full-page viewer (commands, import, surfaces)"><ActionIcon size="sm" variant="default" onClick={() => setStage(true)} aria-label="Full-page viewer"><IconMaximize size={13} /></ActionIcon></Tooltip>
+            <Tooltip label={modes?.length ? "Full-page view of the vibrations (every frequency)" : "Open the full-page viewer (commands, import, surfaces)"}><ActionIcon size="sm" variant="default" onClick={() => (modes?.length ? setVib(true) : setStage(true))} aria-label="Full-page viewer"><IconMaximize size={13} /></ActionIcon></Tooltip>
             <Menu position="bottom-end" withinPortal>
               <Menu.Target><ActionIcon size="sm" variant="default" aria-label="Export"><IconDownload size={13} /></ActionIcon></Menu.Target>
               <Menu.Dropdown>
@@ -147,6 +202,10 @@ export default function Viewer3D({ xyz, highlight = [], colours = [], onPick, he
           </Group>
         )}
       </Box>
+      {vib && modes && (
+        <VibrationStage opened={vib} onClose={() => setVib(false)} xyz={xyz} modes={modes} k={modeIndex ?? 0} onPick={(i) => onMode?.(i)} name={name}
+          onStage={() => { setVib(false); setStage(true) }} />
+      )}
       {stage && (
         <Suspense fallback={null}>
           <MolStage opened={stage} onClose={() => setStage(false)} title={name} models={[{ name, data: xyz, format: 'xyz' }]}
@@ -177,22 +236,13 @@ export function ModeViewer({ xyz, g98, height = 300, name = 'vibration' }: { xyz
   const m = modes[Math.min(k, modes.length - 1)]
   return (
     <Box>
-      <Group gap={4} mb={6}>
-        {modes.slice(0, 40).map((x, i) => (
-          <Box key={i} component="button" onClick={() => setK(i)} style={{
-            border: `1px solid ${x.freq < 0 ? '#ff3b30' : '#d2d2d7'}`, background: i === k ? (x.freq < 0 ? '#ff3b30' : '#1d1d1f') : 'white',
-            color: i === k ? 'white' : x.freq < 0 ? '#ff3b30' : '#1d1d1f', borderRadius: 999, padding: '1px 8px', fontSize: 11,
-            fontFamily: 'ui-monospace, Menlo, monospace', cursor: 'pointer',
-          }}>{x.freq < 0 ? `${Math.abs(x.freq).toFixed(0)}i` : x.freq.toFixed(0)}</Box>
-        ))}
-        {modes.length > 40 && <Text size="xs" c="dimmed">+{modes.length - 40}</Text>}
-      </Group>
+      <Box mb={6}><ModeChips modes={modes} k={k} onPick={setK} /></Box>
       <Text size="xs" mb={4}>
         Mode {k + 1}: <b>{m.freq < 0 ? `${Math.abs(m.freq).toFixed(1)}i` : m.freq.toFixed(1)} cm⁻¹</b>
         {m.ir != null && ` · IR ${m.ir.toFixed(1)} km/mol`}
         {m.freq < 0 && ' · imaginary: the motion along the reaction coordinate'}
       </Text>
-      <Viewer3D xyz={xyz} mode={m} height={height} name={name} />
+      <Viewer3D xyz={xyz} mode={m} modes={modes} modeIndex={k} onMode={setK} height={height} name={name} />
     </Box>
   )
 }

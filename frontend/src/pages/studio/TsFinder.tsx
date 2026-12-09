@@ -18,6 +18,7 @@ import { type Mol, type Move, NO_MOVE, parseXyzMol, pairChanges, type Pair, plac
 import Viewer3D, { ModeViewer } from './Viewer3D'
 import type { Locked } from './locked'
 import { type Approach, type FinderRequest, GridOption, type NextStep, RerunForm, ScanProfile, SearchSettings, SOLVENTS, useSearchPrefs } from './TsRerun'
+import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
 import { dihedralDeg, type Direction, pointsFor, type Rotation, RotationOptions, RotationResult } from './RotationScan'
 
 type Start = 'pair' | 'single' | 'complex' | 'guess'
@@ -91,6 +92,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const [gridN, setGridN] = useState(8)
   const [rotStep, setRotStep] = useState('10')
   const [rotDir, setRotDir] = useState<Direction>('both')
+  const [follow, setFollow] = useState<number[]>([])
+  const [pickFollow, setPickFollow] = useState(false)
   const [finder, setFinderState] = useState<string | null>(() => localStorage.getItem('ct-ts-finder'))
   const setFinder = (f: string | null) => { setFinderState(f); if (f) localStorage.setItem('ct-ts-finder', f); else localStorage.removeItem('ct-ts-finder') }
 
@@ -145,6 +148,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
 
   const fragOf = (i: number) => (i < nA ? 'A' : i < nA + nB ? 'B' : 'extra')
   const onTap = (i: number) => {
+    if (pickFollow) { setFollow((f) => toggleAtom(f, i)); return }
     if (!isPairs) {
       // a dihedral: four different atoms
       if (taps.length < 4 && taps.includes(i)) { notifyError(new Error('Pick four different atoms for a dihedral.')); return }
@@ -206,6 +210,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       charge, multiplicity: mult, solvent: solvent ?? '',
       ...(grid ? { grid } : {}),
       depth: prefs.depth, on_bonded: prefs.on_bonded,
+      follow_atoms: follow,
     }),
     onSuccess: (r) => { setFinder(r.finder); setActive(3); notifyOk('Looking for the TS…'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
@@ -262,7 +267,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
 
         <Stepper.Step label="Tap the atoms">
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" mt="md">
-            <Box>{xyz ? <Viewer3D xyz={xyz} labels highlight={taps} onPick={onTap} height={420} name={title || 'reaction complex'}
+            <Box>{xyz ? <Viewer3D xyz={xyz} labels highlight={taps} colours={followColours(follow)} onPick={onTap} height={420} name={title || 'reaction complex'}
               onEdit={(x) => { setHand(parseXyzMol(x).pos); setMoves([]) }} /> : <Alert>Choose the structure first.</Alert>}</Box>
             <Stack gap="sm">
               <Text fw={600} component="div">
@@ -348,6 +353,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                   </Stack>
                 </Card>
               )}
+              {xyz && <FollowAtoms picking={pickFollow} setPicking={setPickFollow} atoms={follow} setAtoms={setFollow} label={label} />}
               {approach === 'dihedral' && <RotationOptions step={rotStep} setStep={setRotStep} direction={rotDir} setDirection={setRotDir} now={dihNow} />}
               {gridOk && <GridOption on={useGrid} setOn={setUseGrid} n={gridN} setN={setGridN} />}
               <Text size="sm" c="dimmed">Charge {charge}, multiplicity {mult}{mult > 1 ? ' (open shell, spin-polarised)' : ''}{unpaired >= 2 && !highSpin ? `: the ${unpaired} unpaired electrons pair up as the bond forms (two radicals coupling give a singlet)` : ''}</Text>
@@ -366,6 +372,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
               <Paper p="lg" radius="lg" bg="var(--mantine-color-blue-light)">
                 <Text fw={600} mb={4}>The plan</Text>
                 <Text>{plan || 'Go back and tap the atoms.'}</Text>
+                {follow.length > 0 && <Text size="sm" mt={4}>The TS optimiser follows the imaginary mode that moves {follow.map(label).join(', ')} most.</Text>}
                 {start === 'pair' && <Text size="sm" c="dimmed" mt={4}>The separated reactants are optimised too, so the profile starts from A + B.</Text>}
                 <Text size="sm" c="dimmed" mt={4}>Every structure is checked: no imaginary mode for minima, exactly one for the TS.{prefs.depth === 'thorough' ? ' If the search fails, it retries by itself once with other settings or slightly moved geometries (up to 10 min).' : ''}</Text>
               </Paper>
@@ -379,7 +386,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 <Button size="lg" radius="xl" leftSection={<IconTarget size={20} />} disabled={!ready} loading={run.isPending} onClick={() => run.mutate()}>Find the TS</Button>
               </Group>
             </Stack>
-          ) : <FinderProgress finder={finder} onRerun={setFinder} onNew={() => { setFinder(null); setActive(0); setTaps([]); setEnds({}) }} />}
+          ) : <FinderProgress finder={finder} onRerun={setFinder} onNew={() => { setFinder(null); setActive(0); setTaps([]); setEnds({}); setFollow([]); setPickFollow(false) }} />}
         </Stepper.Step>
       </Stepper>
     </Stack>

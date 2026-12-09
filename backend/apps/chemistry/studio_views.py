@@ -1727,6 +1727,10 @@ class FinderSerializer(serializers.Serializer):
     multiplicity = serializers.IntegerField(default=1, min_value=1)
     solvent = serializers.CharField(required=False, allow_blank=True, default="")
     method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
+    # atoms the imaginary mode should move: the TS optimiser follows the mode that moves them most
+    follow_atoms = serializers.ListField(
+        child=serializers.IntegerField(min_value=0), required=False, default=list, max_length=60
+    )
     # a rotation: −180° → +180° (forward), back (reverse), or forward then back (hysteresis)
     direction = serializers.ChoiceField(
         choices=["forward", "reverse", "both"], required=False, default="forward"
@@ -1763,7 +1767,7 @@ def start_finder(request):
     except (ValueError, IndexError) as e:
         raise ValidationError({"complex_xyz": "Not an XYZ geometry."}) from e
     atoms, approach = d["atoms"], d["approach"]
-    if any(not 0 <= i < n for i in atoms + d["atoms2"]):
+    if any(not 0 <= i < n for i in atoms + d["atoms2"] + d["follow_atoms"]):
         raise ValidationError({"atoms": "Atoms outside the structure."})
     need = {"bond": 2, "concerted": 2, "dihedral": 4}
     if approach in need and len(atoms) != need[approach]:
@@ -1797,6 +1801,7 @@ def start_finder(request):
         "reaction_title": d["title"] or "Reaction",
         "depth": d["depth"],
         "on_bonded": d["on_bonded"],
+        **({"follow_atoms": sorted(set(d["follow_atoms"]))} if d["follow_atoms"] else {}),
     }
     if d["depth"] == "quick" and approach != "dihedral":  # a rotation keeps the step it was given
         d["steps"] = min(d["steps"], QUICK_STEPS)

@@ -93,6 +93,21 @@ def test_prfo_finds_the_saddle_point(tmp_path):
     assert res["trace"][-1]["negative_modes"] == 1
 
 
+def test_focus_atoms_steer_and_are_traced(tmp_path):
+    start = "3\nguess\nH 0.0 0.0 0.0\nH 1.0 0.0 0.0\nH 0.5 1.2 0.0\n"
+    res = tsopt.optimise_ts(start, fake_xtb(tmp_path), tmp_path, focus=[2])
+    assert res["converged"], res["log"]
+    shares = [t["focus_share"] for t in res["trace"] if "focus_share" in t]
+    assert shares and all(0 <= x <= 1 for x in shares)
+
+
+def test_focus_share():
+    mode = np.array([0, 0, 0, 0, 0, 0, 3.0, 4.0, 0])
+    assert tsopt.focus_share(mode, [2]) == pytest.approx(1.0)
+    assert tsopt.focus_share(mode, [0, 1]) == 0.0
+    assert tsopt.focus_share(np.zeros(9), [0]) == 0.0
+
+
 # --- thermochemistry ------------------------------------------------------------------------
 WATER = "3\nw\nO 0.000 0.000 0.117\nH 0.000 0.757 -0.469\nH 0.000 -0.757 -0.469\n"
 
