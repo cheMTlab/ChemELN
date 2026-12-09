@@ -14,7 +14,7 @@ const SOLVENTS = ['acetonitrile', 'dmf', 'dmso', 'ch2cl2', 'methanol', 'water', 
 
 type Redox = {
   states: { role: string; id: string | null; status: string; error: string; imaginary: number | null; g_eh: number | null }[]
-  complete: boolean; e_ox?: number; e_red?: number; e_t?: number; e_ox_excited?: number; e_red_excited?: number
+  complete: boolean; multiplicity?: number; e_ox?: number; e_red?: number; e_t?: number; e_ox_excited?: number; e_red_excited?: number
 }
 
 export function PhotoredoxStart({ molfile, charge, mult, locked, onStarted }: { molfile?: string; charge: number; mult: number; locked?: Locked | null; onStarted: (wf: string) => void }) {
@@ -41,6 +41,8 @@ export function PhotoredoxStart({ molfile, charge, mult, locked, onStarted }: { 
 }
 
 const ROLE: Record<string, string> = { ground: 'Ground state (S0)', cation: 'Radical cation', anion: 'Radical anion', triplet: 'Triplet (T1)' }
+// a radical (odd electrons) loses or gains one: closed-shell ions; its higher spin state is a quartet
+const ROLE_OPEN: Record<string, string> = { ground: 'Ground state (D0)', cation: 'Cation', anion: 'Anion', triplet: 'Quartet' }
 
 export function PhotoredoxResults({ workflow }: { workflow: string }) {
   const q = useQuery({
@@ -50,6 +52,8 @@ export function PhotoredoxResults({ workflow }: { workflow: string }) {
   })
   const d = q.data
   if (!d) return <NoResultYet q={q} what="redox potentials" />
+  const open = (d.multiplicity ?? 1) % 2 === 0  // a radical catalyst: odd electron count
+  const roles = open ? ROLE_OPEN : ROLE
   const pots = [
     { k: 'E(PC•+/PC*)', v: d.e_ox_excited, help: 'the excited catalyst as a reductant (oxidative quenching)', c: '#af52de' },
     { k: 'E(PC/PC•−)', v: d.e_red, help: 'ground-state reduction', c: '#0071e3' },
@@ -63,7 +67,7 @@ export function PhotoredoxResults({ workflow }: { workflow: string }) {
       <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
         {d.states.map((s) => (
           <Paper key={s.role} p={8} radius="md" bg="#f5f5f7">
-            <Text size="10px" c="dimmed">{ROLE[s.role]}</Text>
+            <Text size="10px" c="dimmed">{roles[s.role]}</Text>
             <Group gap={4}>
               <Badge size="xs" color={s.status === 'done' ? (s.imaginary ? 'orange' : 'teal') : s.status === 'failed' ? 'red' : 'gray'} variant="light">{s.status === 'done' ? (s.imaginary ? `${s.imaginary} imaginary` : 'minimum ✓') : s.status}</Badge>
             </Group>
@@ -72,7 +76,7 @@ export function PhotoredoxResults({ workflow }: { workflow: string }) {
         ))}
       </SimpleGrid>
       {!d.complete && <Alert color="gray" p="xs">Running… potentials appear as the states finish.</Alert>}
-      {d.e_t != null && <Text size="sm">Triplet energy E_T = <b>{d.e_t.toFixed(2)} eV</b> ({(d.e_t * 23.06).toFixed(1)} kcal/mol, adiabatic): enough for energy transfer to substrates with a lower E_T.</Text>}
+      {d.e_t != null && <Text size="sm">{open ? 'Doublet–quartet gap' : 'Triplet energy E_T'} = <b>{d.e_t.toFixed(2)} eV</b> ({(d.e_t * 23.06).toFixed(1)} kcal/mol, adiabatic): enough for energy transfer to substrates with a lower E_T.</Text>}
       {pots.length > 0 && (
         <Group align="flex-start" wrap="wrap" gap="lg">
           <svg viewBox="0 0 420 440" width="100%" style={{ maxWidth: 520, flex: '1 1 360px' }} role="img" aria-label="Redox potentials vs SCE">

@@ -8,6 +8,7 @@ import { post } from '../../api/client'
 import type { ScanResult } from '../../api/modules'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { responsiveSvg } from '../../components/svg'
+import type { Locked } from './locked'
 
 type Dihedral = { atoms: number[]; bond: number[]; label: string; kind: string }
 
@@ -129,7 +130,7 @@ export function ScanSummary({ r }: { r: ScanResult }) {
   )
 }
 
-export default function RotationBarrier({ molfile, xtbAvailable, external }: { molfile: string; xtbAvailable: boolean; external?: ScanResult | null }) {
+export default function RotationBarrier({ molfile, xtbAvailable, external, locked }: { molfile: string; xtbAvailable: boolean; external?: ScanResult | null; locked?: Locked | null }) {
   const qc = useQueryClient()
   const [pick, setPick] = useState<string | null>(null)
   const [step, setStep] = useState('10')
@@ -150,10 +151,16 @@ export default function RotationBarrier({ molfile, xtbAvailable, external }: { m
   })
   const xtb = useMutation({
     mutationFn: () => post('/api/compute-jobs/', {
-      kind: 'xtb_scan', title: `rotation ${chosen!.label}`, structure: molfile,
-      options: { dihedral: chosen!.atoms, scan_steps: Math.round(360 / Number(step)) + 1 },
+      kind: 'xtb_scan', title: `rotation ${chosen!.label}`,
+      // the studio's 3D geometry with its charge and multiplicity (a radical ion stays one);
+      // its atoms follow the drawing, as the dihedral's do
+      ...(locked ? { input_xyz: locked.xyz, smiles: locked.smiles } : { structure: molfile }),
+      options: {
+        dihedral: chosen!.atoms, scan_steps: Math.round(360 / Number(step)) + 1,
+        ...(locked ? { charge: locked.charge, multiplicity: locked.mult, ...(locked.keep.length ? { keep_conformations: locked.keep } : {}) } : {}),
+      },
     }),
-    onSuccess: () => { notifyOk('xtb scan queued: it appears under Your jobs'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
+    onSuccess: () => { notifyOk('xtb scan queued: it appears under Your calculations'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
   const svg = shown?.svg ?? choices.data?.svg

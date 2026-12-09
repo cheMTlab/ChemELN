@@ -1049,7 +1049,11 @@ def advance(job, cascade: bool = False) -> None:
             _fail_chain(child, "An earlier step failed.")
             continue
         # steps of a study already have their geometry; they only wait their turn
-        xyz = child.input_xyz if independent else pick_geometry(src, "best" if branch else child.start_from)
+        xyz = (
+            child.input_xyz
+            if independent
+            else pick_geometry(src, "best" if branch else child.start_from)
+        )
         if not xyz:
             _fail_chain(child, f"No geometry '{child.start_from}' in the previous step.")
             continue

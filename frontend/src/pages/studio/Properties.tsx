@@ -322,12 +322,12 @@ export function ExcitedResults({ workflow }: { workflow: string }) {
   )
 }
 
-function ExcitedPanel({ molfile, charge, locked }: { molfile?: string; charge: number; locked?: Locked | null }) {
+function ExcitedPanel({ molfile, charge, mult, locked }: { molfile?: string; charge: number; mult: number; locked?: Locked | null }) {
   const qc = useQueryClient()
   const [v, setV] = useState({ charge, solvent: '' })
   const [wf, setWf] = useState<string | null>(null)
   const run = useMutation({
-    mutationFn: () => post<{ workflow: string; stda: boolean }>('/api/chem/excited/', { structure: molfile, ...v, ...lockedBody(locked) }),
+    mutationFn: () => post<{ workflow: string; stda: boolean }>('/api/chem/excited/', { structure: molfile, ...v, multiplicity: mult, ...lockedBody(locked) }),
     onSuccess: (r) => { setWf(r.workflow); notifyOk(r.stda ? 'Excited states started (with sTDA spectra)' : 'Excited states started'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
@@ -337,8 +337,9 @@ function ExcitedPanel({ molfile, charge, locked }: { molfile?: string; charge: n
       <Group gap="xs" align="end" mb="xs">
         <NumberInput size="xs" w={90} label="Charge" value={v.charge} onChange={(x) => setV({ ...v, charge: Number(x) || 0 })} />
         <Select size="xs" w={180} label="Solvent (ALPB)" placeholder="gas phase" clearable data={SOLVENTS} value={v.solvent || null} onChange={(x) => setV({ ...v, solvent: x ?? '' })} />
-        <Button size="xs" leftSection={<IconPlayerPlay size={14} />} disabled={!molfile} loading={run.isPending} onClick={() => run.mutate()}>Run</Button>
+        <Button size="xs" leftSection={<IconPlayerPlay size={14} />} disabled={!molfile || mult !== 1} loading={run.isPending} onClick={() => run.mutate()}>Run</Button>
       </Group>
+      {mult !== 1 && <Alert color="gray" p="xs" mb="xs">This structure has multiplicity {mult}. S<sub>0</sub>, T<sub>1</sub>, S<sub>1</sub> and the S–T gap start from a closed-shell (singlet) ground state: go back to the drawn state, or use the redox potentials below for a radical.</Alert>}
       {wf && <ExcitedResults workflow={wf} />}
     </Card>
   )
@@ -349,7 +350,7 @@ export default function PropertiesPanel({ molfile, xyz, charge, mult, locked }: 
   return (
     <Stack gap="md">
       <BdePanel molfile={molfile} xyz={xyz} locked={locked} />
-      <ExcitedPanel key={`ex-${charge}`} molfile={molfile} charge={charge} locked={locked} />
+      <ExcitedPanel key={`ex-${charge}-${mult}`} molfile={molfile} charge={charge} mult={mult} locked={locked} />
       <Card withBorder>
         <Group gap={6} mb={4}><IconBolt size={16} /><Text fw={600}>Redox potentials (and excited-state potentials)</Text></Group>
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">

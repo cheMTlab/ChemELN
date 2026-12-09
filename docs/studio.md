@@ -50,7 +50,7 @@ After **Convert** or **Use drawing**, a panel shows the structure with atom numb
   - **Z / E** of amides and esters (Z = C=O and the N/O substituent on the same side: the usual "trans" peptide and the s-cis ester).
 
   They are kept in the 3D geometry (torsion-restrained MMFF) and checked after the first optimisation. A conformer search explores them freely.
-- **Radical ion or triplet:** one tap sets charge ±1 with multiplicity 2, or a triplet, without touching any hydrogen. This is the state after a SET oxidation or reduction, or an excitation.
+- **Radical ion or triplet:** one tap sets charge ±1 with multiplicity 2, or a triplet, without touching any hydrogen. This is the state after a SET oxidation or reduction, or an excitation. If the drawing already has a radical, the buttons follow the electron count: the ions become closed-shell (multiplicity 1) and the higher spin state is a quartet. Drawing or pasting a different molecule goes back to its own charge and multiplicity.
 - **Atom radicals** (one H fewer) and carbenes/nitrenes (tap twice) are written to the editor without an explicit valence, so Ketcher shows a plain •CH₂, not a valence label.
 - **Undefined stereo is flagged in orange.** Otherwise the 3D embedding would pick one isomer at random, and the energies would belong to it. One tap on R/S or E/Z fixes it, and the other centres are kept.
 - **Radical •**: pick an atom and tap it. One hydrogen is removed, one unpaired electron is added, and the multiplicity follows (an open-shell calculation is suggested). Tap again to remove it.
@@ -76,7 +76,7 @@ The **Rotational barrier** tab estimates how hard it is to turn a bond, which te
 - The **barrier** is the lower of the two ways round. A 2,2'-disubstituted biaryl usually racemises through the anti transition state, not the syn one.
 - **Atropisomer class** follows LaPlante: class 1 below 20 kcal/mol (interconverts within a minute), class 2 from 20 to 30 kcal/mol (minutes to years: check by chiral HPLC), class 3 above 30 kcal/mol (stable, separable).
 - **Under your conditions**: give the reaction temperature and time to see the half-life there and how much ee an enantiopure atropisomer keeps (ee decays as e^(−2kt)). Give the shift difference between the two rotamers' signals (e.g. 0.05 ppm at 400 MHz = 20 Hz) to get the **coalescence temperature** and whether the 25 °C NMR spectrum shows two sets of signals, broad peaks or one averaged set.
-- **Run with xtb (GFN2)** sends the same scan to the server as a background job when xtb is installed. Use **curve** in the job list to plot it.
+- **Run with xtb (GFN2)** sends the same scan to the server as a background job when xtb is installed, from the studio's 3D geometry with its charge and multiplicity (a radical cation is scanned as one). Use **curve** in the job list to plot it.
 
 Force-field barriers are rough: MMFF94 tends to overestimate hindered biaryls (2,2'-dimethylbiphenyl: about 23 kcal/mol here against about 18 measured) and underestimate amides. The electronic energy stands in for ΔG‡, with no entropy and no solvent. Use the numbers to rank structures and to decide what to calculate properly with xtb or DFT.
 
@@ -135,7 +135,7 @@ Set the multiplicity (2 for a radical, 3 for a triplet) and switch on **Open she
 - **Vertical IP / EA** with the derived electronegativity, hardness and electrophilicity index.
 
 ### Photocatalysis
-The **Photocatalysis** tab optimises the ground state, the radical cation, the radical anion and the lowest triplet (spin-polarised, with frequencies, in implicit solvent). From the quasi-harmonic free energies it gives:
+The **Photocatalysis** tab optimises the ground state, the radical cation, the radical anion and the lowest triplet (spin-polarised, with frequencies, in implicit solvent). For a radical catalyst (odd number of electrons) the two ions are closed-shell and the triplet becomes the quartet. A charge and multiplicity that cannot fit the structure are refused. From the quasi-harmonic free energies it gives:
 - E(PC•+/PC) and E(PC/PC•−), in V vs SCE;
 - the adiabatic triplet energy E_T;
 - the excited-state potentials E(PC•+/PC*) = E_ox − E_T and E(PC*/PC•−) = E_red + E_T, on a redox ladder.
@@ -153,9 +153,10 @@ Every frequency job shows its modes as buttons; click one and the structure vibr
 
 ## Properties: BDE, redox potentials, excited states
 The **Properties** tab of the Comp-chem studio:
-- **Bond dissociation energies:** click two bonded atoms to add a bond (up to six). Each bond is cut homolytically. The parent and both radicals (spin-polarised doublets) are optimised with frequencies; identical fragments are computed once, and single atoms such as H• and Cl• get a single point plus 5/2 RT. You get BDE as ΔH₂₉₈, ΔG₂₉₈ and ΔE, with the weakest bond highlighted. For HAT selectivity, pick every C–H bond of a substrate.
+- **Bond dissociation energies:** click two bonded atoms to add a bond (up to six). Each bond is cut homolytically. The parent and both radicals (spin-polarised doublets) are optimised with frequencies. A charged or radical parent keeps its charge and unpaired electrons, and each fragment gets its share; identical fragments are computed once, and single atoms such as H• and Cl• get a single point plus 5/2 RT. You get BDE as ΔH₂₉₈, ΔG₂₉₈ and ΔE, with the weakest bond highlighted. For HAT selectivity, pick every C–H bond of a substrate.
 - **Redox potentials:** the photocatalyst profile. It gives E(ox), E(red), the triplet energy and the excited-state potentials vs SCE, on a redox ladder.
 - **Excited states:**
+  - They start from a closed-shell (singlet) ground state: for a radical or a triplet the button is off, and the redox potentials are the place to go.
   - S₀ and T₁ are optimised with frequencies, giving the adiabatic triplet energy and E₀₋₀.
   - Cross single points give the vertical S₀→T₁ gap and the **phosphorescence** estimate (vertical T₁→S₀ at the T₁ geometry).
   - With **sTDA-xTB** installed (`stda` and `xtb4stda` on the server, Linux), you also get the **UV-Vis spectrum** (excitations broadened into a spectrum, λmax) and a **fluorescence** estimate. The fluorescence uses the S₁ energy at the T₁ geometry as a stand-in for the relaxed S₁.

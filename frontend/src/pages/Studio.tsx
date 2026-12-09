@@ -79,6 +79,8 @@ export default function Studio() {
   const [result, setResult] = useState<StudioResult | null>(null)
   const [charge, setCharge] = useState<number | ''>('')
   const [mult, setMult] = useState<number | ''>('')
+  // a radical ion or triplet set with the buttons belongs to that molecule, not the next one
+  const [ionFromButtons, setIonFromButtons] = useState(false)
   const xtbOpts = { solvent: '', ewin: 6, nprocs: 4, level: 'tight' }
   const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ xtb: boolean; crest: boolean; stda: boolean }>('/api/chem/compute/availability/') })
 
@@ -126,17 +128,28 @@ export default function Studio() {
     onError: notifyError,
   })
 
+  /** A new structure (paste, Convert, Use drawing): a charge and multiplicity set with the
+   * radical-ion buttons go back to the drawn state, unless the drawing is unchanged. */
+  function analyseNew(text: string) {
+    if (ionFromButtons && text !== result?.molecules[0]?.molfile) {
+      setIonFromButtons(false)
+      setCharge('')
+      setMult('')
+      analyse.mutate({ structure: text, charge: '', mult: '' })
+    } else analyse.mutate(text)
+  }
+
   // Ctrl/Cmd+V from ChemDraw (CDXML, molfile, SMILES, CAS…) straight into the editor
   useEffect(() => {
     if (!host || !editorReady) return
-    return attachChemPaste(host, (text) => { setInput(''); analyse.mutate(text) }, () => notifyError(new Error(PICTURE_HINT)))
+    return attachChemPaste(host, (text) => { setInput(''); analyseNew(text) }, () => notifyError(new Error(PICTURE_HINT)))
   }, [host, editorReady]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function fromEditor() {
     if (!editor.current) return
     const mol = await editor.current.getMolfile()
     setInput('')
-    analyse.mutate(mol)
+    analyseNew(mol)
   }
 
   function onPaste(e: React.ClipboardEvent) {
@@ -145,7 +158,7 @@ export default function Studio() {
     if (got?.kind === 'text') {
       e.preventDefault()
       setInput(got.text)
-      analyse.mutate(got.text)
+      analyseNew(got.text)
     } else if (got?.kind === 'picture') {
       e.preventDefault()
       notifyError(new Error(PICTURE_HINT))
@@ -197,7 +210,7 @@ export default function Studio() {
               <Card>
                 <StereoPanel molfile={m.molfile} report={result.stereo} svg={result.stereo_svg} onChange={(mol) => { setInput(''); analyse.mutate(mol) }}
                   formalCharge={m.charge} electrons={{ charge, mult }}
-                  onElectrons={(e) => { setCharge(e.charge); setMult(e.mult); analyse.mutate({ structure: m.molfile, charge: e.charge, mult: e.mult }) }} />
+                  onElectrons={(e) => { setCharge(e.charge); setMult(e.mult); setIonFromButtons(e.charge !== '' || e.mult !== ''); analyse.mutate({ structure: m.molfile, charge: e.charge, mult: e.mult }) }} />
               </Card>
             ) : null}
             {locked && (
@@ -243,10 +256,10 @@ export default function Studio() {
               />
               <Group mt="sm" justify="space-between">
                 <Group gap="xs">
-                  <NumberInput size="xs" w={90} label="Charge" placeholder="auto" value={charge} onChange={(x) => setCharge(x === '' ? '' : Number(x))} />
-                  <NumberInput size="xs" w={110} label="Multiplicity" placeholder="auto" min={1} value={mult} onChange={(x) => setMult(x === '' ? '' : Number(x))} />
+                  <NumberInput size="xs" w={90} label="Charge" placeholder="auto" value={charge} onChange={(x) => { setIonFromButtons(false); setCharge(x === '' ? '' : Number(x)) }} />
+                  <NumberInput size="xs" w={110} label="Multiplicity" placeholder="auto" min={1} value={mult} onChange={(x) => { setIonFromButtons(false); setMult(x === '' ? '' : Number(x)) }} />
                 </Group>
-                <Button mt={18} onClick={() => analyse.mutate(input)} disabled={!input.trim()} loading={analyse.isPending}>Convert</Button>
+                <Button mt={18} onClick={() => analyseNew(input)} disabled={!input.trim()} loading={analyse.isPending}>Convert</Button>
               </Group>
             </Card>
             {analyse.isError && <Alert color="red">{errorText(analyse.error)}</Alert>}
@@ -321,7 +334,7 @@ export default function Studio() {
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, md: 6 }}>
                   {structure
-                    ? <RotationBarrier molfile={structure.molfile} xtbAvailable={availFlags.xtb} external={scanShown} />
+                    ? <RotationBarrier molfile={structure.molfile} xtbAvailable={availFlags.xtb} external={scanShown} locked={locked} />
                     : <Text size="sm" c="dimmed">Rotational barriers need a drawn structure.</Text>}
                 </Grid.Col>
               </Grid>

@@ -68,12 +68,20 @@ def fragments_for_bond(structure: str, bond: tuple[int, int]) -> dict:
                 "xyz": "\n".join(lines) + "\n",
                 "atoms": len(idx),
                 "multiplicity": radicals + 1,
+                "charge": sum(cut.GetAtomWithIdx(i).GetFormalCharge() for i in idx),
                 "smiles": smiles,
                 "key": Chem.MolToInchiKey(frag_mol.GetMol()) or smiles,
             }
         )
     label = f"{mh.GetAtomWithIdx(a).GetSymbol()}{a + 1}–{mh.GetAtomWithIdx(b).GetSymbol()}{b + 1}"
-    return {"parent_xyz": xyz_block(mh, "parent"), "fragments": frags, "label": label}
+    # the parent as drawn: an ion or a radical keeps its charge and unpaired electrons
+    return {
+        "parent_xyz": xyz_block(mh, "parent"),
+        "parent_charge": Chem.GetFormalCharge(mh),
+        "parent_multiplicity": sum(at.GetNumRadicalElectrons() for at in mh.GetAtoms()) + 1,
+        "fragments": frags,
+        "label": label,
+    }
 
 
 def parse_stda(text: str) -> list[dict]:

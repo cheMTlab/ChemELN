@@ -612,6 +612,7 @@ def start_photoredox(request):
     if not compute.binary("xtb"):
         raise ValidationError("xtb is not installed on this server.")
     q, m = d["charge"], d["multiplicity"]
+    _check_parity(xyz, q, m)
     radical = lambda mult: 2 if mult == 1 else mult - 1  # noqa: E731
     base = {"method": d["method"], "solvent": d["solvent"] or None, "nprocs": 4}
     if keep:
@@ -645,7 +646,8 @@ def start_photoredox(request):
         {
             "kind": "xtb_hess",
             "start_from": "step:0",
-            "options": {"role": "triplet", "charge": q, "multiplicity": 3, "spinpol": True},
+            # the next higher spin state: T1 of a closed shell, the quartet of a doublet
+            "options": {"role": "triplet", "charge": q, "multiplicity": m + 2, "spinpol": True},
         },
     ]
     wf, jobs = _chain(request.user, specs, d["title"] or smiles or "photocatalyst", smiles, base)
@@ -689,7 +691,14 @@ def start_bde(request):
     base = {"method": d["method"], "solvent": d["solvent"] or None, "nprocs": 4}
     # the parent from the locked geometry when given (same atom order as the drawing)
     parent_xyz = d.get("input_xyz") or cuts[0]["parent_xyz"]
-    parent_opts = {"role": "parent", "independent": True}
+    parent_opts = {
+        "role": "parent",
+        "independent": True,
+        "charge": cuts[0]["parent_charge"],
+        "multiplicity": cuts[0]["parent_multiplicity"],
+    }
+    if parent_opts["multiplicity"] > 1:
+        parent_opts["spinpol"] = True
     if d.get("keep_conformations"):
         parent_opts["keep_conformations"] = d["keep_conformations"]
     specs = [{"kind": "xtb_hess", "xyz": parent_xyz, "options": parent_opts}]
@@ -705,8 +714,8 @@ def start_bde(request):
                     "label": f["smiles"],
                     "independent": True,
                     "multiplicity": f["multiplicity"],
-                    "charge": 0,
-                    "spinpol": True,
+                    "charge": f["charge"],
+                    "spinpol": f["multiplicity"] > 1,
                 },
             }
         )
@@ -777,10 +786,33 @@ def bde_results(request, workflow):
     )
 
 
+def _electrons(xyz: str, charge: int) -> int:
+    from rdkit import Chem
+
+    pt = Chem.GetPeriodicTable()
+    lines = xyz.strip().splitlines()[2:]
+    return (
+        sum(pt.GetAtomicNumber(ln.split()[0].capitalize()) for ln in lines if ln.split()) - charge
+    )
+
+
+def _check_parity(xyz: str, charge: int, multiplicity: int) -> None:
+    """An even number of electrons has an odd multiplicity (singlet, triplet), and vice versa."""
+    if (_electrons(xyz, charge) + multiplicity) % 2 == 0:
+        raise ValidationError(
+            {
+                "multiplicity": f"Charge {charge} and multiplicity {multiplicity} do not fit this "
+                "structure: an even number of electrons needs multiplicity 1 or 3, an odd number "
+                "2 or 4."
+            }
+        )
+
+
 class ExcitedSerializer(LockedGeometry):
     structure = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
     title = serializers.CharField(required=False, allow_blank=True, default="")
     charge = serializers.IntegerField(default=0)
+    multiplicity = serializers.IntegerField(default=1, min_value=1)
     solvent = serializers.CharField(required=False, allow_blank=True, default="")
     method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
 
@@ -796,6 +828,15 @@ def start_excited(request):
     if not compute.binary("xtb"):
         raise ValidationError("xtb is not installed on this server.")
     q = d["charge"]
+    _check_parity(xyz, q, d["multiplicity"])
+    if d["multiplicity"] != 1:
+        # S0, T1, S1 and the S–T gap belong to a closed-shell molecule
+        raise ValidationError(
+            {
+                "multiplicity": "Excited states here start from a closed-shell (singlet) ground "
+                "state. For a radical or a triplet, use the redox potentials or a workflow."
+            }
+        )
     base = {"method": d["method"], "solvent": d["solvent"] or None, "nprocs": 4, "charge": q}
     if keep:
         base["keep_conformations"] = keep
@@ -973,7 +1014,9 @@ def photoredox_results(request, workflow):
     # complete once every state finished, done or failed: a failed anion must not keep the
     # page polling (and saying "Running") for ever
     complete = all(j.status in ("done", "failed") for j in jobs.values())
-    out = {"states": states, "reference": "SCE", "complete": complete}
+    ground = jobs.get("ground")
+    mult = int((ground.options or {}).get("multiplicity", 1)) if ground else 1
+    out = {"states": states, "reference": "SCE", "complete": complete, "multiplicity": mult}
     if "ground" in g:
         if "cation" in g:
             out["e_ox"] = round((g["cation"] - g["ground"]) * ev - SCE_ABS, 2)  # PC•+/PC
