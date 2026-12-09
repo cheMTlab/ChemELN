@@ -1,10 +1,12 @@
 """TS finder, rotation around a bond (a dihedral scan): a rotational barrier, not a reaction.
 
 Nothing forms or breaks, so there is no reaction complex, product or IRC: the scan itself is the
-result (as in the rotational-barrier tool), the TS is optimised from its barrier point. The
-dihedral can be turned forwards (−180° → +180°), backwards (+180° → −180°) or both ways, the
-backward sweep starting where the forward one ended: where the two curves differ the relaxed
-scan followed different branches (hysteresis), and the lower of the two is the better estimate.
+result, as in the rotational-barrier tool. Nothing is optimised by itself: the user labels ground
+states and transition states on the curve and those are optimised (a barrier study). The
+dihedral is turned a full circle from the angle it has in the structure given: forwards (+step),
+backwards (−step) or both, both sweeps starting from that same structure. Where the two curves
+differ the relaxed scan followed different branches (hysteresis), and the lower of the two is the
+better estimate.
 """
 
 from __future__ import annotations
@@ -24,8 +26,34 @@ def is_rotation(o: dict) -> bool:
     return kind == "dihedral" and len(atoms) == 4 and not (o or {}).get("grid")
 
 
-def scan_range(direction: str) -> tuple[float, float]:
-    return (180.0, -180.0) if direction == "reverse" else (-180.0, 180.0)
+def start_angle(xyz: str, atoms: list[int]) -> float:
+    """The dihedral of the structure given (degrees, one decimal): where both sweeps start."""
+    a = compute._frame_dihedral(xyz, atoms)
+    return round(float(a), 1) if a is not None else -180.0
+
+
+def scan_range(direction: str, start: float = -180.0) -> tuple[float, float]:
+    """A full turn from `start`: up for forward (and both), down for reverse."""
+    return (start, start - 360.0) if direction == "reverse" else (start, start + 360.0)
+
+
+def back_spec(xyz: str, o: dict) -> dict:
+    """The backward sweep of a "both ways" rotation: the same structure, turned the other way."""
+    start = float(o.get("scan_start", -180.0))
+    return {
+        "kind": "xtb_scan",
+        "xyz": xyz,
+        "options": {
+            "atoms": o.get("atoms"),
+            "scan_start": start,
+            "scan_end": start - 360.0,
+            "scan_steps": o.get("scan_steps"),
+            "direction": "reverse",
+            "role": "scan_back",
+            "independent": True,
+            "bonds": [],
+        },
+    }
 
 
 def _angle_of(frame: dict) -> float | None:
@@ -33,59 +61,16 @@ def _angle_of(frame: dict) -> float | None:
     return float(a) if a is not None else None
 
 
-def candidates(scan: ComputeJob) -> list[int]:
-    """Ensemble frames to start the TS from: the barrier of the easier way round, then the
-    other maxima, highest first."""
-    r = scan.results or {}
-    frames = scan.ensemble or []
-    if not frames:
-        return []
-
-    def nearest(angle) -> int:
-        def gap(k):
-            a = _angle_of(frames[k])
-            if a is None:
-                return 1e9
-            d = abs(a - float(angle)) % 360
-            return min(d, 360 - d)
-
-        return min(range(len(frames)), key=gap)
-
-    out: list[int] = []
-    if r.get("ts_angle") is not None:
-        out.append(nearest(r["ts_angle"]))
-    for a in sorted(
-        r.get("maxima") or [],
-        key=lambda a: -frames[nearest(a)]["energy_eh"],
-    ):
-        k = nearest(a)
-        if k not in out:
-            out.append(k)
-    if not out:
-        out = [max(range(len(frames)), key=lambda k: frames[k]["energy_eh"])]
-    return out
-
-
 def start_back(scan: ComputeJob) -> ComputeJob | None:
-    """With direction "both": the backward sweep, from the last point of the forward one."""
+    """With direction "both", if the search did not start it with the forward sweep (it does
+    now): the backward sweep, from the structure the forward one started from."""
     from .finder import _base, _chain
 
     o = scan.options or {}
     if o.get("direction") != "both" or o.get("_back_started") or o.get("role") != "scan":
         return None
-    xyz = (scan.results or {}).get("sweep_end_xyz") or scan.result_xyz or scan.input_xyz
-    opts = {
-        "atoms": o.get("atoms"),
-        "scan_start": 180.0,
-        "scan_end": -180.0,
-        "scan_steps": o.get("scan_steps"),
-        "direction": "reverse",
-        "role": "scan_back",
-        "back_of": str(scan.id),
-        "independent": True,
-        "bonds": [],
-    }
-    spec = {"kind": "xtb_scan", "xyz": xyz, "options": opts}
+    spec = back_spec(scan.input_xyz, o)
+    spec["options"]["back_of"] = str(scan.id)
     _wf, jobs = _chain(scan.user, [spec], scan.title, _base(o))
     scan.options = {**o, "_back_started": True}
     scan.save(update_fields=["options"])
@@ -119,8 +104,13 @@ def summary(scan: ComputeJob | None, back: ComputeJob | None, ts: ComputeJob | N
     for p in fwd + bwd:
         a = round(((p["angle"] + 180) % 360) - 180)
         best[a] = min(best.get(a, p["energy_eh"]), p["energy_eh"])
+    so = scan.options or {}
+    bo = (back.options or {}) if back else {}
     out: dict = {
-        "direction": (scan.options or {}).get("direction") or "forward",
+        "direction": so.get("direction") or "forward",
+        # where each sweep started (older searches: −180° forwards, then +180° back)
+        "start": float(so.get("scan_start", -180.0)),
+        "back_start": float(bo.get("scan_start", 180.0)) if back else None,
         "forward": fwd,
         "back": bwd,
         "back_status": back.status if back else None,

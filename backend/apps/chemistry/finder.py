@@ -263,7 +263,12 @@ def after_scan(scan: ComputeJob) -> None:
         return
     rotation = finder_rotation.is_rotation(o)
     if rotation:
-        finder_rotation.start_back(scan)  # the backward sweep, when both ways were asked
+        # a rotation: the scan is the result. Nothing is optimised by itself: the user labels
+        # the ground states and TSs on the curve (a barrier study)
+        finder_rotation.start_back(scan)  # older searches: the backward sweep, if not started
+        scan.options = {**(scan.options or {}), "_ts_started": True}
+        scan.save(update_fields=["options"])
+        return
     else:
         # the scan's two ends, optimised: the reaction complex and the product (whatever the TS)
         finder_ends.start_ends(scan)
@@ -286,9 +291,6 @@ def after_scan(scan: ComputeJob) -> None:
             scan.save(update_fields=["options", "results"])
             return
         atoms = coords[0] if coords else atoms
-    elif rotation:
-        # a rotation: the barrier point of the easier way round (the circle has no ends)
-        cands = finder_rotation.candidates(scan)
     elif r.get("barrierless"):
         # downhill all the way: every "TS" from a sub-kcal bump ends in a floppy complex whose
         # two sides are the same structure, never the product

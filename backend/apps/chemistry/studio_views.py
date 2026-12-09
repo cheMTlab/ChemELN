@@ -1731,7 +1731,8 @@ class FinderSerializer(serializers.Serializer):
     follow_atoms = serializers.ListField(
         child=serializers.IntegerField(min_value=0), required=False, default=list, max_length=60
     )
-    # a rotation: −180° → +180° (forward), back (reverse), or forward then back (hysteresis)
+    # a rotation, a full turn from the angle drawn: up (forward), down (reverse), or both ways
+    # from the same structure (hysteresis)
     direction = serializers.ChoiceField(
         choices=["forward", "reverse", "both"], required=False, default="forward"
     )
@@ -1867,7 +1868,10 @@ def start_finder(request):
         )
     else:
         if approach == "dihedral":
-            start, end = finder_rotation.scan_range(d["direction"])
+            # a full turn from the angle the structure has, both sweeps from that structure
+            start, end = finder_rotation.scan_range(
+                d["direction"], finder_rotation.start_angle(xyz, atoms)
+            )
             scan = {
                 "atoms": atoms,
                 "scan_steps": d["steps"],
@@ -1912,6 +1916,7 @@ def start_finder(request):
                 if scan["pairs"][1]["start"] is None:
                     raise ValidationError({"grid": "Give the start and end of both bonds."})
         check_scan(scan, n)
+        back = approach == "dihedral" and d["direction"] == "both"
         specs.append(
             {
                 "kind": "xtb_scan",
@@ -1922,9 +1927,12 @@ def start_finder(request):
                     "auto_ts": True,
                     "independent": True,
                     "bonds": bonds,
+                    **({"_back_started": True} if back else {}),
                 },
             }
         )
+        if back:
+            specs.append(finder_rotation.back_spec(xyz, scan))
     wf, jobs = _chain(request.user, specs, title, "", base)
     for sp, j in zip(specs, jobs, strict=True):
         if sp.get("title"):
