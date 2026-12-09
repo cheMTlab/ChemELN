@@ -968,7 +968,12 @@ def original_request(jobs: list) -> dict | None:
     first = [j for j in jobs if not (j.options or {}).get("rescue")]
     scan = next((j for j in first if (j.options or {}).get("role") == "scan"), None)
     guess = next(
-        (j for j in first if (j.options or {}).get("role") == "ts" and j.kind == "xtb_ts"), None
+        (
+            j
+            for j in first
+            if j.kind == "xtb_ts" and (j.options or {}).get("role") in ("ts", "ts_rejected")
+        ),
+        None,
     )
     head = scan or guess
     if head is None:
@@ -1089,11 +1094,35 @@ def status(finder: str, user) -> dict:
         prod = (by_role.get("product") or [None])[-1]
         if prod and prod.status == "done" and prod.result_xyz:
             geoms["pc"] = prod.result_xyz
-    # the complex a search started from, when the IRC gave none
+    # a re-run from a scan point has no scan of its own: the search it came from has
+    parent = next(
+        (
+            (j.options or {}).get("reused_from")
+            for j in jobs
+            if (j.options or {}).get("reused_from")
+        ),
+        None,
+    )
+    if not by_role.get("scan") and parent and parent != finder:
+        borrowed = list(
+            ComputeJob.objects.filter(
+                options__finder=parent, options__role="scan", user=user, status="done"
+            ).order_by("created_at")
+        )
+        if borrowed:
+            by_role["scan"] = borrowed
+            stages["scan"] = [brief(j) for j in borrowed]
+    # the complex a search started from, and its product, when no IRC gave them
     scan = next((j for j in reversed(by_role.get("scan", [])) if j.ensemble), None)
-    rc_from = None
+    rc_from = pc_from = None
     if "rc" not in geoms and scan:
         geoms["rc"], rc_from = scan.ensemble[0]["xyz"], "scan"
+    done = not any(j.status not in ("done", "failed") for j in jobs)
+    if "pc" not in geoms and scan and done and not mech:
+        sr = scan.results or {}
+        k = sr.get("product_index", sr.get("min_index"))
+        if isinstance(k, int) and 0 < k < len(scan.ensemble):
+            geoms["pc"], pc_from = scan.ensemble[k]["xyz"], "scan"
     ts_r = (ts.results or {}) if ts else {}
     ts_ok = bool(ts) and ts_r.get("imaginary") == 1 and not ts_r.get("finder_note")
     return {
@@ -1117,6 +1146,7 @@ def status(finder: str, user) -> dict:
         "ts_id": str(ts.id) if ts else None,
         "ts_ok": ts_ok,
         "rc_from": rc_from,
+        "pc_from": pc_from,
         "request": original_request(jobs),
         "check": _check_summary(ts),
         "rc_fix": (ts.results or {}).get("rc_fix") if ts else None,

@@ -145,3 +145,34 @@ def test_the_product_of_a_squeezed_scan_is_the_bond_minimum(api, make_user, monk
     assert prod.input_xyz == frames[13]["xyz"]
     st = finder.status(fid, scan.user)
     assert st["rc_from"] == "scan" and not st["ts_ok"]
+
+
+def test_a_failed_rerun_from_a_scan_point_keeps_its_scan(make_user):
+    u = make_user()
+    frames = [{"energy_eh": -37.5 + e / 627.5, "xyz": xyz(-(3.7 - 0.121 * k))}
+              for k, e in enumerate(XAT)]  # fmt: skip
+    ComputeJob.objects.create(
+        user=u, kind="xtb_scan", status="done", ensemble=frames,
+        results={"min_index": 13, "ts_candidates": [19]},
+        options={"finder": "f-old", "role": "scan", "atoms": [5, 0], "bonds": [[5, 0]]},
+    )  # fmt: skip
+    ComputeJob.objects.create(
+        user=u, kind="xtb_hess", status="done", input_xyz=xyz(-9),
+        options={"finder": "f-new", "role": "reactant", "reused_from": "f-old"},
+    )  # fmt: skip
+    # the first TS attempt was rejected (its role renamed), the rescue ended in a minimum too
+    ComputeJob.objects.create(
+        user=u, kind="xtb_ts", status="done", input_xyz=frames[19]["xyz"],
+        results={"imaginary": 0}, options={"finder": "f-new", "role": "ts_rejected",
+                                           "ts_coordinate": [5, 0]},
+    )  # fmt: skip
+    ComputeJob.objects.create(
+        user=u, kind="xtb_ts", status="done", input_xyz=frames[19]["xyz"],
+        result_xyz=frames[18]["xyz"], results={"imaginary": 0, "finder_note": "No more."},
+        options={"finder": "f-new", "role": "ts", "rescue": 1},
+    )  # fmt: skip
+    st = finder.status("f-new", u)
+    assert st["request"] and st["request"]["approach"] == "direct"
+    assert st["stages"]["scan"] and not st["ts_ok"]
+    assert st["geometries"]["rc"] == frames[0]["xyz"] and st["rc_from"] == "scan"
+    assert st["geometries"]["pc"] == frames[13]["xyz"] and st["pc_from"] == "scan"

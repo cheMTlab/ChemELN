@@ -384,7 +384,7 @@ export type { FinderRequest }
 type PairState = { atoms: number[]; change: string; distance: number }
 type Check = { rc_bonded: PairState[]; rc_bonded_before: PairState[]; intermediate: PairState[]; extra_rc: { atoms: number[]; change: string }[]; extra_pc: { atoms: number[]; change: string }[]; pc_fragments: number | null }
 type Status = {
-  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null
+  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null; pc_from?: string | null
   rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null
   check?: Check | null; rc_fix?: { status: 'running' | 'done' | 'failed'; note?: string; auto?: boolean } | null; next_step?: NextStep | null
 }
@@ -457,7 +457,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       )}
       {(geo.rc || geo.ts || geo.pc) && (
         <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
-          {([['rc', rcLabel], ['ts', tsLabel], ['pc', 'Product']] as const).map(([k, l]) => (
+          {([['rc', rcLabel], ['ts', tsLabel], ['pc', q.data?.pc_from === 'scan' ? 'Product (lowest scan point, not optimised)' : 'Product']] as const).map(([k, l]) => (
             <Card key={k} withBorder padding="xs" radius="lg">
               <Text fw={600} mb={4} c={k === 'ts' && tsBad ? 'orange' : undefined}>{l}</Text>
               {k === 'ts' && ts.data?.files?.['normal-modes.g98.out'] && geo.ts
