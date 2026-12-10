@@ -28,6 +28,7 @@ class NotebookSerializer(serializers.ModelSerializer):
     experiment_count = serializers.IntegerField(read_only=True, default=0)
     campaign_count = serializers.IntegerField(read_only=True, default=0)
     last_entry = serializers.DateTimeField(read_only=True, default=None)
+    can_write = serializers.SerializerMethodField()
 
     class Meta:
         model = Notebook
@@ -47,8 +48,16 @@ class NotebookSerializer(serializers.ModelSerializer):
             "experiment_count",
             "campaign_count",
             "last_entry",
+            "can_write",
             "created_at",
         ]
+
+    def get_can_write(self, obj) -> bool:
+        """May the requester add entries (owner or PI, book not archived)?"""
+        from .permissions import can_write_notebook
+
+        request = self.context.get("request")
+        return bool(request and can_write_notebook(request.user, obj))
 
     def validate_prefix(self, v):
         v = (v or "").upper().strip()
@@ -111,6 +120,21 @@ class ProjectSerializer(GroupWritableMixin, serializers.ModelSerializer):
 
 
 class TemplateSerializer(serializers.ModelSerializer):
+    def validate_group(self, group):
+        user = self.context["request"].user
+        if group is None:
+            if not user.is_staff:
+                raise serializers.ValidationError("Choose the group this template is for.")
+            return group  # instance-wide template
+        if group.id not in writable_group_ids(user):
+            raise serializers.ValidationError("You are not a member of this group.")
+        return group
+
+    def validate(self, attrs):
+        if not self.instance and "group" not in attrs and not self.context["request"].user.is_staff:
+            raise serializers.ValidationError({"group": "Choose the group this template is for."})
+        return attrs
+
     class Meta:
         model = ExperimentTemplate
         fields = ["id", "group", "name", "kind", "aim", "procedure", "components"]
@@ -318,6 +342,7 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
         source="witnessed_by.display_name", read_only=True, default=""
     )
     is_locked = serializers.BooleanField(read_only=True)
+    can_write = serializers.SerializerMethodField()
     components = ComponentSerializer(many=True, read_only=True)
     attachments = AttachmentSerializer(many=True, read_only=True)
     comments = CommentSerializer(many=True, read_only=True)
@@ -362,6 +387,7 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
             "completed_on",
             "inventory_deducted",
             "is_locked",
+            "can_write",
             "signed_by_name",
             "signed_at",
             "witnessed_by_name",
@@ -388,6 +414,14 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
 
             data["reaction_rxn"] = rxn_from_smiles(data["reaction_smiles"])  # older records
         return data
+
+    def get_can_write(self, obj) -> bool:
+        """May the requester change this entry (owner or PI, lab book not archived)?
+        Signed entries are still `can_write`; `is_locked` says what is frozen."""
+        from .permissions import can_write_experiment
+
+        request = self.context.get("request")
+        return bool(request and can_write_experiment(request.user, obj))
 
     def validate_rating(self, value):
         if value is not None and not 1 <= value <= 5:

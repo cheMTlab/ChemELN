@@ -60,10 +60,10 @@ def recalculate(
     Rules (as chemists do it on paper):
     * In every step the limiting reactant sets the scale: its mmol comes from what was typed
       (mass, volume or mmol), or from the previous step's product when it is carried over.
-    * Every other row with equivalents gets mmol = scale Ã— eq; mass = mmol Ã— MW / purity;
+    * Every other row with equivalents gets mmol = scale × eq; mass = mmol × MW / purity;
       volume = mass / density, or mmol / molarity for solutions.
     * When an amount is typed for any other row, its equivalents are worked out instead.
-    * Products: theoretical mmol = scale Ã— eq (default 1); yield = actual mass / theoretical.
+    * Products: theoretical mmol = scale × eq (default 1); yield = actual mass / theoretical.
     """
     # query afresh: the experiment may carry a prefetched (stale) component list
     rows = list(ReactionComponent.objects.filter(experiment=experiment))
@@ -184,7 +184,7 @@ def fill_from_compound(c: ReactionComponent) -> None:
 
 
 def _parse_molarity(text: str) -> float | None:
-    """'1.0 M in THF' â†’ 1.0"""
+    """'1.0 M in THF' → 1.0"""
     import re
 
     m = re.search(r"(\d+(?:[.,]\d+)?)\s*M\b", text)
@@ -195,7 +195,7 @@ def _parse_molarity(text: str) -> float | None:
 
 
 def parse_reaction(text: str) -> tuple[list[str], list[str], list[str]]:
-    """RXN block or reaction SMILES â†’ (reactant SMILES, agent SMILES, product SMILES)."""
+    """RXN block or reaction SMILES → (reactant SMILES, agent SMILES, product SMILES)."""
     text = rdkit_utils.unwrap(text or "")
     try:
         if "$RXN" in text:

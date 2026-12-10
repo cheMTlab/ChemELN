@@ -30,6 +30,20 @@ def can_write_experiment(user, exp: Experiment) -> bool:
     return exp.group_id in writable_group_ids(user)
 
 
+def readable_experiment_ids(user):
+    """Experiments the user may read: their groups, minus other people's private lab books.
+    For filtering rows that hang off an experiment (reagent rows, files, comments)."""
+    from django.db.models import Q
+
+    if user.is_staff:
+        return Experiment.objects.values("id")
+    return Experiment.objects.filter(
+        Q(notebook__isnull=True)
+        | Q(notebook__in=readable_notebook_filter(Notebook.objects.all(), user)),
+        group__in=visible_group_ids(user),
+    ).values("id")
+
+
 def readable_notebook_filter(qs, user):
     """Restrict a Notebook queryset (or `notebook__` lookups) to what the user may read."""
     if user.is_staff:

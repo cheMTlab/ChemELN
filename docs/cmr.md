@@ -27,3 +27,5 @@ Hazard statements come from the compound record (filled in from PubChem or by ha
 **Print** produces a clean page with signature lines for the employee and the safety officer. **CSV** downloads the same data for the safety office's archive.
 
 API: `GET /api/safety/cmr-report/?user=<id>&from=YYYY-MM-DD&to=YYYY-MM-DD&cat2=1&export=csv` and `GET /api/safety/cmr-people/`.
+
+People who have left (deactivated accounts) stay in the record for as long as it must be kept. They are marked *left* in the people list, which only shows them if they ever handled a CMR substance.

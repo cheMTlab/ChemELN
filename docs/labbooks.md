@@ -1,7 +1,7 @@
 # Lab books, cloning and screening a reaction
 
 ## Lab books for every researcher
-Each researcher writes in their own **lab book**. Entries are numbered with the book's prefix, for example `MR-0001`, `MR-0002`.
+Each researcher writes in their own **lab book**. Entries are numbered with the book's prefix, for example `MR-1`, `MR-2` (a book can start at another number).
 
 - **Setting up a student**: PIs, group admins and user managers choose **Lab books → New lab book / student**. One step does three things:
   - creates the account, if it does not exist yet, with a temporary password that is shown once;
@@ -17,7 +17,7 @@ On an entry, **Clone** offers:
 - **Repeat with changes**: a scale factor; new temperature, time, atmosphere or solvent; new equivalents for any reagent; or a reagent replaced by another compound.
 - **Series**: one new entry per value of a single parameter, for example temperature 40/60/80/100 °C.
 
-Every clone links back to its parent ("cloned from MR-0003").
+Every clone links back to its parent ("cloned from MR-3").
 
 ## Screening a reaction from the lab book
 **Screen this reaction** suggests variables from the entry: temperature, time, the equivalents of each reagent, catalyst loading and solvent choice, with ranges around the current values. Then:

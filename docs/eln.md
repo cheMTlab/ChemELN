@@ -1,7 +1,7 @@
 # Lab notebook (ELN)
 
 ## Structure
-**Projects** group the **experiments** of a research group. Each experiment gets a notebook code made of the author's initials and a number (`AB-0042`). The code goes on labels, sample vials and the products the experiment creates.
+**Projects** group the **experiments** of a research group. Each experiment gets a notebook code made of the author's initials and a number (`AB-42`, no leading zeros). The code goes on labels, sample vials and the products the experiment creates.
 
 ## A synthesis, step by step
 1. **New experiment.** Pick the group and project. Optionally start from a **template** (for example "Fischer esterification") that pre-fills the procedure and reagent rows.
@@ -27,7 +27,7 @@
    **Pick-up round.** Once the bottles are chosen, *Pick-up round* puts them on your phone (*Send to my phone*: it appears on the phone home and under the bell) or starts it here (*Start here*); the phone app can also start it from *Your experiments*. Each bottle gets its own card: what to take, its label code, building › floor › lab › cabinet and shelf, and the lab plan with the cabinet lit up and the way from the last stop. Swipe right (or tap *Picked*) and the bottle shows "in use by you"; swipe left (*Not found*) and it goes on the list at the end, with other bottles of the same compound and a *Mark missing* button. Scanning the label also counts as picked, and warns when it is the wrong bottle. *Undo* takes back the last swipe.
 
    When the lab maps are set up (cabinets drawn and linked to their inventory places, see [Lab maps](labs.md)), the cards come in the order that walks least: map by map (building, floor, lab), cabinets ordered by distance from where you come in (your own bench when it is on that map, else the door), bottles in the same cabinet together. Places with no map come last. Without maps the cards follow the reaction table.
-5. **Deduct from inventory** once you have weighed everything out. The used amounts are booked out of the bottles, once per row, and logged in each bottle's history.
+5. **Bottles are booked out automatically.** As soon as a row has a bottle and an amount, that amount is taken out of the bottle and logged in its history. Change the amount and the booking follows; unlink the bottle or remove the row and the amount goes back. Once you enter what you really used (see *At the bench*), that is what is booked. The **Inventory** card shows how many bottles are booked; **Book out used amounts** only re-checks them (for example after a bottle was emptied elsewhere).
 6. **Results.** Enter the isolated mass to get the yield, corrected for purity. Choose **To inventory** to register the product as a new barcoded container. Its lot number is the notebook code.
 7. **Procedure, observations, work-up, conclusion.** Write these in free text.
 8. **Attachments.** Upload NMR, MS, HPLC and other files. Each file is stored with its SHA-256 checksum.
@@ -35,7 +35,7 @@
 
 ## At the bench
 The ⚙ button of each reagent row also records what really happened:
-- **Mass actually used / volume actually added.** A badge on the row shows the deviation from the plan, e.g. "used 352 mg (+3 %)", and the equivalents actually used. **Book out used amounts** takes these values, not the plan.
+- **Mass actually used / volume actually added.** A badge on the row shows the deviation from the plan, e.g. "used 352 mg (+3 %)", and the equivalents actually used. The bottle is then booked for these values, not the plan.
 - **Gross − tare** helper for weighing by difference.
 - **How it was added**, e.g. "dropwise over 30 min at 0 °C".
 

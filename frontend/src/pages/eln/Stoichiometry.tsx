@@ -154,10 +154,10 @@ function Details({ c, editable, save, remove, find }: { c: Component; editable: 
       <Popover.Dropdown>
         <Stack gap="xs">
           <SimpleGrid cols={2} spacing="xs">
-            <NumberInput size="xs" label="Molar mass (g/mol)" hideControls disabled={!editable} defaultValue={c.mw ?? ''} onBlur={(e) => save({ mw: e.currentTarget.value ? Number(e.currentTarget.value) : null })} />
-            <NumberInput size="xs" label="Density (g/mL)" hideControls disabled={!editable} defaultValue={c.density ?? ''} onBlur={(e) => save({ density: e.currentTarget.value ? Number(e.currentTarget.value) : null })} />
-            <NumberInput size="xs" label="Solution (mol/L)" hideControls disabled={!editable} defaultValue={c.molarity ?? ''} onBlur={(e) => save({ molarity: e.currentTarget.value ? Number(e.currentTarget.value) : null })} />
-            <NumberInput size="xs" label="Purity (%)" hideControls disabled={!editable} defaultValue={c.purity ?? ''} onBlur={(e) => save({ purity: e.currentTarget.value ? Number(e.currentTarget.value) : null })} />
+            <NumberInput size="xs" label="Molar mass (g/mol)" hideControls disabled={!editable} defaultValue={c.mw ?? ''} onBlur={(e) => { const v = e.currentTarget.value ? Number(e.currentTarget.value) : null; if (v !== (c.mw ?? null)) save({ mw: v }) }} />
+            <NumberInput size="xs" label="Density (g/mL)" hideControls disabled={!editable} defaultValue={c.density ?? ''} onBlur={(e) => { const v = e.currentTarget.value ? Number(e.currentTarget.value) : null; if (v !== (c.density ?? null)) save({ density: v }) }} />
+            <NumberInput size="xs" label="Solution (mol/L)" hideControls disabled={!editable} defaultValue={c.molarity ?? ''} onBlur={(e) => { const v = e.currentTarget.value ? Number(e.currentTarget.value) : null; if (v !== (c.molarity ?? null)) save({ molarity: v }) }} />
+            <NumberInput size="xs" label="Purity (%)" hideControls disabled={!editable} defaultValue={c.purity ?? ''} onBlur={(e) => { const v = e.currentTarget.value ? Number(e.currentTarget.value) : null; if (v !== (c.purity ?? null)) save({ purity: v }) }} />
           </SimpleGrid>
           <Select size="xs" label="Role" data={ROLE_OPTIONS} value={c.role} disabled={!editable} onChange={(r) => r && save({ role: r as ComponentRole })} />
           <Text size="xs" fw={600} mt={4}>At the bench</Text>
@@ -170,13 +170,13 @@ function Details({ c, editable, save, remove, find }: { c: Component; editable: 
           {c.container_barcode ? (
             <Group justify="space-between">
               <Text size="xs">Bottle <Text span ff={MONO}>{c.container_barcode}</Text> · {c.consumed ? 'booked out' : `${c.container_left} left`}</Text>
-              {editable && !c.consumed && <Anchor size="xs" onClick={() => save({ container: null })}>unlink</Anchor>}
+              {editable && <Tooltip label={c.consumed ? 'The booked amount goes back to the bottle' : 'Keep the row, without a bottle'}><Anchor size="xs" onClick={() => save({ container: null })}>unlink</Anchor></Tooltip>}
             </Group>
           ) : (
             editable && <Button size="xs" variant="light" leftSection={<IconBox size={14} />} onClick={find}>Pick a bottle from the inventory</Button>
           )}
-          {editable && !c.consumed && (
-            <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={remove}>Remove from reaction</Button>
+          {editable && (
+            <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={remove} title={c.consumed ? 'The booked amount goes back to the bottle' : undefined}>Remove from reaction</Button>
           )}
         </Stack>
       </Popover.Dropdown>
@@ -226,7 +226,7 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
           {!c.container && editable && !c.from_previous && (
             <Anchor size="11px" onClick={() => setPicking({ role: c.role, link: c })}>pick a bottle</Anchor>
           )}
-          {(c.used_mass_mg || c.used_volume_ml) && <UsedBadge c={c} />}
+          {c.used_mass_mg || c.used_volume_ml ? <UsedBadge c={c} /> : null}
           {c.addition && <Text size="11px" c="dimmed" fs="italic">{c.addition}</Text>}
           {c.phys?.bp != null && (
             <Tooltip label={c.phys.bp_pressure_mbar ? `at ${c.phys.bp_pressure_mbar} mbar` : 'at atmospheric pressure'}>

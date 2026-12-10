@@ -6,6 +6,7 @@ from rest_framework import serializers, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
 
 from apps.accounts.models import Capability
@@ -32,8 +33,22 @@ def _visible(qs, user, biosafety=False):
     return qs.filter(group__in=visible_group_ids(user))
 
 
+class BioGroupPermission(GroupScopedPermission):
+    """Group-scoped, and biosafety officers may open (not change) every group's strains and
+    plasmids: the list already shows them, so the detail page must open too."""
+
+    def has_object_permission(self, request, view, obj):
+        if (
+            request.method in SAFE_METHODS
+            and getattr(view, "biosafety", False)
+            and request.user.has_capability(Capability.BIOSAFETY_OFFICER)
+        ):
+            return True
+        return super().has_object_permission(request, view, obj)
+
+
 class _GroupViewSet(viewsets.ModelViewSet):
-    permission_classes = [GroupScopedPermission]
+    permission_classes = [BioGroupPermission]
     model = None
     search_fields: tuple = ()
     biosafety = True
