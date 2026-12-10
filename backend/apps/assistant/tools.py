@@ -136,7 +136,8 @@ _OPS = {
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
     ast.Div: operator.truediv,
-    ast.Pow: operator.pow,
+    # in floating point: an integer power such as 9**9**9 would take the server hours
+    ast.Pow: lambda a, b: math.pow(a, b),
     ast.USub: operator.neg,
     ast.UAdd: operator.pos,
     ast.Mod: operator.mod,
@@ -475,7 +476,7 @@ def t_compare_prices(a, user):
 def t_structure_search(a, user):
     from apps.chemistry import search
     from apps.chemistry.models import Compound
-    from apps.inventory.models import Container
+    from apps.inventory.views import visible_containers
 
     smi = a.get("smiles", "")
     qs = Compound.objects.all()
@@ -487,9 +488,12 @@ def t_structure_search(a, user):
         hits = list(search.substructure_filter(qs, smi)[:10])
     out = []
     for c in hits:
-        stock = Container.objects.filter(
-            compound=c, status__in=USABLE_STATUSES, trashed_at__isnull=True
-        ).count()
+        # only bottles this user may see (inventory visibility can be per group)
+        stock = (
+            visible_containers(user)
+            .filter(compound=c, status__in=USABLE_STATUSES, trashed_at__isnull=True)
+            .count()
+        )
         out.append({"name": c.name, "cas": c.cas, "smiles": c.smiles, "bottles_in_stock": stock})
     return {"matches": out}
 

@@ -199,3 +199,13 @@ def test_lookup_stocktake_and_dashboard(api, setup, group, compound, lab):
     assert c2.status == "missing" and c3.location == lab["shelf"]
     d = api.get("/api/dashboard/").json()
     assert set(d["counts"]) >= {"my_open", "to_sign", "to_witness", "orders_to_approve", "inbox"}
+
+
+def test_pi_cannot_move_instrument_to_another_group(api, setup, group):
+    from apps.orgs.models import ResearchGroup
+
+    other = ResearchGroup.objects.create(department=group.department, name="Other Lab")
+    url = f"/api/instruments/{setup['instrument']['id']}/"
+    assert api.patch(url, {"group": str(other.id)}, format="json").status_code == 403
+    assert api.patch(url, {"group": None}, format="json").status_code == 403  # shared: staff only
+    assert api.patch(url, {"name": "Bruker 400 MHz"}, format="json").status_code == 200

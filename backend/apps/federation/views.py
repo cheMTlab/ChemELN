@@ -122,6 +122,9 @@ def catalogue_results(q: str, limit: int = 50) -> list[dict]:
 @permission_classes([permissions.AllowAny])
 def catalogue(request):
     """Called by partner instances: which shared chemicals match `q` (no locations/barcodes)."""
+    if not settings.CHEMTLAB.get("ALLOW_FEDERATION"):
+        # turning federation off must stop answering partners too, not only asking them
+        raise exceptions.PermissionDenied("Federation is not enabled on this instance.")
     if getattr(request, "partner", None) is None:
         raise exceptions.NotAuthenticated("Partner token required.")
     q = (request.query_params.get("q") or "").strip()

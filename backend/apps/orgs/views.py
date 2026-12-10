@@ -85,19 +85,40 @@ class MembershipViewSet(
 
     def perform_update(self, serializer):
         self._guard_admin_escalation(serializer.validated_data.get("role"))
+        self._guard_admin_target(serializer.instance)
         serializer.save()
 
     def perform_create(self, serializer):
         self._guard_admin_escalation(serializer.validated_data.get("role"))
+        # adding someone who is already in the group changes their role
+        existing = Membership.objects.filter(
+            group=self.get_group(), user=serializer.validated_data["user_email"]
+        ).first()
+        self._guard_admin_target(existing)
         serializer.save()
+
+    def perform_destroy(self, instance):
+        self._guard_admin_target(instance)
+        instance.delete()
+
+    def _can_manage_admins(self) -> bool:
+        return self._is_user_manager() or has_group_role(
+            self.request.user, self.get_group(), Role.ADMIN
+        )
 
     def _guard_admin_escalation(self, role):
         """Only group admins (or staff) may grant the admin role."""
-        if role == Role.ADMIN and not (
-            self._is_user_manager()
-            or has_group_role(self.request.user, self.get_group(), Role.ADMIN)
-        ):
+        if role == Role.ADMIN and not self._can_manage_admins():
             raise PermissionDenied("Only group admins can grant the admin role.")
+
+    def _guard_admin_target(self, membership):
+        """A PI cannot demote or remove the group's admins."""
+        if (
+            membership is not None
+            and membership.role == Role.ADMIN
+            and not self._can_manage_admins()
+        ):
+            raise PermissionDenied("Only group admins can change or remove another admin.")
 
     def _is_user_manager(self) -> bool:
         user = self.request.user

@@ -31,7 +31,16 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
   }
   const res = await fetch(path, { ...init, method, headers, credentials: 'same-origin' })
   const text = await res.text()
-  const body = text ? JSON.parse(text) : null
+  let body: unknown = null
+  if (text) {
+    try {
+      body = JSON.parse(text)
+    } catch {
+      // an HTML error page (server error, proxy timeout, upload too large): keep the status
+      if (!res.ok) throw new ApiError(res.status, { detail: `The server answered ${res.status} ${res.statusText}`.trim() })
+      throw new ApiError(res.status, { detail: 'The server sent an answer that is not JSON.' })
+    }
+  }
   if (!res.ok) throw new ApiError(res.status, body)
   return body as T
 }

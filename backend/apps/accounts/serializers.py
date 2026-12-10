@@ -1,5 +1,6 @@
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from apps.orgs.models import Membership
 
@@ -121,6 +122,18 @@ class UserAdminSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         request = self.context["request"]
+        target = self.instance
+        # a user manager who is not an administrator must not take over an administrator's
+        # or the distributor's account (new password or email, then sign in as them)
+        if (
+            target
+            and target != request.user
+            and (target.is_staff or Capability.ROOT in (target.capabilities or []))
+            and not request.user.is_staff
+        ):
+            raise PermissionDenied(
+                "Only instance administrators can change an administrator's or root's account."
+            )
         if self.instance and self.instance == request.user and attrs.get("is_active") is False:
             raise serializers.ValidationError({"is_active": "You cannot deactivate yourself."})
         return attrs

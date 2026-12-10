@@ -41,7 +41,7 @@ Root (the organisation distributing CheMTlab) picks the **set-up profile** under
 - Teams as groups, departments as sites or business units.
 - Cost centres with budgets on orders, central purchasing, safety officers, lab managers per site.
 - SSO is expected; administrators manage users and capabilities, root only branding and the profile.
-- Daily backups with a restore test (`chemtlab backup verify`), off-site copy.
+- Daily backups with a restore test (`./chemtlab backup --verify`), off-site copy.
 
 ## Who can do what at instance level
 - **Administrators** (staff): users, capabilities, order limits, backups, announcements; they can read the Django admin.

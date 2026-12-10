@@ -11,7 +11,10 @@ from apps.inventory.models import Container
 pytestmark = pytest.mark.django_db
 
 
-def test_partner_catalogue_shares_only_opted_in_groups(api, make_user, group, compound, lab):
+def test_partner_catalogue_shares_only_opted_in_groups(
+    api, make_user, group, compound, lab, settings
+):
+    settings.CHEMTLAB = {**settings.CHEMTLAB, "ALLOW_FEDERATION": True}
     admin = make_user("root@example.org", is_staff=True)
     api.force_authenticate(admin)
     r = api.post(
@@ -37,6 +40,9 @@ def test_partner_catalogue_shares_only_opted_in_groups(api, make_user, group, co
     assert partner.get(
         "/api/federation/catalogue/", {"q": "ethanol"}, HTTP_AUTHORIZATION="Partner nope"
     ).status_code in (401, 403)
+    # switched off: partners get nothing, even with a valid token
+    settings.CHEMTLAB = {**settings.CHEMTLAB, "ALLOW_FEDERATION": False}
+    assert partner.get("/api/federation/catalogue/", {"q": "64-17-5"}, **hdr).status_code == 403
 
 
 def test_federated_search(api, make_user, settings, monkeypatch):

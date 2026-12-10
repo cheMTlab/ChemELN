@@ -1,5 +1,5 @@
 import { ActionIcon, Alert, Anchor, Badge, Button, Card, Checkbox, Code, Group, Modal, PasswordInput, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
-import { IconRefresh, IconSearch, IconTrash, IconWorld } from '@tabler/icons-react'
+import { IconKey, IconRefresh, IconSearch, IconTrash, IconWorld } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
@@ -54,6 +54,14 @@ function Partners() {
   })
   const toggle = useMutation({ mutationFn: (p: Partner) => patch(`/api/federation/partners/${p.id}/`, { is_active: !p.is_active }), onSuccess: refresh, onError: notifyError })
   const remove = useMutation({ mutationFn: (p: Partner) => del(`/api/federation/partners/${p.id}/`), onSuccess: refresh, onError: notifyError })
+  // their token usually arrives after the partner was added (each side adds the other first)
+  const [tokenFor, setTokenFor] = useState<Partner | null>(null)
+  const [theirToken, setTheirToken] = useState('')
+  const setToken = useMutation({
+    mutationFn: () => patch(`/api/federation/partners/${tokenFor!.id}/`, { outbound_token: theirToken.trim() }),
+    onSuccess: () => { notifyOk('Their token saved'); setTokenFor(null); setTheirToken(''); refresh() },
+    onError: notifyError,
+  })
   return (
     <Card>
       <Text fw={600} mb={4}>Partner institutions</Text>
@@ -72,6 +80,7 @@ function Partners() {
               <Table.Td><Checkbox checked={p.is_active} onChange={() => toggle.mutate(p)} /></Table.Td>
               <Table.Td>
                 <Group gap={4} justify="flex-end">
+                  <Tooltip label={p.has_outbound_token ? 'Replace their token' : 'Paste their token'}><ActionIcon variant="subtle" color="gray" onClick={() => { setTheirToken(''); setTokenFor(p) }}><IconKey size={16} /></ActionIcon></Tooltip>
                   <Tooltip label="New token for them"><ActionIcon variant="subtle" color="gray" onClick={() => rotate.mutate(p)}><IconRefresh size={16} /></ActionIcon></Tooltip>
                   <ActionIcon variant="subtle" color="red" onClick={() => window.confirm(`Remove ${p.name}?`) && remove.mutate(p)}><IconTrash size={16} /></ActionIcon>
                 </Group>
@@ -87,6 +96,11 @@ function Partners() {
         <PasswordInput label="Their token (optional)" value={form.outbound_token} onChange={(e) => setForm({ ...form, outbound_token: e.target.value })} />
         <Button onClick={() => add.mutate()} loading={add.isPending} disabled={!form.name || !form.url}>Add</Button>
       </Group>
+      <Modal opened={!!tokenFor} onClose={() => setTokenFor(null)} title={`Their token for ${tokenFor?.name}`}>
+        <Text size="sm" mb="xs">Paste the token {tokenFor?.name}'s administrator gave you. CheMTlab sends it when it asks them for shared stock.</Text>
+        <PasswordInput label="Their token" value={theirToken} onChange={(e) => setTheirToken(e.target.value)} data-autofocus />
+        <Button mt="md" fullWidth onClick={() => setToken.mutate()} loading={setToken.isPending} disabled={!theirToken.trim()}>Save</Button>
+      </Modal>
       <Modal opened={!!shown} onClose={() => setShown(null)} title={`Token for ${shown?.name}`}>
         <Text size="sm" mb="xs">Send this to the partner's administrator over a safe channel. It will not be shown again.</Text>
         <Code block>{shown?.token}</Code>

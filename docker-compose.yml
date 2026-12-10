@@ -7,8 +7,13 @@ x-backend: &backend
   image: ghcr.io/chemtlab/chemtlab-backend:${CHEMTLAB_VERSION:-latest}
   env_file: .env
   restart: unless-stopped
+  environment:
+    # the readable lab-book/inventory zips from Settings → Backups; a subfolder of the backup
+    # folder on the host, so they sit next to the restic snapshots (and on the NAS)
+    CHEMTLAB_BACKUP_DIR: /data/backups
   volumes:
     - media:/data/media
+    - ${CHEMTLAB_BACKUP_DIR:-./backups}/app:/data/backups
     # Optional xtb/CREST binaries for local semi-empirical jobs (see .env.example)
     - ./compute/bin:/opt/compute/bin:ro
   depends_on:
@@ -48,6 +53,7 @@ services:
     # -B also runs the scheduler (daily reminder digest)
     command: ["celery", "-A", "chemtlab", "worker", "-B", "--loglevel=info"]
     environment:
+      CHEMTLAB_BACKUP_DIR: /data/backups
       CHEMTLAB_SKIP_MIGRATE: "true"
 
   web:

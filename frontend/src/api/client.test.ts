@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { availableEditors, createEditor, registerEditor } from '../chem/editor'
-import { getCookie } from './client'
+import { api, ApiError, getCookie } from './client'
 
 describe('getCookie', () => {
   it('reads a cookie by name', () => {
@@ -24,5 +24,20 @@ describe('structure editor registry', () => {
     expect(availableEditors()).toContain('ketcher')
     const editor = await createEditor('marvinjs', document.createElement('div'))
     expect(await editor.getSmiles()).toBe('c1ccccc1')
+  })
+})
+
+describe('api', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('turns an HTML error page into an ApiError with the status', async () => {
+    vi.stubGlobal('fetch', async () => new Response('<html>Bad Gateway</html>', { status: 502, statusText: 'Bad Gateway' }))
+    const err = await api('/api/x/').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect((err as ApiError).status).toBe(502)
+  })
+  it('passes JSON error bodies through', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{"detail":"no"}', { status: 403 }))
+    const err = (await api('/api/x/').catch((e: unknown) => e)) as ApiError
+    expect(err.body).toEqual({ detail: 'no' })
   })
 })

@@ -125,6 +125,9 @@ class InstrumentViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         self._check(serializer.instance.group)
+        if "group" in serializer.validated_data:
+            # moving it hands its files to the new group: the user must manage that one too
+            self._check(serializer.validated_data["group"])
         serializer.save()
 
     def perform_destroy(self, instance):
