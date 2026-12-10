@@ -6,7 +6,7 @@
 ## A synthesis, step by step
 1. **New experiment.** Pick the group and project. Optionally start from a **template** (for example "Fischer esterification") that pre-fills the procedure and reagent rows.
 2. **Draw the reaction** in the structure editor, or paste a reaction SMILES (`A.B>>C`). Reactants and products become rows of the stoichiometry table, with molar masses calculated by RDKit.
-3. **Set the scale** on the limiting reagent by entering its mass, volume or mmol. For every other row, type whatever you know: **equivalents, mmol, mass or volume**. CheMTlab works out the rest from molar mass, density, purity and molarity:
+3. **Set the scale** on the limiting reagent by entering its mass, volume or mmol. The first starting material (or the one carried over from the previous step) is marked *limiting*; choose **make limiting** on another starting material to change it. For every other row, type whatever you know: **equivalents, mmol, mass or volume**. CheMTlab works out the rest from molar mass, density, purity and molarity:
    - typing equivalents fills in mmol, mass and volume;
    - typing a mass, volume or mmol works out the equivalents. For example, "I weighed 276 mg of K₂CO₃" becomes 2.0 equiv;
    - for solutions, volume comes from molarity, e.g. "1.0 M in THF";

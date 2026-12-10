@@ -262,7 +262,7 @@ export default function ExperimentPage() {
           <Section
             id="reaction"
             title={nSteps > 1 ? `Reaction · ${nSteps} steps` : 'Reaction'}
-            subtitle={limiting?.mmol ? `Scale: ${fmt(limiting.mmol, 3)} mmol of ${limiting.name}` : 'Draw the reaction: reagents and products are filled in from the drawing.'}
+            subtitle={limiting?.mmol ? `Scale: ${fmt(limiting.mmol, 3)} mmol of ${limiting.name}` : limiting ? `Enter the mass, volume or mmol of ${limiting.name || 'the limiting reagent'} to set the scale.` : 'Draw the reaction, or add starting materials from the inventory.'}
           >
             <ReactionSteps
               e={e}

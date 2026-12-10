@@ -154,3 +154,31 @@ def test_entry_and_book_say_who_can_write(api, book):
     api.force_authenticate(book["colleague"])
     assert api.get(f"/api/experiments/{exp}/").json()["can_write"] is False
     assert api.get(f"/api/notebooks/{nb}/").json()["can_write"] is False
+
+
+def test_table_first_reaction_gets_a_limiting_reagent(api, book):
+    """Built row by row (no drawing): the first starting material sets the scale."""
+    api.force_authenticate(book["student"])
+    exp, acid = book["exp"]["id"], book["row"]["id"]
+
+    def add(**body):
+        res = api.post("/api/reaction-components/", {"experiment": exp, **body}, format="json")
+        assert res.status_code == 201, res.json()
+        return res.json()["id"]
+
+    def rows():
+        return {c["id"]: c for c in api.get(f"/api/experiments/{exp}/").json()["components"]}
+
+    thf = add(role="solvent", name="THF", smiles="C1CCOC1", volume_ml=10)
+    etoh = add(role="reactant", name="ethanol", smiles="CCO", equivalents=2)
+    assert rows()[acid]["is_limiting"] and not rows()[thf]["is_limiting"]
+    api.patch(f"/api/reaction-components/{acid}/", {"mmol": 5}, format="json")
+    r = rows()
+    assert r[etoh]["mmol"] == pytest.approx(10) and not r[etoh]["is_limiting"]
+    # The chemist's choice wins, and only one row is limiting
+    api.patch(f"/api/reaction-components/{etoh}/", {"is_limiting": True}, format="json")
+    r = rows()
+    assert r[etoh]["is_limiting"] and not r[acid]["is_limiting"]
+    # Remove the limiting row: the remaining starting material takes over
+    api.delete(f"/api/reaction-components/{etoh}/")
+    assert rows()[acid]["is_limiting"]
