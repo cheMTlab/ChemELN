@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
-import { api, post } from '../api/client'
+import { api, errorText, post } from '../api/client'
 import { useApp } from '../components/context'
 import PubChemCard from '../components/PubChemCard'
 import { SmilesImage } from '../components/SmilesImage'
@@ -64,7 +64,7 @@ export default function StructureSearch() {
       </Card>
 
       {q.isFetching && <Group><Loader size="sm" /><Text c="dimmed">Searching everywhere…</Text></Group>}
-      {q.error && <Alert color="red">{(q.error as Error).message}</Alert>}
+      {q.error && <Alert color="red">{errorText(q.error)}</Alert>}
       {q.data && (
         <>
           <Group gap="sm">

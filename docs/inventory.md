@@ -26,13 +26,14 @@
 \* Set `CHEMTLAB_INVENTORY_VISIBILITY=group` to restrict searching to the user's own groups.
 
 ## Everyday tasks
-- **Find:** type a name, CAS number, formula or synonym. You can also *scan a barcode* (USB scanners act as a keyboard) to jump straight to that container. *Draw structure* runs a substructure or similarity search.
+- **Find:** type a name, CAS number, formula or synonym. You can also *scan a barcode* (USB scanners act as a keyboard) or type a bottle's short code (the bold *C06-3*) to jump straight to that container. *Draw structure* runs a substructure or similarity search; a similarity search lists up to the 200 closest bottles, best first, on one page.
+- **Filters from a link** (a place's "12 containers", a lab-map cabinet, a received order) are shown above the list as *Showing only: …*; click × to remove one, so a new search covers the whole inventory again.
 - **Add:** *Add container* → find the compound here, look it up in PubChem (if your admin enabled it), or draw it. Then fill in the amount, location and supplier details. Labels print straight away.
 - **Not in the inventory?** When the reagent picker of an experiment or the *Structure search* finds no bottle of a compound, a *From PubChem* card shows it as PubChem knows it: name, CAS, formula, molar mass, density, melting and boiling point, flash point and hazards (only with external lookups on; only the search term is sent). From the experiment you can add it to the reaction without a bottle, with molar mass and density filled in, so the stoichiometry works straight away. *Register a bottle of it* opens *Add container* with the lookup already done.
 - **Use:** on the container page, enter the amount used in any compatible unit (e.g. 250 mg from a 1 g bottle). Empty containers are marked automatically.
 - **Find it:** on the container page, *Show on map* walks you through the [lab maps](labs.md) to the building, floor, lab and cabinet where the bottle is.
 - **Labels:** select containers and choose *Print labels*: a 62 × 29 mm label printer roll, or A4 sheets of 3 × 7 (Avery L7160-compatible).
-- **Import:** CSV or SDF. *Check file* first: nothing is saved, and every problem row is listed. The import is all-or-nothing.
+- **Import:** CSV or SDF. *Check file* first: nothing is saved, and every problem row is listed (an unknown unit, an amount that is negative, not a number or too large, a CAS number that fails its check digit…). The import is all-or-nothing.
 
 ## Dashboard alerts
 Expired, expiring within 30 days, peroxide formers opened more than 6 months ago, low stock (10 % or less left), and storage-class conflicts.

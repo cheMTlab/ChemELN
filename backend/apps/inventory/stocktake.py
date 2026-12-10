@@ -1,10 +1,10 @@
 """Barcode lookup across modules and stock-taking (scan a shelf, reconcile with the database)."""
 
 from django.db import transaction
+from django.db.models.functions import Upper
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.decorators import api_view
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from apps.locations.models import Location
@@ -82,12 +82,17 @@ def stocktake(request):
     loc = get_object_or_404(Location, pk=d["location"])
     ids = loc.descendant_ids() if d["include_sublocations"] else [loc.id]
     expected = (
-        Container.objects.filter(location__in=ids)
+        Container.objects.filter(location__in=ids, trashed_at__isnull=True)
         .exclude(status__in=[ContainerStatus.DISPOSED, ContainerStatus.EMPTY])
         .select_related("compound", "location")
     )
     scanned = {b.strip().upper() for b in d["barcodes"] if b.strip()}
-    found_qs = Container.objects.filter(barcode__in=scanned).select_related("compound", "location")
+    # barcodes match whatever their case (imported codes may be lower case)
+    found_qs = (
+        Container.objects.annotate(code_upper=Upper("barcode"))
+        .filter(code_upper__in=scanned)
+        .select_related("compound", "location")
+    )
     found_codes = {c.barcode.upper() for c in found_qs}
     present = [c for c in found_qs if c.location_id in ids]
     misplaced = [c for c in found_qs if c.location_id not in ids]
@@ -95,16 +100,19 @@ def stocktake(request):
     unknown = sorted(scanned - found_codes)
 
     applied = {"moved": 0, "marked_missing": 0, "restored": 0}
+    skipped: list[dict] = []
     if d["apply"]:
         writable = writable_group_ids(request.user)
         staff = request.user.is_staff
         with transaction.atomic():
             for c in misplaced:
                 if not staff and c.group_id not in writable:
-                    raise PermissionDenied(f"{c.barcode} belongs to another group.")
+                    # another group's bottle: leave it where it is recorded and say so
+                    skipped.append({**_row(c), "reason": "belongs to another group"})
+                    continue
                 services.move(c, loc, request.user, note="Found during stock-take")
                 applied["moved"] += 1
-            for c in present + misplaced:
+            for c in present + misplaced:  # anyone may set a status
                 if c.status == ContainerStatus.MISSING:
                     services.set_status(
                         c, ContainerStatus.AVAILABLE, request.user, note="Found during stock-take"
@@ -127,5 +135,6 @@ def stocktake(request):
             "missing": [_row(c) for c in missing],
             "unknown": unknown,
             "applied": applied if d["apply"] else None,
+            "skipped": skipped,
         }
     )

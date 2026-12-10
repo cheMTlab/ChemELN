@@ -6,6 +6,7 @@ import {
   Grid,
   Group,
   Image,
+  Loader,
   NumberInput,
   Select,
   Stack,
@@ -18,16 +19,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
-import { ApiError, api } from '../api/client'
+import { ApiError, api, errorText } from '../api/client'
 import { type Container, type ContainerEvent, type Location, type Page, UNITS } from '../api/types'
 import { BottleStatusBadge, BottleStatusPicker, SdsLinks } from '../components/BottleStatus'
 import Hazards from '../components/Hazards'
 import { formatAmount } from '../components/context'
 import { PhysicalProperties, WeighBottle } from '../components/PhysicalProperties'
 import PriceComparisonCard from '../components/Prices'
-
-const errorText = (e: unknown) =>
-  e instanceof ApiError ? JSON.stringify(e.body) : 'Something went wrong'
 
 export default function ContainerDetail() {
   const { id } = useParams()
@@ -63,7 +61,15 @@ export default function ContainerDetail() {
   })
 
   const c = container.data
-  if (!c) return null
+  if (container.error) {
+    const gone = container.error instanceof ApiError && container.error.status === 404
+    return (
+      <Alert color={gone ? 'orange' : 'red'} title={gone ? 'Bottle not found' : 'Could not open this bottle'}>
+        {gone ? 'This bottle does not exist, or you are not allowed to see it.' : errorText(container.error)}
+      </Alert>
+    )
+  }
+  if (!c) return <Loader />
   const comp = c.compound_detail
 
   return (

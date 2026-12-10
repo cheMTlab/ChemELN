@@ -26,14 +26,28 @@ import BarcodeScanner from '../components/BarcodeScanner'
 import { LocationPicker, notifyError, notifyOk } from '../components/pickers'
 
 type Row = { id: string; barcode: string; compound: string; location: string; status: string }
-type Result = { location: string; present: Row[]; misplaced: Row[]; missing: Row[]; unknown: string[]; applied: Record<string, number> | null }
+type Result = {
+  location: string
+  present: Row[]
+  misplaced: Row[]
+  missing: Row[]
+  unknown: string[]
+  applied: Record<string, number> | null
+  skipped?: (Row & { reason: string })[]
+}
+
+/** "almost_finished" → "almost finished" */
+const label = (key: string) => key.replace(/_/g, ' ')
 
 const STORE = 'chemtlab.stocktake'
 
 /** Session survives reloads and lost connections (stored on this device until submitted). */
-function load(): { location: string | null; codes: string[] } {
+type Saved = { location: string | null; codes: string[]; sub?: boolean }
+
+function load(): Saved {
   try {
-    return JSON.parse(localStorage.getItem(STORE) ?? '') as { location: string | null; codes: string[] }
+    const s = JSON.parse(localStorage.getItem(STORE) ?? '') as Saved
+    return { location: s.location ?? null, codes: Array.isArray(s.codes) ? s.codes : [], sub: !!s.sub }
   } catch {
     return { location: null, codes: [] }
   }
@@ -48,11 +62,14 @@ export default function Stocktake() {
   const saved = load()
   const [location, setLocation] = useState<string | null>(saved.location)
   const [codes, setCodes] = useState<string[]>(saved.codes)
-  const [sub, setSub] = useState(false)
+  const [sub, setSub] = useState(!!saved.sub)
   const [result, setResult] = useState<Result | null>(null)
+  // what the last comparison was run on: "Apply" only applies what the user has just seen
+  const [comparedFor, setComparedFor] = useState<string | null>(null)
   const [online, setOnline] = useState(navigator.onLine)
+  const current = JSON.stringify({ location, codes, sub })
 
-  useEffect(() => localStorage.setItem(STORE, JSON.stringify({ location, codes })), [location, codes])
+  useEffect(() => localStorage.setItem(STORE, JSON.stringify({ location, codes, sub })), [location, codes, sub])
   useEffect(() => {
     const up = () => setOnline(true)
     const down = () => setOnline(false)
@@ -85,11 +102,15 @@ export default function Stocktake() {
 
   const reconcile = useMutation({
     mutationFn: (apply: boolean) => post<Result>('/api/stocktake/', { location, barcodes: codes, include_sublocations: sub, apply }),
+    onMutate: () => setComparedFor(null),
     onSuccess: (r) => {
       setResult(r)
       if (r.applied) {
-        notifyOk(`Done: ${r.applied.moved} moved here, ${r.applied.marked_missing} marked missing, ${r.applied.restored} found again.`)
+        const skipped = r.skipped?.length ? `, ${r.skipped.length} left alone (another group's)` : ''
+        notifyOk(`Done: ${r.applied.moved} moved here, ${r.applied.marked_missing} marked missing, ${r.applied.restored} found again${skipped}.`)
         setCodes([])
+      } else {
+        setComparedFor(current)
       }
     },
     onError: notifyError,
@@ -153,14 +174,23 @@ export default function Stocktake() {
                 {codes.map((c) => (
                   <Group key={c} justify="space-between" py={2}>
                     <Text size="sm" ff="ui-monospace, Menlo, monospace">{c}</Text>
-                    <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setCodes(codes.filter((x) => x !== c))}><IconX size={12} /></ActionIcon>
+                    <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Remove ${c}`} onClick={() => setCodes(codes.filter((x) => x !== c))}><IconX size={12} /></ActionIcon>
                   </Group>
                 ))}
               </Box>
               <Group mt="md" grow>
                 <Button variant="default" disabled={!location || !online} onClick={() => reconcile.mutate(false)} loading={reconcile.isPending}>Compare</Button>
-                <Button disabled={!location || !online || !result} onClick={() => reconcile.mutate(true)}>Apply corrections</Button>
+                <Button
+                  disabled={!location || !online || !result || !!result.applied || comparedFor !== current}
+                  loading={reconcile.isPending && reconcile.variables === true}
+                  onClick={() => reconcile.mutate(true)}
+                >
+                  Apply corrections
+                </Button>
               </Group>
+              {result && !result.applied && comparedFor !== current && !reconcile.isPending && (
+                <Text size="xs" c="dimmed" mt={4}>The scans or the place changed: compare again before applying.</Text>
+              )}
             </Card>
           )}
         </Grid.Col>
@@ -174,8 +204,8 @@ export default function Stocktake() {
             <Tile label="Unknown codes" n={result.unknown.length} color="gray" icon={<IconQuestionMark size={16} />} />
           </SimpleGrid>
           {[
-            { title: 'Misplaced: will be moved here', rows: result.misplaced, color: 'orange' },
-            { title: 'Missing: will be marked missing', rows: result.missing, color: 'red' },
+            { title: result.applied ? 'Misplaced' : 'Misplaced: will be moved here', rows: result.misplaced, color: 'orange' },
+            { title: result.applied ? 'Missing' : 'Missing: will be marked missing', rows: result.missing, color: 'red' },
             { title: 'In place', rows: result.present, color: 'teal' },
           ].map((g) =>
             g.rows.length ? (
@@ -188,13 +218,18 @@ export default function Stocktake() {
                         <Table.Td ff="ui-monospace, Menlo, monospace">{r.barcode}</Table.Td>
                         <Table.Td>{r.compound}</Table.Td>
                         <Table.Td c="dimmed">{r.location}</Table.Td>
-                        <Table.Td><Badge color={g.color}>{r.status}</Badge></Table.Td>
+                        <Table.Td><Badge color={g.color}>{label(r.status)}</Badge></Table.Td>
                       </Table.Tr>
                     ))}
                   </Table.Tbody>
                 </Table>
               </Card>
             ) : null,
+          )}
+          {result.skipped && result.skipped.length > 0 && (
+            <Alert color="orange" title="Not moved: these bottles belong to another group">
+              {result.skipped.map((r) => `${r.barcode} (${r.compound}, recorded at ${r.location || 'no place'})`).join('; ')}. Ask their group to move them.
+            </Alert>
           )}
           {result.unknown.length > 0 && <Alert color="gray">Unknown codes: {result.unknown.join(', ')}</Alert>}
         </Stack>

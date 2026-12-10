@@ -95,7 +95,13 @@ class CompoundViewSet(viewsets.ModelViewSet):
         compound = self.get_object()
         if not compound.smiles:
             return HttpResponse(status=204)
-        svg = rdkit_utils.to_svg(compound.molfile or compound.smiles)
+        try:
+            svg = rdkit_utils.to_svg(compound.molfile or compound.smiles)
+        except rdkit_utils.InvalidStructure:
+            try:  # a stored molfile RDKit cannot read: draw from the SMILES
+                svg = rdkit_utils.to_svg(compound.smiles)
+            except rdkit_utils.InvalidStructure:
+                return HttpResponse(status=204)
         res = HttpResponse(svg, content_type="image/svg+xml")
         res["Cache-Control"] = "private, max-age=3600"
         return res

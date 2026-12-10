@@ -1,7 +1,7 @@
 import { Alert, Button, Code, FileInput, Group, List, Select, Stack, Text, Title } from '@mantine/core'
 import { useState } from 'react'
 
-import { ApiError, getCookie } from '../api/client'
+import { ApiError, errorText, getCookie } from '../api/client'
 import type { ImportResult } from '../api/types'
 import { useApp, writableGroups } from '../components/context'
 
@@ -29,11 +29,13 @@ export default function Import() {
         credentials: 'same-origin',
         headers: { 'X-CSRFToken': getCookie('csrftoken') ?? '' },
       })
-      const data = await res.json()
-      if (!res.ok) throw new ApiError(res.status, data)
+      // a proxy or server error may answer with an HTML page, not JSON
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new ApiError(res.status, data ?? `The server answered with error ${res.status}.`)
+      if (data === null) throw new Error('The server answer could not be read. Try again.')
       setResult(data)
     } catch (e) {
-      setError(e instanceof ApiError ? JSON.stringify(e.body) : String(e))
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }

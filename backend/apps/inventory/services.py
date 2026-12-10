@@ -85,10 +85,17 @@ def book(container: Container, amount: Decimal, unit: str, user, note: str = "")
     else:
         taken = change  # negative: returned
         container.amount -= change
-        if container.status in GONE_STATUSES and container.amount > 0:
+        revived = (
+            container.amount > 0
+            and container.status in GONE_STATUSES
+            and container.status != ContainerStatus.DISPOSED  # a disposed bottle stays gone
+        )
+        if revived:
             container.status = ContainerStatus.AVAILABLE
         kind, delta = EventKind.RETURNED, -change
     container.save()
+    if change < 0 and revived and container.trashed_at:
+        restore(container, user)  # the finished bottle has stock again: out of the trash bin
     ContainerEvent.objects.create(
         container=container, user=user, kind=kind, amount_change=delta, note=note[:500]
     )
