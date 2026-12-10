@@ -88,10 +88,30 @@ def recalculate(
         c.save()
 
 
-def _recalculate_step(rows, typed, previous_products) -> None:
-    limiting = next((c for c in rows if c.is_limiting), None) or next(
-        (c for c in rows if c.role == ComponentRole.REACTANT and (c.mmol or c.mass_mg)), None
+def _pick_limiting(rows) -> ReactionComponent | None:
+    """The row that sets the step's scale, marked so the table shows it.
+
+    The one the chemist chose wins. Otherwise: the starting material carried over from the
+    previous step, else the first one with an amount, else the first one in the table. Only
+    one row per step is limiting, and never a product or a solvent."""
+    for c in rows:
+        if c.is_limiting and c.role in (ComponentRole.PRODUCT, ComponentRole.SOLVENT):
+            c.is_limiting = False
+    chosen = [c for c in rows if c.is_limiting]
+    starting = [c for c in rows if c.role == ComponentRole.REACTANT]
+    limiting = (
+        (chosen[0] if chosen else None)
+        or next((c for c in starting if c.from_previous), None)
+        or next((c for c in starting if c.mmol or c.mass_mg or c.volume_ml), None)
+        or (starting[0] if starting else None)
     )
+    for c in rows:
+        c.is_limiting = c is limiting
+    return limiting
+
+
+def _recalculate_step(rows, typed, previous_products) -> None:
+    limiting = _pick_limiting(rows)
     scale = None
     if limiting:
         prev = previous_products.get(limiting.smiles)

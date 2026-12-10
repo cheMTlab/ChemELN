@@ -236,7 +236,7 @@ export default function Stoichiometry({ e, step, editable, onChange }: { e: Expe
           {c.phys?.mp_low != null && c.role !== 'solvent' && <Text size="11px" c="dimmed" ff={MONO}>mp {sig(c.phys.mp_low, 3)}{c.phys.mp_high != null && c.phys.mp_high !== c.phys.mp_low ? `–${sig(c.phys.mp_high, 3)}` : ''} °C</Text>}
           {c.phys?.flash_point != null && c.phys.flash_point < 23 && <Badge size="xs" color="orange" variant="light">fp {sig(c.phys.flash_point, 3)} °C</Badge>}
           {!c.is_limiting && editable && c.role === 'reactant' && (
-            <Anchor size="11px" onClick={() => S(c, { is_limiting: true })}>make limiting</Anchor>
+            <Tooltip label="Set the scale on this starting material: the other rows follow from their equivalents"><Anchor size="11px" onClick={() => S(c, { is_limiting: true })}>make limiting</Anchor></Tooltip>
           )}
         </Group>
       </Box>
