@@ -1731,12 +1731,16 @@ class FinderSerializer(serializers.Serializer):
     follow_atoms = serializers.ListField(
         child=serializers.IntegerField(min_value=0), required=False, default=list, max_length=60
     )
-    # a rotation: −180° → +180° (forward), back (reverse), or forward then back (hysteresis)
+    # a rotation, a full turn from the angle drawn: up (forward), down (reverse), or both ways
+    # from the same structure (hysteresis)
     direction = serializers.ChoiceField(
         choices=["forward", "reverse", "both"], required=False, default="forward"
     )
     # re-run of an earlier search: reuse its finished reactant calculations
     reuse_from = serializers.UUIDField(required=False, allow_null=True)
+    # a TS guess taken from an earlier search (a scan point, its TS): that search's scan,
+    # complex and product go on being used
+    rerun_of = serializers.UUIDField(required=False, allow_null=True)
     # two bonds mapped on an n × n grid (2D scan) instead of moving them together
     grid = serializers.IntegerField(required=False, allow_null=True, min_value=5, max_value=15)
     # TS guess: the structure before the reaction, to tell the complex from the product
@@ -1774,10 +1778,14 @@ def start_finder(request):
         raise ValidationError({"atoms": f"This approach needs {need[approach]} atoms."})
     if approach == "concerted" and len(d["atoms2"]) != 2 and len(d["pairs"]) < 2:
         raise ValidationError({"atoms2": "Pick the second forming bond (2 atoms)."})
+    # a TS guess followed along a dihedral: a rotational TS (no bonds, no IRC)
+    rotation_guess = approach == "direct" and len(atoms) == 4
     pair_list = [p.get("atoms") for p in d["pairs"]] or (
-        [atoms] + ([d["atoms2"]] if d["atoms2"] else []) if approach != "dihedral" else []
+        [atoms] + ([d["atoms2"]] if d["atoms2"] else [])
+        if approach != "dihedral" and not rotation_guess
+        else []
     )
-    if approach != "dihedral" and pair_list:
+    if approach != "dihedral" and (pair_list or d["bonds"]):
         try:
             if approach == "direct":
                 # the bond followed is usually one of the bonds watched: each list on its own
@@ -1851,14 +1859,19 @@ def start_finder(request):
                     "auto_irc": True,
                     "independent": True,
                     "ts_coordinate": atoms or None,
-                    "bonds": bonds,
+                    "bonds": [] if rotation_guess else bonds,
                     **({"reference_xyz": d["reference_xyz"]} if d.get("reference_xyz") else {}),
+                    **({"rotation": True} if rotation_guess else {}),
+                    **({"rerun_of": str(d["rerun_of"])} if d.get("rerun_of") else {}),
                 },
             }
         )
     else:
         if approach == "dihedral":
-            start, end = finder_rotation.scan_range(d["direction"])
+            # a full turn from the angle the structure has, both sweeps from that structure
+            start, end = finder_rotation.scan_range(
+                d["direction"], finder_rotation.start_angle(xyz, atoms)
+            )
             scan = {
                 "atoms": atoms,
                 "scan_steps": d["steps"],
@@ -1903,6 +1916,7 @@ def start_finder(request):
                 if scan["pairs"][1]["start"] is None:
                     raise ValidationError({"grid": "Give the start and end of both bonds."})
         check_scan(scan, n)
+        back = approach == "dihedral" and d["direction"] == "both"
         specs.append(
             {
                 "kind": "xtb_scan",
@@ -1913,9 +1927,12 @@ def start_finder(request):
                     "auto_ts": True,
                     "independent": True,
                     "bonds": bonds,
+                    **({"_back_started": True} if back else {}),
                 },
             }
         )
+        if back:
+            specs.append(finder_rotation.back_spec(xyz, scan))
     wf, jobs = _chain(request.user, specs, title, "", base)
     for sp, j in zip(specs, jobs, strict=True):
         if sp.get("title"):

@@ -46,6 +46,8 @@ function directBody(req: FinderRequest, xyz: string, title: string, pairs: Pair[
     approach: 'direct', atoms, bonds: pairs,
     reactants: req.reactants.map(({ xyz: rx, charge, multiplicity, label, smiles }) => ({ xyz: rx, charge, multiplicity, label, smiles })),
     reuse_from: canReuse ? finder : null,
+    // the scan, complex and product of this search go on being used
+    rerun_of: finder,
     // the bonds of the TS's two sides are judged against the structure the search started from
     reference_xyz: req.complex_xyz,
     ...(req.depth ? { depth: req.depth } : {}), ...(req.on_bonded ? { on_bonded: req.on_bonded } : {}),
@@ -336,6 +338,8 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
         reuse_from: reuse && canReuse ? finder : null,
         depth: prefs.depth, on_bonded: prefs.on_bonded,
         follow_atoms: follow,
+        // a guess from this search keeps its scan and ends, unless the level changed
+        ...(direct ? { rerun_of: levelChanged ? null : finder } : {}),
       }
       let body: Record<string, unknown>
       if (direct) body = { ...directBody({ ...req, atoms: dihedral ? taps : req.atoms }, xyz, title, pairs, finder), ...common }

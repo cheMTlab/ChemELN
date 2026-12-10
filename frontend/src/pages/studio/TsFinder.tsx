@@ -104,6 +104,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const nA = A?.sym.length ?? 0
   const nB = B?.sym.length ?? 0
   useEffect(() => { setTaps([]); setEnds({}) }, [start, approach, ga.xyz, gb.xyz])
+  // atom numbers belong to one structure: another structure, other atoms
+  useEffect(() => { setFollow([]); setPickFollow(false) }, [start, ga.xyz, gb.xyz, gc.xyz, gd.xyz, extras])
   const isPairs = approach !== 'dihedral'
   const maxPairs = approach === 'direct' ? 1 : MAX_PAIRS
   const minTaps = approach === 'concerted' || approach === 'dihedral' ? 4 : 2
@@ -186,7 +188,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const grid = useGrid && gridOk ? gridN : null
   const describe = (k: number) => `${label(pairs[k][0])}···${label(pairs[k][1])} ${changes[k]?.breaking ? 'stretched' : 'brought together'} ${changes[k]?.now}→${endOf(k)} Å`
   const plan = !ready ? '' : approach === 'dihedral'
-    ? `Turn the dihedral ${taps.map(label).join('–')} through 360° in ${rotStep}° steps (${rotDir === 'both' ? 'forward, then back to see any hysteresis' : rotDir === 'reverse' ? 'backwards, from +180°' : 'forwards, from −180°'}), everything else relaxed. Then optimise the rotational TS at the top of the easier way round and check it has one imaginary mode. The result is the rotational barrier, with its half-life and atropisomer class.`
+    ? `Turn the dihedral ${taps.map(label).join('–')} through 360° in ${rotStep}° steps from the structure as drawn (${rotDir === 'both' ? 'both ways from that same structure, +360° and −360°, to see any hysteresis' : rotDir === 'reverse' ? 'in − steps' : 'in + steps'}), everything else relaxed. Then you pick the ground states and transition states on the curve; each is optimised with frequencies and checked, and the barriers between them come with their half-lives.`
     : approach === 'direct'
       ? `Optimise your guess as a TS following ${label(taps[0])}···${label(taps[1])}, check it has one imaginary mode, then follow it down to both sides.`
       : grid
@@ -440,7 +442,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const qc = useQueryClient()
   const q = useQuery({
     queryKey: ['finder', finder], queryFn: () => api<Status>(`/api/chem/ts-finder/${finder}/`),
-    refetchInterval: (qq) => { const d = qq.state.data as Status | undefined; return d?.complete && d.rc_fix?.status !== 'running' ? false : 5000 },
+    refetchInterval: (qq) => { const d = qq.state.data as Status | undefined; return d?.complete && d.rc_fix?.status !== 'running' && !d.ends?.running && !d.rotation?.studies?.some((w) => !w.done) ? false : 5000 },
   })
   const keep = useMutation({
     mutationFn: () => post<{ job: string }>(`/api/chem/ts-finder/${finder}/keep-complex/`, {}),
@@ -457,8 +459,8 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
     ['reactant', 'Reactants', s.reactant],
     ['scan', rotation?.direction === 'both' ? 'Forward scan' : 'Scan', s.scan],
     ...(rotation ? [['scan_back', 'Backward scan', s.scan_back] as [string, string, Brief[] | undefined]] : []),
-    ['ends', 'Complex & product', s.ends],
-    ['ts', 'Transition state', s.ts],
+    ...(rotation ? [] : [['ends', 'Complex & product', s.ends] as [string, string, Brief[] | undefined]]),
+    ...(!rotation || s.ts?.length ? [['ts', 'Transition state', s.ts] as [string, string, Brief[] | undefined]] : []),
     ...(rotation ? [] : [['irc', 'IRC check', [...(s.irc_plus ?? []), ...(s.irc_minus ?? [])]] as [string, string, Brief[] | undefined]]),
   ]
   const colour = (b: Brief[] | undefined) => (!b?.length ? 'gray' : b.some((x) => x.status === 'failed') ? 'red' : b.every((x) => x.status === 'done') ? 'teal' : 'blue')
@@ -511,7 +513,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       )}
       {rotation && (
         <RotationResult rot={rotation} tsXyz={geo.ts} g98={ts.data?.files?.['normal-modes.g98.out']} tsFreq={tsB?.imaginary_freqs[0]} tsOk={!!q.data?.ts_ok}
-          name={req?.title ?? 'rotation'} running={!q.data?.complete} />
+          name={req?.title ?? 'rotation'} running={!q.data?.complete} finder={finder} />
       )}
       {!rotation && (geo.rc || geo.ts || geo.pc) && (
         <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
@@ -585,23 +587,13 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
           </Group>
         </Card>
       )}
-      {scanDone && req && onRerun && (rotation ? (
-        <Accordion variant="contained" radius="lg">
-          <Accordion.Item value="pick">
-            <Accordion.Control><Text size="sm" fw={500}>Pick another scan point as the TS guess</Text></Accordion.Control>
-            <Accordion.Panel>
-              <ScanProfile scanId={scanDone.id} finder={finder} req={req} tsFrame={ts.data?.options?.frame as number | undefined} failed={tsFailed}
-                onStarted={onRerun} onEdit={(p) => { setScanPoint(p); setNext(null); setEditing(true) }} />
-            </Accordion.Panel>
-          </Accordion.Item>
-        </Accordion>
-      ) : (
+      {scanDone && req && onRerun && !rotation && (
         <ScanProfile scanId={scanDone.id} finder={finder} req={req} tsFrame={ts.data?.options?.frame as number | undefined} failed={tsFailed}
           onStarted={onRerun} onEdit={(p) => { setScanPoint(p); setNext(null); setEditing(true) }} />
-      ))}
+      )}
       {q.data?.mechanism && (
         <Card withBorder radius="lg">
-          <ReactionProfile mechanism={q.data.mechanism} refresh={`${q.data.complete}-${fix?.status ?? ''}`} name={req?.title ?? 'TS profile'} />
+          <ReactionProfile mechanism={q.data.mechanism} refresh={`${q.data.complete}-${fix?.status ?? ''}-${ends?.running ?? ''}-${ends?.rc_job ?? ''}-${ends?.pc_job ?? ''}`} name={req?.title ?? 'TS profile'} />
           <Text size="xs" c="dimmed" mt={4}>Saved in Mechanisms. GFN2-xTB energies: refine the three structures with DFT for publication numbers.</Text>
         </Card>
       )}

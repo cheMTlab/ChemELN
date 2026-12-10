@@ -1,19 +1,25 @@
 /** Find a TS, rotation around a bond: the scan settings (step, direction) and the result, shown
  * as in the rotational-barrier tool: the curve (forward and backward sweeps, 360° or 720°), the
  * barrier with half-life and atropisomer class, and the rotational TS. */
-import { Badge, Box, Card, Group, Paper, SegmentedControl, SimpleGrid, Stack, Text } from '@mantine/core'
+import { Badge, Box, Button, Card, Group, Paper, SegmentedControl, SimpleGrid, Stack, Table, Text } from '@mantine/core'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
-import type { ScanResult } from '../../api/modules'
+import { api } from '../../api/client'
+import type { ComputeJob, ScanResult } from '../../api/modules'
 import { ScanSummary } from './RotationBarrier'
+import { ScanStudy, StudyResults } from './Study'
 import type { Vec } from './rxngeom'
 import Viewer3D, { ModeViewer } from './Viewer3D'
 
 export type Direction = 'forward' | 'reverse' | 'both'
 export type SweepPoint = { angle: number; energy_eh: number }
+export type RotationStudy = { workflow: string; sweep: 'forward' | 'back'; gs: number; ts: number; done: boolean }
 export type Rotation = {
   direction: Direction; forward: SweepPoint[]; back: SweepPoint[]; back_status: string | null
   summary?: ScanResult; min_eh?: number; hysteresis_kcal?: number; ts_barrier_kcal?: number
+  start?: number; back_start?: number | null
+  scan_id?: string; back_id?: string | null; studies?: RotationStudy[]
 }
 
 const KCAL = 627.509474
@@ -60,8 +66,13 @@ export function RotationOptions({ step, setStep, direction, setDirection, now }:
         </div>
       </SimpleGrid>
       <Text size="xs" c="dimmed" mt={6}>
-        {direction === 'forward' ? `−180° → +180° in +${step}° steps` : direction === 'reverse' ? `+180° → −180° in −${step}° steps` : `−180° → +180°, then back to −180° (−${step}° steps) from where it ended: the two curves show hysteresis`}
-        {` · ${direction === 'both' ? 2 * n : n} constrained optimisations. The TS is optimised from the top of the easier way round; no complex, product or IRC for a rotation.`}
+        {(() => {
+          const a = now != null ? degLabel(now) : 'the angle drawn'
+          return direction === 'forward' ? `From ${a} (the structure as drawn), a full turn in +${step}° steps`
+            : direction === 'reverse' ? `From ${a} (the structure as drawn), a full turn in −${step}° steps`
+              : `Both ways from the structure as drawn (${a}): a full turn in +${step}° steps and a full turn in −${step}° steps, 720° in all. Where the two curves differ, the scan shows hysteresis`
+        })()}
+        {` · ${direction === 'both' ? 2 * n : n} constrained optimisations. Then you label the ground states and transition states on the curve, and each is optimised with frequencies. No complex, product or IRC for a rotation.`}
       </Text>
     </Card>
   )
@@ -81,65 +92,82 @@ function unwrap(sweep: SweepPoint[], start: number): number[] {
 
 type Line = { pts: { x: number; e: number; angle: number }[]; colour: string; dashed?: boolean; label: string }
 
-/** Energy against the dihedral: forward and backward overlaid on 360°, or the whole sweep on 720°. */
+export const wrapDeg = (a: number) => ((a + 180) % 360 + 360) % 360 - 180
+export const degLabel = (a: number) => {
+  const w = Math.round(wrapDeg(a))
+  return w === -180 ? '±180°' : `${w < 0 ? '−' : ''}${Math.abs(w)}°`
+}
+
+/** Energy against the dihedral. Both sweeps start from the same structure: on 360° they are
+ * overlaid over the turn from the start angle; on 720° the backward sweep runs to the left of the
+ * start and the forward one to the right, so the whole 720° is the distance turned each way. */
 export function RotationCurve({ rot, view, tsAngle }: { rot: Rotation; view: '360' | '720'; tsAngle?: number }) {
+  const sign = rot.direction === 'reverse' ? -1 : 1
+  // where each sweep started (older searches: −180° forwards, or +180° backwards; back from +180°)
+  const fStart = rot.start ?? (rot.direction === 'reverse' ? 180 : -180)
+  const bStart = rot.back_start ?? 180
+  // 360°: the turn from the start angle (down from it, for a reverse-only sweep)
+  const lo360 = sign > 0 ? fStart : fStart - 360
   const lines = useMemo<Line[]>(() => {
     const all = [...rot.forward, ...rot.back]
     if (!all.length) return []
     const e0 = rot.min_eh ?? Math.min(...all.map((p) => p.energy_eh))
     const kcal = (p: SweepPoint) => (p.energy_eh - e0) * KCAL
-    const fStart = rot.direction === 'reverse' ? 180 : -180
     const fa = unwrap(rot.forward, fStart)
-    const ba = unwrap(rot.back, 180)
-    const fwdLabel = rot.direction === 'reverse' ? 'reverse (+180° → −180°)' : 'forward (−180° → +180°)'
+    const ba = unwrap(rot.back, bStart)
+    const fwdLabel = sign < 0 ? `backward (from ${degLabel(fStart)}, −steps)` : `forward (from ${degLabel(fStart)}, +steps)`
     const BLUE = 'var(--mantine-color-blue-6)', ORANGE = 'var(--mantine-color-orange-6)'
     if (view === '360') {
+      // each line moved by whole turns to lie over the same 360° window
+      const place = (a: number[]) => {
+        const k = a.length ? Math.round((lo360 - Math.min(...a)) / 360) * 360 : 0
+        return a.map((v) => v + k)
+      }
+      const fx = place(fa), bx = place(ba)
       return [
-        { pts: rot.forward.map((p, i) => ({ x: fa[i], e: kcal(p), angle: fa[i] })), colour: BLUE, label: fwdLabel },
-        ...(rot.back.length ? [{ pts: rot.back.map((p, i) => ({ x: ba[i], e: kcal(p), angle: ba[i] })), colour: ORANGE, label: 'backward (+180° → −180°)' }] : []),
+        { pts: rot.forward.map((p, i) => ({ x: fx[i], e: kcal(p), angle: fa[i] })), colour: BLUE, label: fwdLabel },
+        ...(rot.back.length ? [{ pts: rot.back.map((p, i) => ({ x: bx[i], e: kcal(p), angle: ba[i] })), colour: ORANGE, label: `backward (from ${degLabel(bStart)}, −steps)` }] : []),
       ]
     }
-    // 720°: the distance turned. Both ways: forward, then back. One way: the turn and its repeat.
-    const sign = rot.direction === 'reverse' ? -1 : 1
+    // 720°: the angle turned from the start. Both ways: backward to the left, forward to the
+    // right. One way: the turn and its repeat.
     const first = rot.forward.map((p, i) => ({ x: (fa[i] - fStart) * sign, e: kcal(p), angle: fa[i] }))
     if (rot.back.length) {
-      const off = first.length ? first[first.length - 1].x : 360
       return [
-        { pts: first, colour: BLUE, label: fwdLabel },
-        { pts: rot.back.map((p, i) => ({ x: off + (180 - ba[i]), e: kcal(p), angle: ba[i] })), colour: ORANGE, label: 'then backward' },
+        { pts: rot.back.map((p, i) => ({ x: ba[i] - bStart, e: kcal(p), angle: ba[i] })), colour: ORANGE, label: 'backward (−360°)' },
+        { pts: first, colour: BLUE, label: 'forward (+360°)' },
       ]
     }
     return [
       { pts: first, colour: BLUE, label: 'the turn' },
       { pts: first.map((p) => ({ ...p, x: p.x + 360 })), colour: BLUE, dashed: true, label: 'repeated (the next turn)' },
     ]
-  }, [rot, view])
+  }, [rot, view, fStart, bStart, sign, lo360])
   if (!lines.length) return null
   const W = 640, H = 270, L = 46, B = 34, T = 14, R = 14
-  const xs = lines.flatMap((l) => l.pts.map((p) => p.x))
-  const x0 = view === '360' ? -180 : 0, x1 = view === '360' ? 180 : 720
-  const lo = Math.min(x0, ...xs), hi = Math.max(x1, ...xs)
+  const both720 = view === '720' && rot.back.length > 0
+  const x0 = view === '360' ? lo360 : both720 ? -360 : 0
+  const x1 = x0 + (view === '360' ? 360 : 720)
+  const lo = x0, hi = x1
   const emax = Math.max(1, ...lines.flatMap((l) => l.pts.map((p) => p.e)))
   const top = emax <= 5 ? Math.ceil(emax) : Math.ceil(emax / 5) * 5
-  const x = (v: number) => L + ((v - lo) / (hi - lo)) * (W - L - R)
+  const x = (v: number) => L + ((Math.min(Math.max(v, lo), hi) - lo) / (hi - lo)) * (W - L - R)
   const y = (e: number) => T + (1 - e / top) * (H - T - B)
   const yt = Array.from({ length: 6 }, (_, i) => (top / 5) * i)
   const tickStep = view === '360' ? 60 : 90
-  const ticks = Array.from({ length: Math.floor((x1 - x0) / tickStep) + 1 }, (_, i) => x0 + i * tickStep)
-  const sign = rot.direction === 'reverse' ? -1 : 1
-  const tickLabel = (v: number) => {
-    if (view === '360') return `${v}°`
-    // the dihedral at that point of the 720° sweep
-    const start = rot.direction === 'reverse' ? 180 : -180
-    const raw = rot.back.length && v > 360 ? 180 - (v - 360) : start + sign * v
-    const a = ((raw + 180) % 360 + 360) % 360 - 180
-    return a === -180 ? '±180°' : `${a}°`
-  }
+  // 360°: the start, then round multiples of 60°; 720°: every 90° turned from the start
+  const ticks = view === '360'
+    ? [x0, ...Array.from({ length: 7 }, (_, i) => Math.ceil(x0 / 60) * 60 + i * 60).filter((v) => v > x0 + 15 && v < x1 - 15), x1]
+    : Array.from({ length: Math.floor((x1 - x0) / tickStep) + 1 }, (_, i) => x0 + i * tickStep)
+  const tickLabel = (v: number) =>
+    // the dihedral at that point, with a real minus sign
+    degLabel(view === '360' ? v : both720 ? (v >= 0 ? fStart + v : bStart + v) : fStart + sign * v)
   const barrier = rot.summary?.barrier_kcal
   return (
     <Box>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }} role="img" aria-label="Energy against the dihedral angle">
-        {view === '720' && <rect x={x(360)} y={T} width={x(720) - x(360)} height={H - T - B} fill="var(--mantine-color-gray-light)" opacity={0.5} />}
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', maxHeight: 360, margin: '0 auto' }} role="img" aria-label="Energy against the dihedral angle">
+        {view === '720' && <rect x={x(both720 ? -360 : 360)} y={T} width={x(both720 ? 0 : 720) - x(both720 ? -360 : 360)} height={H - T - B} fill="var(--mantine-color-gray-light)" opacity={0.5} />}
+        {both720 && <text x={x(0)} y={T + 10} fontSize="10" textAnchor="middle" fill="var(--mantine-color-dimmed)">start</text>}
         {yt.map((v) => (
           <g key={v}>
             <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--mantine-color-default-border)" strokeWidth={0.7} />
@@ -152,7 +180,7 @@ export function RotationCurve({ rot, view, tsAngle }: { rot: Rotation; view: '36
             <text x={x(v)} y={H - B + 14} fontSize="10" textAnchor="middle" fill="var(--mantine-color-dimmed)">{tickLabel(v)}</text>
           </g>
         ))}
-        <text x={(L + W - R) / 2} y={H - 4} fontSize="10" textAnchor="middle" fill="var(--mantine-color-dimmed)">{view === '360' ? 'dihedral' : 'dihedral along the sweep (720°)'}</text>
+        <text x={(L + W - R) / 2} y={H - 4} fontSize="10" textAnchor="middle" fill="var(--mantine-color-dimmed)">{view === '360' ? 'dihedral' : both720 ? 'dihedral: ← backward sweep · start · forward sweep →' : 'dihedral along the sweep (720°)'}</text>
         <text x={12} y={T + (H - T - B) / 2} fontSize="10" fill="var(--mantine-color-dimmed)" transform={`rotate(-90 12 ${T + (H - T - B) / 2})`} textAnchor="middle">kcal/mol</text>
         {barrier !== undefined && barrier > 0 && (
           <g>
@@ -160,7 +188,7 @@ export function RotationCurve({ rot, view, tsAngle }: { rot: Rotation; view: '36
             <text x={W - R - 4} y={y(barrier) - 4} fontSize="10" textAnchor="end" fill="var(--mantine-color-red-6)">ΔE‡ {barrier} kcal/mol</text>
           </g>
         )}
-        {view === '360' && tsAngle !== undefined && <line x1={x(tsAngle)} x2={x(tsAngle)} y1={T} y2={H - B} stroke="var(--mantine-color-red-5)" strokeWidth={1} opacity={0.6} />}
+        {view === '360' && tsAngle !== undefined && <line x1={x(tsAngle + Math.round((lo360 + 180 - tsAngle) / 360) * 360)} x2={x(tsAngle + Math.round((lo360 + 180 - tsAngle) / 360) * 360)} y1={T} y2={H - B} stroke="var(--mantine-color-red-5)" strokeWidth={1} opacity={0.6} />}
         {lines.map((l, k) => (
           <g key={k}>
             <path d={l.pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.x).toFixed(1)},${y(p.e).toFixed(1)}`).join(' ')} fill="none" stroke={l.colour} strokeWidth={2.2} strokeLinejoin="round" strokeDasharray={l.dashed ? '6 4' : undefined} opacity={l.dashed ? 0.6 : 1} />
@@ -182,49 +210,164 @@ export function RotationCurve({ rot, view, tsAngle }: { rot: Rotation; view: '36
   )
 }
 
-/** The result of a rotation search: curve, barrier and kinetics, and the rotational TS. */
-export function RotationResult({ rot, tsXyz, g98, tsFreq, tsOk, name, running }: {
-  rot: Rotation; tsXyz?: string; g98?: string; tsFreq?: number; tsOk: boolean; name: string; running: boolean
+/** The result of a rotation search: the curve, then the ground states and TSs the user picks on
+ * it (each optimised), then the rough estimate from the scan alone. A TS optimised directly from
+ * a scan point (a re-run) is shown too. */
+export function RotationResult({ rot, tsXyz, g98, tsFreq, tsOk, name, running, finder }: {
+  rot: Rotation; tsXyz?: string; g98?: string; tsFreq?: number; tsOk: boolean; name: string; running: boolean; finder?: string
 }) {
   const [view, setView] = useState<'360' | '720'>('360')
   const both = rot.direction === 'both'
   const h = rot.hysteresis_kcal
+  const profile = (
+    <Card withBorder radius="lg" padding="sm" style={tsXyz ? { gridColumn: 'span 2' } : undefined}>
+      <Group justify="space-between" mb={4} wrap="wrap">
+        <Text fw={600}>Rotational profile</Text>
+        <SegmentedControl size="xs" value={view} onChange={(v) => setView(v as '360' | '720')}
+          data={[{ value: '360', label: both ? '360° (overlaid)' : '360°' }, { value: '720', label: both ? '720° (backward + forward)' : '720°' }]} />
+      </Group>
+      <RotationCurve rot={rot} view={view} tsAngle={rot.summary?.ts_angle} />
+      {both && rot.back_status && rot.back_status !== 'done' && rot.back_status !== 'failed' && <Text size="xs" c="dimmed" mt={4}>The backward sweep is running…</Text>}
+      {both && rot.back_status === 'failed' && <Text size="xs" c="orange" mt={4}>The backward sweep failed: only the forward curve is shown.</Text>}
+      {h != null && (
+        <Text size="xs" mt={4} c={h > 1 ? 'orange' : 'teal'}>
+          {h > 1
+            ? `Hysteresis: forward and backward differ by up to ${h} kcal/mol. The relaxed scan followed different conformations (another group turned or got stuck). Pick the ground states and TSs on the lower curve, or look at the frames where they part, or start from another conformer.`
+            : `No hysteresis: forward and backward agree within ${Math.max(h, 0.1).toFixed(1)} kcal/mol.`}
+        </Text>
+      )}
+    </Card>
+  )
   return (
     <Stack gap="sm">
-      <SimpleGrid cols={{ base: 1, lg: 3 }} spacing="sm">
-        <Card withBorder radius="lg" padding="sm" style={{ gridColumn: 'span 2' }}>
-          <Group justify="space-between" mb={4} wrap="wrap">
-            <Text fw={600}>Rotational profile</Text>
-            <SegmentedControl size="xs" value={view} onChange={(v) => setView(v as '360' | '720')}
-              data={[{ value: '360', label: both ? '360° (overlaid)' : '360°' }, { value: '720', label: both ? '720° (forward + back)' : '720°' }]} />
-          </Group>
-          <RotationCurve rot={rot} view={view} tsAngle={rot.summary?.ts_angle} />
-          {both && rot.back_status && rot.back_status !== 'done' && rot.back_status !== 'failed' && <Text size="xs" c="dimmed" mt={4}>The backward sweep is running…</Text>}
-          {both && rot.back_status === 'failed' && <Text size="xs" c="orange" mt={4}>The backward sweep failed: only the forward curve is shown.</Text>}
-          {h != null && (
-            <Text size="xs" mt={4} c={h > 1 ? 'orange' : 'teal'}>
-              {h > 1
-                ? `Hysteresis: forward and backward differ by up to ${h} kcal/mol. The relaxed scan followed different conformations (another group turned or got stuck); the barrier uses the lower curve. Look at the frames where they part, or start from another conformer.`
-                : `No hysteresis: forward and backward agree within ${h} kcal/mol.`}
-            </Text>
-          )}
-        </Card>
-        <Card withBorder radius="lg" padding="sm">
-          <Text fw={600} mb={4} c={tsXyz && !tsOk && !running ? 'orange' : undefined}>Rotational TS</Text>
-          {tsXyz ? (g98 ? <ModeViewer xyz={tsXyz} g98={g98} height={230} name={`${name} TS`} /> : <Viewer3D xyz={tsXyz} height={230} name={`${name} TS`} />) : <Text size="sm" c="dimmed">{running ? 'Optimising from the top of the barrier…' : 'None found.'}</Text>}
-          {tsOk && (
-            <Group gap="xs" mt={6}>
-              {tsFreq != null && <Badge variant="light" color="teal">{Math.abs(tsFreq).toFixed(0)}i cm⁻¹</Badge>}
-              {rot.ts_barrier_kcal != null && <Badge variant="light" color="red">ΔE‡ {rot.ts_barrier_kcal} kcal/mol (optimised TS)</Badge>}
-            </Group>
-          )}
-        </Card>
-      </SimpleGrid>
+      {tsXyz ? (
+        <SimpleGrid cols={{ base: 1, lg: 3 }} spacing="sm">
+          {profile}
+          <Card withBorder radius="lg" padding="sm">
+            <Text fw={600} mb={4} c={!tsOk && !running ? 'orange' : undefined}>Rotational TS (from the scan point you chose)</Text>
+            {g98 ? <ModeViewer xyz={tsXyz} g98={g98} height={230} name={`${name} TS`} /> : <Viewer3D xyz={tsXyz} height={230} name={`${name} TS`} />}
+            {tsOk && (
+              <Group gap="xs" mt={6}>
+                {tsFreq != null && <Badge variant="light" color="teal">{Math.abs(tsFreq).toFixed(0)}i cm⁻¹</Badge>}
+                {rot.ts_barrier_kcal != null && <Badge variant="light" color="red">ΔE‡ {rot.ts_barrier_kcal} kcal/mol (optimised TS)</Badge>}
+              </Group>
+            )}
+          </Card>
+        </SimpleGrid>
+      ) : profile}
+      {rot.scan_id && !running && <RotationStudies rot={rot} finder={finder} />}
       {rot.summary && (
         <Paper withBorder radius="lg" p="sm">
+          <Text size="sm" fw={600}>Rough estimate from the scan alone</Text>
+          <Text size="xs" c="dimmed" mb="xs">Scan points are not optimised structures (no frequencies, the dihedral held). Use the ground states and transition states you optimise above for the barriers.</Text>
           <ScanSummary r={rot.summary} />
         </Paper>
       )}
     </Stack>
+  )
+}
+
+type Thermo = { e_elec: number; g: number; g_qh: number }
+export type StudyRowLite = { id: string; role: string; frame: number | null; status: string; imaginary: number | null; thermo: Thermo | null }
+export type NeighbourBarrier = { ts: number; angle: number; ok: boolean; sides: { gs: number; angle: number; dE: number; dG: number }[] }
+
+/** Each TS of a rotation against the minimum on either side of it along the dihedral (the next
+ * labelled ground state going down in angle, and going up; the circle wraps round). Angles in
+ * degrees; energies in kcal/mol, ΔG quasi-harmonic. */
+export function neighbourBarriers(rows: StudyRowLite[], angleOf: (frame: number) => number | undefined): NeighbourBarrier[] {
+  const pts = rows
+    .filter((r) => r.status === 'done' && r.thermo && r.frame != null && angleOf(r.frame) != null)
+    .map((r) => ({ r, a: ((angleOf(r.frame!)! + 180) % 360 + 360) % 360 - 180 }))
+    .sort((x, y) => x.a - y.a)
+  const gs = pts.filter((p) => p.r.role === 'gs')
+  if (!gs.length) return []
+  return pts.filter((p) => p.r.role === 'ts').map((t) => {
+    const below = [...gs].reverse().find((g) => g.a < t.a) ?? gs[gs.length - 1]
+    const above = gs.find((g) => g.a > t.a) ?? gs[0]
+    const sides = (below === above ? [below] : [below, above]).map((g) => ({
+      gs: g.r.frame!, angle: g.a,
+      dE: (t.r.thermo!.e_elec - g.r.thermo!.e_elec) * KCAL,
+      dG: (t.r.thermo!.g_qh - g.r.thermo!.g_qh) * KCAL,
+    }))
+    return { ts: t.r.frame!, angle: t.a, ok: t.r.imaginary === 1, sides }
+  })
+}
+
+const deg = (a: number) => `${a < 0 ? '−' : ''}${Math.abs(Math.round(a))}°`
+
+/** The barriers of a study, each TS from the minima next to it. */
+function NeighbourTable({ workflow, scanId }: { workflow: string; scanId: string }) {
+  const study = useQuery({
+    queryKey: ['study-neighbours', workflow],
+    queryFn: () => api<{ rows: StudyRowLite[]; complete: boolean }>(`/api/chem/studies/${workflow}/`),
+    refetchInterval: (q) => ((q.state.data as { complete?: boolean } | undefined)?.complete ? false : 5000),
+  })
+  const scan = useQuery({ queryKey: ['compute-job', scanId], queryFn: () => api<ComputeJob>(`/api/compute-jobs/${scanId}/`), staleTime: 60_000 })
+  const rows = useMemo(() => {
+    const ens = scan.data?.ensemble ?? []
+    return study.data ? neighbourBarriers(study.data.rows, (f) => ens[f]?.angle ?? undefined) : []
+  }, [study.data, scan.data])
+  if (!rows.length) return null
+  return (
+    <Box>
+      <Text size="sm" fw={600} mb={2}>Each barrier from the minimum next to it</Text>
+      <Table fz="xs" verticalSpacing={3} withRowBorders={false}>
+        <Table.Thead>
+          <Table.Tr><Table.Th>Transition state</Table.Th><Table.Th>From the minimum at</Table.Th><Table.Th ta="right">ΔE‡</Table.Th><Table.Th ta="right">ΔG‡ (quasi-harmonic)</Table.Th></Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {rows.flatMap((b) => b.sides.map((sd, k) => (
+            <Table.Tr key={`${b.ts}-${sd.gs}`}>
+              <Table.Td>{k === 0 && <Text span size="xs" fw={600} c={b.ok ? undefined : 'orange'}>{deg(b.angle)} (point {b.ts}){b.ok ? '' : ' · not a clean TS'}</Text>}</Table.Td>
+              <Table.Td>{deg(sd.angle)} (point {sd.gs})</Table.Td>
+              <Table.Td ta="right" ff="ui-monospace, Menlo, monospace">{sd.dE.toFixed(2)}</Table.Td>
+              <Table.Td ta="right" ff="ui-monospace, Menlo, monospace">{sd.dG.toFixed(2)}</Table.Td>
+            </Table.Tr>
+          )))}
+        </Table.Tbody>
+      </Table>
+      <Text size="10px" c="dimmed">kcal/mol. The minima on either side are the nearest ground states you labelled going down and going up in angle (the circle wraps round): the barrier to turn that way out of that rotamer.</Text>
+    </Box>
+  )
+}
+
+/** Several barriers at once: ground states and TSs picked on a sweep (as in the rotational-barrier
+ * tool), each optimised (opt + freq, P-RFO + freq) and compared as ΔE‡, ΔH‡, ΔG‡. */
+export function RotationStudies({ rot, finder }: { rot: Rotation; finder?: string }) {
+  const qc = useQueryClient()
+  const [sweep, setSweep] = useState<'forward' | 'back'>('forward')
+  const id = sweep === 'back' && rot.back_id ? rot.back_id : rot.scan_id!
+  const job = useQuery({ queryKey: ['compute-job', id], queryFn: () => api<ComputeJob>(`/api/compute-jobs/${id}/`), staleTime: 60_000 })
+  const studies = rot.studies ?? []
+  const [open, setOpen] = useState<string | null>(null)
+  const shown = open ?? studies[0]?.workflow ?? null
+  const label = (w: RotationStudy) => `${w.gs} GS + ${w.ts} TS${rot.back_id ? (w.sweep === 'back' ? ' · backward' : ' · forward') : ''}${w.done ? '' : ' …'}`
+  return (
+    <Card withBorder radius="lg" padding="sm">
+      <Group justify="space-between" mb={4} wrap="wrap">
+        <Text fw={600}>Ground states and transition states: pick them on the curve</Text>
+        {rot.back_id && (
+          <SegmentedControl size="xs" value={sweep} onChange={(v) => setSweep(v as 'forward' | 'back')}
+            data={[{ value: 'forward', label: rot.direction === 'reverse' ? 'reverse sweep' : 'forward sweep' }, { value: 'back', label: 'backward sweep' }]} />
+        )}
+      </Group>
+      <Text size="xs" c="dimmed" mb="xs">Nothing is chosen for you. Click points of the scan and label them ground state (a minimum, a rotamer) or transition state (a top): each one is optimised on its own with frequencies (ground states must come out as minima, TSs with one imaginary mode), and the barriers between them are given as ΔE‡, ΔH‡, ΔG‡ with the half-life.</Text>
+      {job.data && <ScanStudy key={id} job={job.data} onStarted={(wf) => { setOpen(wf); if (finder) qc.invalidateQueries({ queryKey: ['finder', finder] }) }} />}
+      {shown && (
+        <Stack gap="xs" mt="sm">
+          {studies.length > 0 && (
+            <Group gap={6}>
+              <Text size="sm" fw={600}>Barrier studies</Text>
+              {studies.map((w) => (
+                <Button key={w.workflow} size="compact-xs" variant={w.workflow === shown ? 'filled' : 'light'} color="orange" onClick={() => setOpen(w.workflow)}>{label(w)}</Button>
+              ))}
+            </Group>
+          )}
+          <NeighbourTable key={`n-${shown}`} workflow={shown}
+            scanId={(studies.find((w) => w.workflow === shown)?.sweep ?? sweep) === 'back' && rot.back_id ? rot.back_id : rot.scan_id!} />
+          <StudyResults key={shown} workflow={shown} />
+        </Stack>
+      )}
+    </Card>
   )
 }

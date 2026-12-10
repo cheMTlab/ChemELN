@@ -71,11 +71,13 @@ def test_a_failed_search_is_rescued_once_within_the_budget(api, make_user, monke
     api.force_authenticate(make_user())
     r = api.post(
         "/api/chem/ts-finder/",
-        {"complex_xyz": xyz(-2.3), "approach": "direct", "atoms": [5, 0], "charge": -1},
+        {"complex_xyz": xyz(-2.3), "approach": "direct", "atoms": [5, 0], "charge": -1,
+         "follow_atoms": [0, 5]},
         format="json",
-    )
+    )  # fmt: skip
     fid = r.json()["finder"]
     ts = ComputeJob.objects.get(options__finder=fid)
+    assert ts.options["follow_atoms"] == [0, 5]  # the direct approach too
     finish(ts, results={"imaginary": 0}, result_xyz=xyz(-2.3))
     tries = []
     for _ in range(10):
@@ -90,6 +92,7 @@ def test_a_failed_search_is_rescued_once_within_the_budget(api, make_user, monke
         finish(nxt, results={"imaginary": 2}, result_xyz=nxt.input_xyz)
     # moved slightly / bond shortened / bond lengthened; then it stops
     assert [t.options["rescue"] for t in tries] == [1, 2, 3]
+    assert all(t.options["follow_atoms"] == [0, 5] for t in tries)  # every rescue follows them
     assert tries[0].options["ts_coordinate"] is None and tries[1].options["ts_coordinate"] == [5, 0]
     assert tries[0].input_xyz != ts.input_xyz
     st = api.get(f"/api/chem/ts-finder/{fid}/").json()
