@@ -108,3 +108,141 @@ def test_parse_stda():
     exc = properties.parse_stda(text)
     assert [e["state"] for e in exc] == [1, 2, 3]
     assert exc[1]["f"] == pytest.approx(0.4521) and exc[0]["nm"] == pytest.approx(353.0)
+
+
+def test_bde_row_with_a_failed_radical_says_failed(api, make_user):
+    u = make_user()
+    api.force_authenticate(u)
+    wf = uuid.uuid4()
+    parent = _done(u, wf, 0, "xtb_hess", -4.175, METHANE, [1300.0], role="parent")
+    parent.options["bonds"] = [
+        {"label": "C1–H2", "fragments": ["methyl", "hydrogen"], "names": ["[CH3]", "[H]"]}
+    ]
+    parent.save()
+    _done(u, wf, 1, "xtb_hess", -3.562, METHYL, [600.0], role="fragment", fragment="methyl")
+    bad = _done(u, wf, 2, "xtb_sp", None, H_ATOM, (), role="fragment", fragment="hydrogen")
+    bad.status, bad.error = "failed", "exit code 1"
+    bad.save()
+    r = api.get(f"/api/chem/bde/{wf}/").json()
+    assert r["bonds"][0]["status"] == "failed" and r["complete"]
+
+
+def test_a_failed_step_does_not_stop_branches_from_an_earlier_step(make_user, monkeypatch):
+    """Photocatalyst profile: a failed radical cation must not cancel the anion and the
+    triplet, which start from the ground state (step:0)."""
+    started = []
+    monkeypatch.setattr(compute, "dispatch", lambda job: started.append(job.options["role"]))
+    u = make_user()
+    wf = uuid.uuid4()
+    ground = _done(u, wf, 0, "xtb_hess", -30.0, METHANE, [500.0], role="ground")
+    prev = ground
+    jobs = {}
+    for i, role in enumerate(("cation", "anion", "triplet"), start=1):
+        prev = jobs[role] = ComputeJob.objects.create(
+            user=u, kind="xtb_hess", status="waiting", workflow=wf, step=i, parent=prev,
+            start_from="step:0", options={"role": role, "charge": 0, "multiplicity": 2},
+        )  # fmt: skip
+    # a step that needs the failed one (its default start) is still stopped
+    after = ComputeJob.objects.create(
+        user=u, kind="xtb_sp", status="waiting", workflow=wf, step=4, parent=jobs["anion"],
+        options={"role": "after_anion"},
+    )  # fmt: skip
+    cation = jobs["cation"]
+    cation.status = "failed"
+    cation.save()
+    compute.advance(cation)
+    assert started == ["anion"]
+    anion = ComputeJob.objects.get(pk=jobs["anion"].pk)
+    assert anion.status == "queued" and anion.input_xyz == METHANE
+    # the anion fails too: the triplet still runs from the ground state, the sp does not
+    anion.status = "failed"
+    anion.save()
+    compute.advance(anion)
+    assert started == ["anion", "triplet"]
+    assert ComputeJob.objects.get(pk=after.pk).status == "failed"
+
+
+def test_a_cascade_still_stops_steps_that_follow_the_failed_one(make_user, monkeypatch):
+    monkeypatch.setattr(compute, "dispatch", lambda job: None)
+    u = make_user()
+    wf = uuid.uuid4()
+    a = _done(u, wf, 0, "xtb_hess", -30.0, METHANE, [500.0], role="a")
+    a.status = "failed"
+    a.save()
+    b = ComputeJob.objects.create(
+        user=u, kind="xtb_hess", status="waiting", workflow=wf, step=1, parent=a, options={}
+    )
+    c = ComputeJob.objects.create(
+        user=u, kind="xtb_hess", status="waiting", workflow=wf, step=2, parent=b,
+        input_xyz=METHANE, options={"independent": True},
+    )  # fmt: skip
+    compute.advance(a)
+    assert ComputeJob.objects.get(pk=b.pk).status == "failed"
+    assert ComputeJob.objects.get(pk=c.pk).status == "failed"
+
+
+@pytest.fixture
+def xtb_here(monkeypatch):
+    monkeypatch.setattr(compute, "binary", lambda name: f"/opt/{name}" if name == "xtb" else None)
+    monkeypatch.setattr(compute, "dispatch", lambda job: None)
+
+
+def test_bde_parent_keeps_its_charge_and_radical(api, make_user, xtb_here):
+    """A drawn radical or ion is the parent as drawn, and each fragment takes its share."""
+    api.force_authenticate(make_user())
+    # 2-propyl radical: cut a C–H of a methyl group
+    r = api.post("/api/chem/bde/", {"structure": "C[CH]C", "bonds": [[0, 3]]}, format="json")
+    assert r.status_code == 201, r.json()
+    jobs = list(ComputeJob.objects.filter(workflow=r.json()["workflow"]).order_by("step"))
+    assert jobs[0].options["multiplicity"] == 2 and jobs[0].options["spinpol"]
+    # the carbon fragment now has two unpaired electrons (high spin), H• one
+    assert sorted(j.options["multiplicity"] for j in jobs[1:]) == [2, 3]
+    # an ammonium ion: the charge stays on the nitrogen fragment
+    r = api.post("/api/chem/bde/", {"structure": "C[NH3+]", "bonds": [[0, 1]]}, format="json")
+    assert r.status_code == 201, r.json()
+    jobs = list(ComputeJob.objects.filter(workflow=r.json()["workflow"]).order_by("step"))
+    assert jobs[0].options["charge"] == 1 and jobs[0].options["multiplicity"] == 1
+    assert sorted(j.options["charge"] for j in jobs[1:]) == [0, 1]
+
+
+def test_photoredox_of_a_radical_uses_a_quartet_not_a_triplet(api, make_user, xtb_here):
+    api.force_authenticate(make_user())
+    r = api.post(
+        "/api/chem/photoredox/",
+        {"input_xyz": METHYL, "charge": 0, "multiplicity": 2},
+        format="json",
+    )
+    assert r.status_code == 201, r.json()
+    jobs = {
+        j.options["role"]: j.options
+        for j in ComputeJob.objects.filter(workflow=r.json()["workflow"])
+    }
+    assert jobs["triplet"]["multiplicity"] == 4
+    assert jobs["cation"]["multiplicity"] == jobs["anion"]["multiplicity"] == 1
+    # a closed shell keeps its triplet
+    r = api.post("/api/chem/photoredox/", {"input_xyz": METHANE}, format="json")
+    jobs = {
+        j.options["role"]: j.options
+        for j in ComputeJob.objects.filter(workflow=r.json()["workflow"])
+    }
+    assert jobs["triplet"]["multiplicity"] == 3 and jobs["cation"]["multiplicity"] == 2
+
+
+def test_impossible_charge_and_multiplicity_are_refused(api, make_user, xtb_here):
+    api.force_authenticate(make_user())
+    r = api.post(
+        "/api/chem/photoredox/",
+        {"input_xyz": METHANE, "multiplicity": 2},
+        format="json",
+    )
+    assert r.status_code == 400 and "multiplicity" in r.json()
+    r = api.post("/api/chem/excited/", {"input_xyz": METHYL}, format="json")
+    assert r.status_code == 400  # methyl radical: odd electrons, not a singlet
+
+
+def test_excited_states_need_a_closed_shell(api, make_user, xtb_here):
+    api.force_authenticate(make_user())
+    r = api.post("/api/chem/excited/", {"input_xyz": METHANE, "multiplicity": 3}, format="json")
+    assert r.status_code == 400 and "closed-shell" in str(r.json())
+    r = api.post("/api/chem/excited/", {"input_xyz": METHANE}, format="json")
+    assert r.status_code == 201, r.json()

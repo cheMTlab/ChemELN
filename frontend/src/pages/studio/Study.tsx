@@ -2,14 +2,15 @@
  * (opt + freq, P-RFO + freq) and compare ΔE‡, ΔH‡, ΔG‡ with GoodVibes-style corrections. */
 import { Alert, Badge, Button, Card, Group, NumberInput, Paper, SegmentedControl, SimpleGrid, Stack, Switch, Table, Text, Tooltip } from '@mantine/core'
 import { IconFlag, IconMountain, IconPlayerPlay } from '@tabler/icons-react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
 import { api, post } from '../../api/client'
 import type { ComputeJob } from '../../api/modules'
 import { notifyError, notifyOk } from '../../components/pickers'
-import { halfLife } from './RotationBarrier'
+import { eyringK, halfLife } from './RotationBarrier'
 import Viewer3D, { ModeViewer } from './Viewer3D'
+import { NoResultYet, untilComplete } from './resultState'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
@@ -151,10 +152,12 @@ export function StudyResults({ workflow }: { workflow: string }) {
   const q = useQuery({
     queryKey: ['study', workflow, t, cutoff, conc],
     queryFn: () => api<Study>(`/api/chem/studies/${workflow}/?T=${t || 298.15}&cutoff=${cutoff === '' ? 100 : cutoff}&conc=${conc}`),
-    refetchInterval: (qq) => ((qq.state.data as Study | undefined)?.complete ? false : 5000),
+    refetchInterval: untilComplete(5000),
+    // a new temperature or cutoff keeps the panel (and the field being typed in) on screen
+    placeholderData: keepPreviousData,
   })
   const d = q.data
-  if (!d) return null
+  if (!d) return <NoResultYet q={q} what="barrier study" />
   const rel = (row: StudyRow, key: 'e_elec' | 'h' | 'g' | 'h_qh' | 'g_qh') => {
     const gsRow = d.rows.find((r) => r.id === d.gs_id)
     if (!row.thermo || !gsRow?.thermo) return '—'
@@ -176,7 +179,7 @@ export function StudyResults({ workflow }: { workflow: string }) {
       ) : (
         <Alert color="gray" p="xs">{d.complete ? 'The study needs at least one finished ground state and transition state.' : 'Optimising… results appear as each structure finishes.'}</Alert>
       )}
-      {d.half_life_s != null && <Text size="sm">Half-life at {d.temperature} K: <b>{halfLife(d.half_life_s)}</b> (Eyring, from ΔG‡{qh ? ' quasi-harmonic' : ''}).</Text>}
+      {d.delta && <Text size="sm">Half-life at {d.temperature} K: <b>{halfLife(Math.log(2) / eyringK(qh ? d.delta.dG_qh : d.delta.dG, d.temperature))}</b> (Eyring, from ΔG‡{qh ? ' quasi-harmonic' : ''}).</Text>}
 
       <Card withBorder padding="xs">
         <Group justify="space-between" wrap="wrap" gap="xs">

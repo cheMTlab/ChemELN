@@ -13,6 +13,15 @@ type Edit = { radicals?: Record<number, number>; charges?: Record<number, number
 type EditResult = { molfile: string; smiles: string; stereo: StereoReport; stereo_svg: string }
 export type ElectronState = { charge: number | ''; mult: number | '' }
 
+const SPIN: Record<number, string> = { 1: 'singlet', 2: 'doublet', 3: 'triplet', 4: 'quartet', 5: 'quintet', 6: 'sextet' }
+
+/** From the unpaired electrons of the drawing: its multiplicity, the multiplicity after one
+ * electron is added or removed (the low-spin ion), and the next higher spin state. */
+export function ionMultiplicities(unpaired: number) {
+  const mult = unpaired + 1
+  return { mult, ion: mult === 1 ? 2 : mult - 1, high: mult + 2 }
+}
+
 const KIND: Record<string, string> = { diene: 'Diene', enone: 'Enone / enal', conjugated: 'Conjugated', amide: 'Amide', ester: 'Ester' }
 
 export default function StereoPanel({ molfile, report, svg, onChange, formalCharge, electrons, onElectrons }: {
@@ -33,6 +42,9 @@ export default function StereoPanel({ molfile, report, svg, onChange, formalChar
   const sym = (i: number) => `${report.atoms[i].symbol}${i + 1}`
   const ion = electrons.charge === '' ? null : Number(electrons.charge) - formalCharge
   const nextRad = rad === 0 ? 1 : rad === 1 && a && a.h >= 1 ? 2 : 0
+  // multiplicity of the drawing (atom radicals high-spin), and after one electron more or less:
+  // closed shell → doublet, a drawn radical → singlet (an odd count can never be a doublet)
+  const drawn = ionMultiplicities(report.radicals.reduce((n, r) => n + r.electrons, 0))
   return (
     <Stack gap="xs">
       <Group justify="space-between">
@@ -96,9 +108,9 @@ export default function StereoPanel({ molfile, report, svg, onChange, formalChar
 
       <Divider label="Whole molecule: electrons added or removed (no H changed)" labelPosition="left" />
       <Group gap="xs" wrap="wrap">
-        <Tooltip label="One-electron oxidation: charge +1, doublet (photoredox, SET)"><Button size="xs" variant={ion === 1 ? 'filled' : 'light'} color="red" onClick={() => onElectrons({ charge: formalCharge + 1, mult: 2 })}>Radical cation •+</Button></Tooltip>
-        <Tooltip label="One-electron reduction: charge −1, doublet"><Button size="xs" variant={ion === -1 ? 'filled' : 'light'} color="blue" onClick={() => onElectrons({ charge: formalCharge - 1, mult: 2 })}>Radical anion •−</Button></Tooltip>
-        <Tooltip label="Lowest triplet of the neutral molecule (T1, photosensitisers, diradicals)"><Button size="xs" variant={ion === 0 && electrons.mult === 3 ? 'filled' : 'light'} color="yellow" onClick={() => onElectrons({ charge: formalCharge, mult: 3 })}>Triplet</Button></Tooltip>
+        <Tooltip label={`One-electron oxidation: charge +1, ${SPIN[drawn.ion]} (photoredox, SET)`}><Button size="xs" variant={ion === 1 ? 'filled' : 'light'} color="red" onClick={() => onElectrons({ charge: formalCharge + 1, mult: drawn.ion })}>{drawn.ion === 2 ? 'Radical cation •+' : 'Cation +'}</Button></Tooltip>
+        <Tooltip label={`One-electron reduction: charge −1, ${SPIN[drawn.ion]}`}><Button size="xs" variant={ion === -1 ? 'filled' : 'light'} color="blue" onClick={() => onElectrons({ charge: formalCharge - 1, mult: drawn.ion })}>{drawn.ion === 2 ? 'Radical anion •−' : 'Anion −'}</Button></Tooltip>
+        <Tooltip label={drawn.high === 3 ? 'Lowest triplet of the neutral molecule (T1, photosensitisers, diradicals)' : `Two more unpaired electrons than drawn: ${SPIN[drawn.high]}`}><Button size="xs" variant={ion === 0 && electrons.mult === drawn.high ? 'filled' : 'light'} color="yellow" onClick={() => onElectrons({ charge: formalCharge, mult: drawn.high })}>{drawn.high === 3 ? 'Triplet' : `${SPIN[drawn.high][0].toUpperCase()}${SPIN[drawn.high].slice(1)}`}</Button></Tooltip>
         {(electrons.charge !== '' || electrons.mult !== '') && <Button size="xs" variant="subtle" color="gray" onClick={() => onElectrons({ charge: '', mult: '' })}>Back to the drawn state</Button>}
       </Group>
       <Text size="xs" c="dimmed">An atom radical changes the structure (one H less). A radical ion or a triplet keeps every atom: only charge and multiplicity change, as in an oxidation, a reduction or an excitation. Every calculation below uses them.</Text>

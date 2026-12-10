@@ -50,7 +50,7 @@ After **Convert** or **Use drawing**, a panel shows the structure with atom numb
   - **Z / E** of amides and esters (Z = C=O and the N/O substituent on the same side: the usual "trans" peptide and the s-cis ester).
 
   They are kept in the 3D geometry (torsion-restrained MMFF) and checked after the first optimisation. A conformer search explores them freely.
-- **Radical ion or triplet:** one tap sets charge ±1 with multiplicity 2, or a triplet, without touching any hydrogen. This is the state after a SET oxidation or reduction, or an excitation.
+- **Radical ion or triplet:** one tap sets charge ±1 with multiplicity 2, or a triplet, without touching any hydrogen. This is the state after a SET oxidation or reduction, or an excitation. If the drawing already has a radical, the buttons follow the electron count: the ions become closed-shell (multiplicity 1) and the higher spin state is a quartet. Drawing or pasting a different molecule goes back to its own charge and multiplicity.
 - **Atom radicals** (one H fewer) and carbenes/nitrenes (tap twice) are written to the editor without an explicit valence, so Ketcher shows a plain •CH₂, not a valence label.
 - **Undefined stereo is flagged in orange.** Otherwise the 3D embedding would pick one isomer at random, and the energies would belong to it. One tap on R/S or E/Z fixes it, and the other centres are kept.
 - **Radical •**: pick an atom and tap it. One hydrogen is removed, one unpaired electron is added, and the multiplicity follows (an open-shell calculation is suggested). Tap again to remove it.
@@ -71,18 +71,20 @@ The two downhill optimisations from a TS are named reaction complex and product 
 ## Rotational barriers
 The **Rotational barrier** tab estimates how hard it is to turn a bond, which tells you, for example, whether a biaryl will exist as separable atropisomers or whether an amide shows two rotamers in the NMR.
 - The studio lists the bonds that can rotate, with biaryl axes and amide C–N bonds first, and draws the structure with atom numbers.
-- **Quick estimate (MMFF94)** runs a relaxed scan in a few seconds: the chosen dihedral is held at each angle (5–30° steps) while everything else relaxes, scanning forwards and backwards to avoid getting stuck.
+- **Step and direction**, as in Find a TS: steps of 5–30°, and **+ forward**, **− reverse** or **both**. Every sweep starts from the structure as drawn, at its own angle θ₀ (shown as *now*): forward turns θ₀ → θ₀ + 360°, reverse θ₀ → θ₀ − 360°, both does the two (720° in all).
+- **Quick estimate (MMFF94)** runs that relaxed scan in a few seconds: the chosen dihedral is held at each angle while everything else relaxes.
+- **The curve** shows 360° (both sweeps overlaid over the turn from θ₀) or 720° (the reverse sweep left of the start, the forward one right of it). Where the two sweeps differ, the scan shows hysteresis: the relaxed scan followed different conformations. The barrier uses the lower energy found at each angle.
 - You get the energy curve, the barrier in kcal/mol and kJ/mol, the transition-state angle and the half-life of rotation at 25 °C (Eyring equation).
 - The **barrier** is the lower of the two ways round. A 2,2'-disubstituted biaryl usually racemises through the anti transition state, not the syn one.
 - **Atropisomer class** follows LaPlante: class 1 below 20 kcal/mol (interconverts within a minute), class 2 from 20 to 30 kcal/mol (minutes to years: check by chiral HPLC), class 3 above 30 kcal/mol (stable, separable).
 - **Under your conditions**: give the reaction temperature and time to see the half-life there and how much ee an enantiopure atropisomer keeps (ee decays as e^(−2kt)). Give the shift difference between the two rotamers' signals (e.g. 0.05 ppm at 400 MHz = 20 Hz) to get the **coalescence temperature** and whether the 25 °C NMR spectrum shows two sets of signals, broad peaks or one averaged set.
-- **Run with xtb (GFN2)** sends the same scan to the server as a background job when xtb is installed. Use **curve** in the job list to plot it.
+- **Run with xtb (GFN2)** sends the same scan to the server as a background job when xtb is installed (two jobs at once for *both*), from the studio's 3D geometry with its charge and multiplicity (a radical cation is scanned as one). Use **curve** in the job list to plot it.
 
 Force-field barriers are rough: MMFF94 tends to overestimate hindered biaryls (2,2'-dimethylbiphenyl: about 23 kcal/mol here against about 18 measured) and underestimate amides. The electronic energy stands in for ΔG‡, with no entropy and no solvent. Use the numbers to rank structures and to decide what to calculate properly with xtb or DFT.
 
 ## Local xtb and CREST jobs
 If the server has the free **xtb** and **CREST** programs from the Grimme group, you can start these jobs from the studio: xtb **single point** (energy, HOMO–LUMO gap), **optimisation**, **optimisation + frequencies** (free energy, zero-point energy, and a check that the structure is a true minimum with no imaginary frequencies), the **relaxed dihedral scan** described above, and the CREST **conformer search**.
-- they run in the background worker, at most 3 per person at a time and 200 atoms per structure;
+- they run in the background worker, up to ten waiting or running per person and 200 atoms per structure;
 - results come back as an optimised XYZ, the energy, and for CREST the conformer ensemble, with the log file.
 
 **Administrators**: put the Linux binaries of `xtb` and `crest` in `compute/bin/` next to `docker-compose.yml`. That folder is mounted into the backend and worker containers. Restart the stack. The studio detects the programs automatically.
@@ -96,7 +98,7 @@ The **xtb workflows** tab chains calculations the way a computational chemist do
 - **Where the next step starts**: the previous step's result (optimised or lowest structure), or its **highest-energy frame**, e.g. the maximum of a scan as a TS guess.
 - **Settings for the whole workflow**: method (GFN2-xTB, GFN1-xTB, GFN0-xTB, GFN-FF), implicit solvent (ALPB), charge and multiplicity; per step the convergence level, the scan dihedral and points, the CREST energy window.
 - **Templates**: Opt → Freq; Conformers → Opt → Freq; Scan → TS check (frequencies at the scan maximum); Opt → single point with GFN1 as a cross-check.
-- If a step fails, the steps after it are stopped and marked.
+- If a step fails, the steps that start from it are stopped and marked. Steps that start from an earlier step still run: in the excited-state and redox calculations, a failed triplet or radical ion does not stop the others.
 
 **Results** (click a step):
 - energy, HOMO–LUMO gap, free energy, enthalpy, zero-point energy, barrier;
@@ -122,7 +124,7 @@ On a finished scan, click any point of the curve to see it in 3D (the scanned at
 - **ΔE‡, ΔH‡, ΔG‡** between the lowest ground state and the lowest TS, with a check for each structure (true minimum, one imaginary mode);
 - a 3D view of every optimised structure;
 - the Eyring half-life at the chosen temperature;
-- the **GoodVibes correction** (on by default): quasi-harmonic thermochemistry with the same formulas and defaults as GoodVibes (Luchini et al., F1000Research 2020). That means Grimme's quasi-RRHO entropy and Head-Gordon's enthalpy for modes below the cutoff (100 cm⁻¹), at any temperature, with a 1 M or 1 atm standard state. Turn it off to see the plain rigid-rotor harmonic-oscillator values. For water and ethane the harmonic values match xtb's own thermochemistry to 0.01 kcal/mol.
+- the **GoodVibes correction** (on by default): quasi-harmonic thermochemistry with the same formulas and defaults as GoodVibes (Luchini et al., F1000Research 2020). That means Grimme's quasi-RRHO entropy and Head-Gordon's enthalpy for modes below the cutoff (100 cm⁻¹), at any temperature, with a 1 M or 1 atm standard state. Turn it off to see the plain rigid-rotor harmonic-oscillator values (the half-life follows the ΔG‡ shown). For water and ethane the harmonic values match xtb's own thermochemistry to 0.01 kcal/mol.
 
 ### Scans of bonds and angles
 A scan can follow a **bond** (2 atoms, from/to in Å), an **angle** (3 atoms) or a **dihedral** (4 atoms). Pick the atoms by clicking them in the 3D picker. A bond scan from the separated to the bonded distance is the quickest TS guess for an addition, a radical attack, a cyclisation or a migration. It reports the barrier from the start, the energy at the end, and the highest point as the TS guess. The template **Bond scan → TS → Freq** does it in one go.
@@ -135,7 +137,7 @@ Set the multiplicity (2 for a radical, 3 for a triplet) and switch on **Open she
 - **Vertical IP / EA** with the derived electronegativity, hardness and electrophilicity index.
 
 ### Photocatalysis
-The **Photocatalysis** tab optimises the ground state, the radical cation, the radical anion and the lowest triplet (spin-polarised, with frequencies, in implicit solvent). From the quasi-harmonic free energies it gives:
+The **Photocatalysis** tab optimises the ground state, the radical cation, the radical anion and the lowest triplet (spin-polarised, with frequencies, in implicit solvent). For a radical catalyst (odd number of electrons) the two ions are closed-shell and the triplet becomes the quartet. A charge and multiplicity that cannot fit the structure are refused. From the quasi-harmonic free energies it gives:
 - E(PC•+/PC) and E(PC/PC•−), in V vs SCE;
 - the adiabatic triplet energy E_T;
 - the excited-state potentials E(PC•+/PC*) = E_ox − E_T and E(PC*/PC•−) = E_red + E_T, on a redox ladder.
@@ -153,9 +155,10 @@ Every frequency job shows its modes as buttons; click one and the structure vibr
 
 ## Properties: BDE, redox potentials, excited states
 The **Properties** tab of the Comp-chem studio:
-- **Bond dissociation energies:** click two bonded atoms to add a bond (up to six). Each bond is cut homolytically. The parent and both radicals (spin-polarised doublets) are optimised with frequencies; identical fragments are computed once, and single atoms such as H• and Cl• get a single point plus 5/2 RT. You get BDE as ΔH₂₉₈, ΔG₂₉₈ and ΔE, with the weakest bond highlighted. For HAT selectivity, pick every C–H bond of a substrate.
+- **Bond dissociation energies:** click two bonded atoms to add a bond (up to six). Each bond is cut homolytically. The parent and both radicals (spin-polarised doublets) are optimised with frequencies. A charged or radical parent keeps its charge and unpaired electrons, and each fragment gets its share; identical fragments are computed once, and single atoms such as H• and Cl• get a single point plus 5/2 RT. You get BDE as ΔH₂₉₈, ΔG₂₉₈ and ΔE, with the weakest bond highlighted. For HAT selectivity, pick every C–H bond of a substrate.
 - **Redox potentials:** the photocatalyst profile. It gives E(ox), E(red), the triplet energy and the excited-state potentials vs SCE, on a redox ladder.
 - **Excited states:**
+  - They start from a closed-shell (singlet) ground state: for a radical or a triplet the button is off, and the redox potentials are the place to go.
   - S₀ and T₁ are optimised with frequencies, giving the adiabatic triplet energy and E₀₋₀.
   - Cross single points give the vertical S₀→T₁ gap and the **phosphorescence** estimate (vertical T₁→S₀ at the T₁ geometry).
   - With **sTDA-xTB** installed (`stda` and `xtb4stda` on the server, Linux), you also get the **UV-Vis spectrum** (excitations broadened into a spectrum, λmax) and a **fluorescence** estimate. The fluorescence uses the S₁ energy at the T₁ geometry as a stand-in for the relaxed S₁.

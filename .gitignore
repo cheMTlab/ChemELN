@@ -27,6 +27,7 @@ frontend/public/vendor/marvinjs/
 # Backups / data
 backups/
 data/
+!backend/apps/chemistry/tests/data/
 
 # OS / editors
 .DS_Store

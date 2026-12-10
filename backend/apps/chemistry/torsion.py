@@ -1,9 +1,9 @@
 """Rotational barriers: relaxed dihedral scans.
 
 A quick estimate runs in-process with MMFF94 (seconds): the dihedral is held at each angle with
-a stiff torsion restraint, everything else relaxes, and the scan runs forwards and backwards from
-the previous geometry so the curve does not get stuck in one branch. The same scan can be sent
-to xtb (GFN2) as a background job for a better number.
+a torsion restraint and everything else relaxes. Each sweep starts from the structure as drawn
+and turns forwards, backwards or both ways (720° in all), as the Find a TS rotation does. The
+same scan can be sent to xtb (GFN2) as a background job for a better number.
 
 Barriers are electronic/force-field energies (no entropy, no solvent), so ΔE‡ stands in for ΔG‡
 in the Eyring estimate; good for ranking and for spotting atropisomers, not for publication.
@@ -112,11 +112,25 @@ def depict_indices(mol: Chem.Mol, highlight: list[int] | None = None) -> str:
     return d.GetDrawingText()
 
 
-def scan(structure: str, atoms: list[int], step: int = 10) -> dict:
-    """Relaxed scan over 360° (MMFF94). Energies in kcal/mol relative to the minimum."""
+DIRECTIONS = ("forward", "reverse", "both")
+
+
+def _wrap(angle: float) -> float:
+    return ((angle + 180) % 360) - 180
+
+
+def scan(structure: str, atoms: list[int], step: int = 10, direction: str = "both") -> dict:
+    """Relaxed scan of a full turn (MMFF94), as the Find a TS rotation does it: every sweep
+    starts from the structure as drawn, at its own dihedral θ0. Forward runs θ0 → θ0 + 360°,
+    reverse θ0 → θ0 − 360°, both does the two (720° in all). Each sweep follows on from the
+    previous point, so where the two differ the scan shows hysteresis. The barrier comes from
+    the lowest energy found at each angle (either sweep, or a fresh start from the minimum).
+    Energies in kcal/mol relative to the minimum."""
     mol = read_any(structure)[0]
     if len(atoms) != 4 or len(set(atoms)) != 4:
         raise InvalidStructure("Pick four different atoms for the dihedral.")
+    if direction not in DIRECTIONS:
+        raise InvalidStructure("The direction is forward, reverse or both.")
     n = mol.GetNumAtoms()
     if any(not 0 <= i < n for i in atoms):
         raise InvalidStructure("Dihedral atoms are outside the molecule.")
@@ -151,21 +165,46 @@ def scan(structure: str, atoms: list[int], step: int = 10) -> dict:
                 break
         return field(m).CalcEnergy(), m  # energy without the restraint
 
-    angles = list(range(-180, 180, step))
-    best: dict[int, tuple[float, Chem.Mol]] = {}
-    for sweep in (angles, angles[::-1]):  # forwards and backwards
-        prev = mh
-        for ang in sweep:
-            # start from the previous angle and from the relaxed minimum; keep the lower
-            e, m = min((relax(s, float(ang)) for s in (prev, mh)), key=lambda x: x[0])
+    theta0 = round(rdMolTransforms.GetDihedralDeg(mh.GetConformer(), a, b, c, d), 1)
+    k_max = round(360 / step)
+    signs = {"forward": [1], "reverse": [-1], "both": [1, -1]}[direction]
+    sweeps: dict[int, list[dict]] = {}
+    best: dict[int, tuple[float, Chem.Mol]] = {}  # by step index round the circle
+    for sign in signs:
+        prev, pts = mh, []
+        for k in range(k_max + 1):
+            ang = theta0 + sign * k * step
+            e, m = relax(prev, _wrap(ang))
             prev = m
-            if ang not in best or e < best[ang][0]:
-                best[ang] = (e, m)
+            pts.append({"angle": round(ang, 1), "e": e})
+            key = (sign * k) % k_max
+            fresh = relax(mh, _wrap(ang)) if k else (e, m)
+            for cand in ((e, m), fresh):
+                if key not in best or cand[0] < best[key][0]:
+                    best[key] = cand
+        sweeps[sign] = pts
     e_min = min(e for e, _ in best.values())
-    points = [{"angle": ang, "energy": round(best[ang][0] - e_min, 3)} for ang in angles]
-    points.append({"angle": 180, "energy": points[0]["energy"]})  # close the circle
-    frames = {ang: xyz_block(best[ang][1], f"dihedral {ang} deg") for ang in angles}
-    return summarise(points, method=method, frames=frames, mol=mol, atoms=atoms)
+    # the circle in angle order, from the lowest wrapped angle, closed by its repeat
+    keys = sorted(best, key=lambda q: _wrap(theta0 + q * step))
+    ang_of = {q: round(_wrap(theta0 + q * step), 1) for q in keys}
+    points = [{"angle": ang_of[q], "energy": round(best[q][0] - e_min, 3)} for q in keys]
+    points.append({"angle": round(points[0]["angle"] + 360, 1), "energy": points[0]["energy"]})
+    frames = {ang_of[q]: xyz_block(best[q][1], f"dihedral {ang_of[q]} deg") for q in keys}
+    res = summarise(points, method=method, frames=frames, mol=mol, atoms=atoms)
+    kcal = lambda pts: [  # noqa: E731
+        {"angle": p["angle"], "energy": round(p["e"] - e_min, 3)} for p in pts
+    ]
+    res["direction"] = direction
+    res["start_angle"] = theta0
+    res["step"] = step
+    res["forward"] = kcal(sweeps[1]) if 1 in sweeps else []
+    res["reverse"] = kcal(sweeps[-1]) if -1 in sweeps else []
+    if direction == "both":
+        # the same angle reached both ways: how far the two relaxed curves part
+        f = {(k * step) % 360: p["e"] for k, p in enumerate(sweeps[1])}
+        r = {(-k * step) % 360: p["e"] for k, p in enumerate(sweeps[-1])}
+        res["hysteresis_kcal"] = round(max(abs(f[x] - r[x]) for x in f.keys() & r.keys()), 2)
+    return res
 
 
 def eyring_half_life(barrier_kcal: float, t_kelvin: float = 298.15) -> float:

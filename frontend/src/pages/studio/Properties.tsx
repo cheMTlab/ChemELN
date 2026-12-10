@@ -9,6 +9,7 @@ import { api, post } from '../../api/client'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { PhotoredoxResults, PhotoredoxStart } from './Photoredox'
 import Viewer3D from './Viewer3D'
+import { NoResultYet, untilComplete } from './resultState'
 import { type Locked, lockedBody } from './locked'
 
 const MONO = 'ui-monospace, Menlo, monospace'
@@ -28,9 +29,9 @@ const sym = (xyz: string, i: number) => xyz.trim().split('\n')[2 + i]?.trim().sp
 type Bde = { bonds: { bond: string; fragments: string[]; status: string; dE?: number; dH?: number; dG?: number; dH_qh?: number; dG_qh?: number }[]; failed: string[]; complete: boolean; temperature: number }
 
 export function BdeResults({ workflow }: { workflow: string }) {
-  const q = useQuery({ queryKey: ['bde', workflow], queryFn: () => api<Bde>(`/api/chem/bde/${workflow}/`), refetchInterval: (qq) => ((qq.state.data as Bde | undefined)?.complete ? false : 5000) })
+  const q = useQuery({ queryKey: ['bde', workflow], queryFn: () => api<Bde>(`/api/chem/bde/${workflow}/`), refetchInterval: untilComplete(5000) })
   const d = q.data
-  if (!d) return null
+  if (!d) return <NoResultYet q={q} what="bond dissociation energies" />
   const done = d.bonds.filter((b) => b.dH != null)
   const weakest = done.length ? done.reduce((a, b) => (b.dH! < a.dH! ? b : a)) : null
   return (
@@ -174,7 +175,7 @@ export function Spectrum({ lines, sigma = 0.25, emission }: { lines: { ev: numbe
       {[200, 300, 400, 500, 600, 700, 800].map((nm) => <g key={nm}><line x1={x(nm)} x2={x(nm)} y1={H - B} y2={H - B + 4} stroke="#86868b" /><text x={x(nm)} y={H - 10} fontSize="10" textAnchor="middle" fill="#86868b">{nm}</text></g>)}
       <text x={W / 2} y={H - 0} fontSize="10" textAnchor="middle" fill="#86868b">nm</text>
       <path d={`M${x(nmMin)},${y(0)} ` + pts.map((p) => `L${x(p.nm).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ') + ` L${x(nmMax)},${y(0)} Z`} fill="rgba(0,113,227,0.15)" stroke="#0071e3" strokeWidth={1.5} />
-      {lines.filter((l) => 1239.84 / l.ev >= nmMin && 1239.84 / l.ev <= nmMax).map((l, i) => <line key={i} x1={x(1239.84 / l.ev)} x2={x(1239.84 / l.ev)} y1={y(0)} y2={y(Math.min(ymax, l.f / Math.max(...lines.map((z) => z.f)) * ymax))} stroke="#1d1d1f" strokeWidth={1} />)}
+      {lines.filter((l) => 1239.84 / l.ev >= nmMin && 1239.84 / l.ev <= nmMax).map((l, i) => <line key={i} x1={x(1239.84 / l.ev)} x2={x(1239.84 / l.ev)} y1={y(0)} y2={y(Math.min(ymax, l.f / (Math.max(...lines.map((z) => z.f)) || 1) * ymax))} stroke="#1d1d1f" strokeWidth={1} />)}
       {emission && emission > nmMin && emission < nmMax && <g><line x1={x(emission)} x2={x(emission)} y1={10} y2={H - B} stroke="#ff9500" strokeDasharray="4 3" /><text x={x(emission) + 3} y={20} fontSize="10" fill="#ff9500">emission</text></g>}
     </svg>
   )
@@ -254,9 +255,9 @@ function TransitionOrbitals({ jobId, transitions }: { jobId: string; transitions
 }
 
 export function ExcitedResults({ workflow }: { workflow: string }) {
-  const q = useQuery({ queryKey: ['excited', workflow], queryFn: () => api<Excited>(`/api/chem/excited/${workflow}/`), refetchInterval: (qq) => ((qq.state.data as Excited | undefined)?.complete ? false : 5000) })
+  const q = useQuery({ queryKey: ['excited', workflow], queryFn: () => api<Excited>(`/api/chem/excited/${workflow}/`), refetchInterval: untilComplete(5000) })
   const d = q.data
-  if (!d) return null
+  if (!d) return <NoResultYet q={q} what="excited-state results" />
   const nm = (ev?: number | null) => (ev && ev > 0.1 ? `${Math.round(1239.84 / ev)} nm` : '—')
   const s1 = d.s1_analysis
   const t1 = d.t1_analysis
@@ -321,12 +322,12 @@ export function ExcitedResults({ workflow }: { workflow: string }) {
   )
 }
 
-function ExcitedPanel({ molfile, charge, locked }: { molfile?: string; charge: number; locked?: Locked | null }) {
+function ExcitedPanel({ molfile, charge, mult, locked }: { molfile?: string; charge: number; mult: number; locked?: Locked | null }) {
   const qc = useQueryClient()
   const [v, setV] = useState({ charge, solvent: '' })
   const [wf, setWf] = useState<string | null>(null)
   const run = useMutation({
-    mutationFn: () => post<{ workflow: string; stda: boolean }>('/api/chem/excited/', { structure: molfile, ...v, ...lockedBody(locked) }),
+    mutationFn: () => post<{ workflow: string; stda: boolean }>('/api/chem/excited/', { structure: molfile, ...v, multiplicity: mult, ...lockedBody(locked) }),
     onSuccess: (r) => { setWf(r.workflow); notifyOk(r.stda ? 'Excited states started (with sTDA spectra)' : 'Excited states started'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
@@ -336,8 +337,9 @@ function ExcitedPanel({ molfile, charge, locked }: { molfile?: string; charge: n
       <Group gap="xs" align="end" mb="xs">
         <NumberInput size="xs" w={90} label="Charge" value={v.charge} onChange={(x) => setV({ ...v, charge: Number(x) || 0 })} />
         <Select size="xs" w={180} label="Solvent (ALPB)" placeholder="gas phase" clearable data={SOLVENTS} value={v.solvent || null} onChange={(x) => setV({ ...v, solvent: x ?? '' })} />
-        <Button size="xs" leftSection={<IconPlayerPlay size={14} />} disabled={!molfile} loading={run.isPending} onClick={() => run.mutate()}>Run</Button>
+        <Button size="xs" leftSection={<IconPlayerPlay size={14} />} disabled={!molfile || mult !== 1} loading={run.isPending} onClick={() => run.mutate()}>Run</Button>
       </Group>
+      {mult !== 1 && <Alert color="gray" p="xs" mb="xs">This structure has multiplicity {mult}. S<sub>0</sub>, T<sub>1</sub>, S<sub>1</sub> and the S–T gap start from a closed-shell (singlet) ground state: go back to the drawn state, or use the redox potentials below for a radical.</Alert>}
       {wf && <ExcitedResults workflow={wf} />}
     </Card>
   )
@@ -348,7 +350,7 @@ export default function PropertiesPanel({ molfile, xyz, charge, mult, locked }: 
   return (
     <Stack gap="md">
       <BdePanel molfile={molfile} xyz={xyz} locked={locked} />
-      <ExcitedPanel key={`ex-${charge}`} molfile={molfile} charge={charge} locked={locked} />
+      <ExcitedPanel key={`ex-${charge}-${mult}`} molfile={molfile} charge={charge} mult={mult} locked={locked} />
       <Card withBorder>
         <Group gap={6} mb={4}><IconBolt size={16} /><Text fw={600}>Redox potentials (and excited-state potentials)</Text></Group>
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
