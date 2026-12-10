@@ -175,22 +175,25 @@ export default function RotationBarrier({ molfile, xtbAvailable, external, locke
   const both = !!sweeps && sweeps.forward.length > 0 && sweeps.reverse.length > 0
   const h = shown?.hysteresis_kcal
   return (
-    <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
+    // split by the tool's own width (it often sits in half the page), not the window's
+    <SimpleGrid type="container" cols={{ base: 1, '820px': 2 }} spacing={{ base: 'md', '820px': 'lg' }}>
       <Stack gap="xs">
         {svg && <Box style={{ maxWidth: 420, overflow: 'hidden' }} dangerouslySetInnerHTML={{ __html: responsiveSvg(svg) }} />}
         {choices.isSuccess && !list.length && <Alert color="gray">No freely rotating bond in this structure.</Alert>}
         <Select
           label="Bond to rotate"
-          data={list.map((d, i) => ({ value: String(i), label: `${d.label} · ${d.kind} (dihedral ${d.atoms.map((a) => a + 1).join('-')})` }))}
+          data={list.map((d, i) => ({ value: String(i), label: `${d.label} · ${d.kind}` }))}
+          description={chosen ? `Dihedral ${chosen.atoms.map((a) => a + 1).join('–')} (atom numbers as in the drawing)` : undefined}
           value={pick}
           onChange={setPick}
           allowDeselect={false}
         />
         <RotationSettings step={step} setStep={setStep} direction={direction} setDirection={setDirection} now={now} />
+        {/* side by side when there is room, one under the other (full width) when not */}
         <Group gap="xs">
-          <Button leftSection={<IconRotate size={15} />} onClick={() => scan.mutate()} loading={scan.isPending} disabled={!chosen}>Quick estimate (MMFF94)</Button>
-          <Button variant="light" leftSection={<IconPlayerPlay size={14} />} onClick={() => xtb.mutate()} loading={xtb.isPending} disabled={!chosen || !xtbAvailable}>
-            Run with xtb (GFN2)
+          <Button size="sm" style={{ flex: '1 1 170px' }} leftSection={<IconRotate size={15} />} onClick={() => scan.mutate()} loading={scan.isPending} disabled={!chosen}>MMFF94 estimate</Button>
+          <Button size="sm" style={{ flex: '1 1 170px' }} variant="light" leftSection={<IconPlayerPlay size={14} />} onClick={() => xtb.mutate()} loading={xtb.isPending} disabled={!chosen || !xtbAvailable}>
+            xtb (GFN2) scan
           </Button>
         </Group>
         {!xtbAvailable && <Text size="xs" c="dimmed">xtb is not installed on this server, so only the force-field estimate is available.</Text>}
@@ -215,7 +218,7 @@ export default function RotationBarrier({ molfile, xtbAvailable, external, locke
             <ScanSummary r={shown} />
           </>
         ) : (
-          !scan.isPending && <Text size="sm" c="dimmed">Pick a bond and run the quick estimate. Biaryl axes and amides are listed first. Rough guide: below 20 kcal/mol it rotates freely at room temperature; above 30 kcal/mol the atropisomers are stable and separable.</Text>
+          !scan.isPending && <Text size="sm" c="dimmed">Pick a bond and run the MMFF94 estimate (seconds), or the xtb scan (minutes, more reliable). Biaryl axes and amides are listed first. Rough guide: below 20 kcal/mol it rotates freely at room temperature; above 30 kcal/mol the atropisomers are stable and separable.</Text>
         )}
       </Stack>
     </SimpleGrid>

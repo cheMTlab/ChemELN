@@ -2,7 +2,7 @@
  * reverse sweeps, 360° or 720°), laid out as the Find a TS rotation: every sweep starts from the
  * structure as drawn, at its own dihedral θ0; forward runs θ0 → θ0 + 360°, reverse θ0 → θ0 − 360°,
  * both does the two (720° in all). */
-import { Badge, Box, Card, Group, SegmentedControl, SimpleGrid, Text } from '@mantine/core'
+import { Badge, Box, Card, Group, SegmentedControl, Stack, Text } from '@mantine/core'
 import { useMemo } from 'react'
 
 export type Direction = 'forward' | 'reverse' | 'both'
@@ -67,18 +67,19 @@ export function RotationSettings({ step, setStep, direction, setDirection, now }
         <Text size="sm" fw={600}>Rotation scan</Text>
         {now != null && <Badge variant="light" style={{ textTransform: 'none' }}>now {degLabel(now)}</Badge>}
       </Group>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-        <div>
-          <Text size="xs" c="dimmed" mb={4}>Step</Text>
-          <SegmentedControl size="xs" fullWidth value={step} onChange={setStep} data={STEPS.map((v) => ({ value: v, label: `${v}°` }))} />
-        </div>
-        <div>
-          <Text size="xs" c="dimmed" mb={4}>Direction</Text>
-          <SegmentedControl size="xs" fullWidth value={direction} onChange={(v) => setDirection(v as Direction)}
+      {/* one row each: the card often sits in a narrow column, where side by side clips them */}
+      <Stack gap={8}>
+        <Group gap="sm" wrap="nowrap">
+          <Text size="xs" c="dimmed" w={58} style={{ flexShrink: 0 }}>Step</Text>
+          <SegmentedControl size="xs" fullWidth style={{ flex: 1 }} value={step} onChange={setStep} data={STEPS.map((v) => ({ value: v, label: `${v}°` }))} />
+        </Group>
+        <Group gap="sm" wrap="nowrap">
+          <Text size="xs" c="dimmed" w={58} style={{ flexShrink: 0 }}>Direction</Text>
+          <SegmentedControl size="xs" fullWidth style={{ flex: 1 }} value={direction} onChange={(v) => setDirection(v as Direction)}
             data={[{ value: 'forward', label: '+ forward' }, { value: 'reverse', label: '− reverse' }, { value: 'both', label: 'both' }]} />
-        </div>
-      </SimpleGrid>
-      <Text size="xs" c="dimmed" mt={6}>
+        </Group>
+      </Stack>
+      <Text size="xs" c="dimmed" mt={8} lh={1.45}>
         {direction === 'forward' ? `From ${a} (the structure as drawn), a full turn in +${step}° steps`
           : direction === 'reverse' ? `From ${a} (the structure as drawn), a full turn in −${step}° steps`
             : `Both ways from the structure as drawn (${a}): a full turn in +${step}° steps and a full turn in −${step}° steps, 720° in all. Where the two curves differ, the scan shows hysteresis`}

@@ -72,13 +72,13 @@ The two downhill optimisations from a TS are named reaction complex and product 
 The **Rotational barrier** tab estimates how hard it is to turn a bond, which tells you, for example, whether a biaryl will exist as separable atropisomers or whether an amide shows two rotamers in the NMR.
 - The studio lists the bonds that can rotate, with biaryl axes and amide C–N bonds first, and draws the structure with atom numbers.
 - **Step and direction**, as in Find a TS: steps of 5–30°, and **+ forward**, **− reverse** or **both**. Every sweep starts from the structure as drawn, at its own angle θ₀ (shown as *now*): forward turns θ₀ → θ₀ + 360°, reverse θ₀ → θ₀ − 360°, both does the two (720° in all).
-- **Quick estimate (MMFF94)** runs that relaxed scan in a few seconds: the chosen dihedral is held at each angle while everything else relaxes.
+- **MMFF94 estimate** runs that relaxed scan in a few seconds: the chosen dihedral is held at each angle while everything else relaxes.
 - **The curve** shows 360° (both sweeps overlaid over the turn from θ₀) or 720° (the reverse sweep left of the start, the forward one right of it). Where the two sweeps differ, the scan shows hysteresis: the relaxed scan followed different conformations. The barrier uses the lower energy found at each angle.
 - You get the energy curve, the barrier in kcal/mol and kJ/mol, the transition-state angle and the half-life of rotation at 25 °C (Eyring equation).
 - The **barrier** is the lower of the two ways round. A 2,2'-disubstituted biaryl usually racemises through the anti transition state, not the syn one.
 - **Atropisomer class** follows LaPlante: class 1 below 20 kcal/mol (interconverts within a minute), class 2 from 20 to 30 kcal/mol (minutes to years: check by chiral HPLC), class 3 above 30 kcal/mol (stable, separable).
 - **Under your conditions**: give the reaction temperature and time to see the half-life there and how much ee an enantiopure atropisomer keeps (ee decays as e^(−2kt)). Give the shift difference between the two rotamers' signals (e.g. 0.05 ppm at 400 MHz = 20 Hz) to get the **coalescence temperature** and whether the 25 °C NMR spectrum shows two sets of signals, broad peaks or one averaged set.
-- **Run with xtb (GFN2)** sends the same scan to the server as a background job when xtb is installed (two jobs at once for *both*), from the studio's 3D geometry with its charge and multiplicity (a radical cation is scanned as one). Use **curve** in the job list to plot it.
+- **xtb (GFN2) scan** sends the same scan to the server as a background job when xtb is installed (two jobs at once for *both*), from the studio's 3D geometry with its charge and multiplicity (a radical cation is scanned as one). Use **curve** in the job list to plot it.
 
 Force-field barriers are rough: MMFF94 tends to overestimate hindered biaryls (2,2'-dimethylbiphenyl: about 23 kcal/mol here against about 18 measured) and underestimate amides. The electronic energy stands in for ΔG‡, with no entropy and no solvent. Use the numbers to rank structures and to decide what to calculate properly with xtb or DFT.
 
