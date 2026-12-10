@@ -251,6 +251,10 @@ def irc_check(ts: ComputeJob, e: dict) -> dict | None:
     rc, pc = complex_job(e), e.get("pc")
     if rc is None and pc is None:
         return None
+    if c.get("inversion"):
+        from .finder_inversion import irc_note
+
+        return irc_note(c)
 
     def names(ps):
         return ", ".join(f"{p['atoms'][0] + 1}–{p['atoms'][1] + 1}" for p in ps)
@@ -325,12 +329,15 @@ def build_profile(finder: str, user) -> Mechanism | None:
                 "terms": [{"job": str(j.id), "coef": 1} for j in reactants],
             }
         )
+    inversion = bool(((rc or pc).options or {}).get("inversion"))
     if rc is not None:
         held = (rc.options or {}).get("role") == "rc_held"
         species.append(
             {
                 "id": "rc",
-                "label": "reaction complex" + (" (held apart)" if held else ""),
+                "label": "pyramid"
+                if inversion
+                else "reaction complex" + (" (held apart)" if held else ""),
                 "kind": "int",
                 "terms": [{"job": str(rc.id), "coef": 1}],
             }
@@ -343,7 +350,9 @@ def build_profile(finder: str, user) -> Mechanism | None:
         species.append(
             {
                 "id": "pc",
-                "label": "product complex" if e["frags"] else "product",
+                "label": "inverted pyramid"
+                if inversion
+                else ("product complex" if e["frags"] else "product"),
                 "kind": "int",
                 "terms": [{"job": str(pc.id), "coef": 1}],
             }

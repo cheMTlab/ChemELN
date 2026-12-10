@@ -1750,7 +1750,14 @@ class FinderSerializer(serializers.Serializer):
     reactants = serializers.ListField(
         child=serializers.DictField(), required=False, default=list, max_length=3
     )
-    approach = serializers.ChoiceField(choices=["bond", "concerted", "dihedral", "direct"])
+    # inversion: a pyramid turned inside out (three base atoms, then the top)
+    approach = serializers.ChoiceField(
+        choices=["bond", "concerted", "dihedral", "inversion", "direct"]
+    )
+    # a TS guess with four atoms: followed as a rotation (default) or a pyramid's inversion
+    coordinate_kind = serializers.ChoiceField(
+        choices=["rotation", "inversion"], required=False, default="rotation"
+    )
     atoms = serializers.ListField(
         child=serializers.IntegerField(min_value=0), required=False, default=list, max_length=4
     )
@@ -1821,19 +1828,30 @@ def start_finder(request):
     atoms, approach = d["atoms"], d["approach"]
     if any(not 0 <= i < n for i in atoms + d["atoms2"] + d["follow_atoms"]):
         raise ValidationError({"atoms": "Atoms outside the structure."})
-    need = {"bond": 2, "concerted": 2, "dihedral": 4}
+    need = {"bond": 2, "concerted": 2, "dihedral": 4, "inversion": 4}
     if approach in need and len(atoms) != need[approach]:
         raise ValidationError({"atoms": f"This approach needs {need[approach]} atoms."})
     if approach == "concerted" and len(d["atoms2"]) != 2 and len(d["pairs"]) < 2:
         raise ValidationError({"atoms2": "Pick the second forming bond (2 atoms)."})
-    # a TS guess followed along a dihedral: a rotational TS (no bonds, no IRC)
-    rotation_guess = approach == "direct" and len(atoms) == 4
-    pair_list = [p.get("atoms") for p in d["pairs"]] or (
-        [atoms] + ([d["atoms2"]] if d["atoms2"] else [])
-        if approach != "dihedral" and not rotation_guess
-        else []
+    # a TS guess followed along a dihedral: a rotational TS (no bonds, no IRC), or the planar TS
+    # of a pyramid's inversion (no bonds, the IRC to both pyramids)
+    inversion_guess = (
+        approach == "direct" and len(atoms) == 4 and d["coordinate_kind"] == "inversion"
     )
-    if approach != "dihedral" and (pair_list or d["bonds"]):
+    rotation_guess = approach == "direct" and len(atoms) == 4 and not inversion_guess
+    inversion = approach == "inversion" or inversion_guess
+    no_bonds = approach == "dihedral" or rotation_guess or inversion
+    pair_list = [p.get("atoms") for p in d["pairs"]] or (
+        [atoms] + ([d["atoms2"]] if d["atoms2"] else []) if not no_bonds else []
+    )
+    if approach == "inversion":
+        from . import finder_inversion
+
+        try:
+            inversion_scan = finder_inversion.scan_options(xyz, atoms, d["steps"])
+        except ValueError as e:
+            raise ValidationError({"atoms": str(e)}) from e
+    if not no_bonds and (pair_list or d["bonds"]):
         try:
             if approach == "direct":
                 # the bond followed is usually one of the bonds watched: each list on its own
@@ -1858,6 +1876,7 @@ def start_finder(request):
         "depth": d["depth"],
         "on_bonded": d["on_bonded"],
         **({"follow_atoms": sorted(set(d["follow_atoms"]))} if d["follow_atoms"] else {}),
+        **({"inversion": True} if inversion else {}),
     }
     if d["depth"] == "quick" and approach != "dihedral":  # a rotation keeps the step it was given
         d["steps"] = min(d["steps"], QUICK_STEPS)
@@ -1907,7 +1926,7 @@ def start_finder(request):
                     "auto_irc": True,
                     "independent": True,
                     "ts_coordinate": atoms or None,
-                    "bonds": [] if rotation_guess else bonds,
+                    "bonds": [] if rotation_guess or inversion_guess else bonds,
                     **({"reference_xyz": d["reference_xyz"]} if d.get("reference_xyz") else {}),
                     **({"rotation": True} if rotation_guess else {}),
                     **({"rerun_of": str(d["rerun_of"])} if d.get("rerun_of") else {}),
@@ -1915,7 +1934,10 @@ def start_finder(request):
             }
         )
     else:
-        if approach == "dihedral":
+        if approach == "inversion":
+            # from the pyramid drawn, through planar, to its mirror image
+            scan = {**inversion_scan, "scan_steps": d["steps"]}
+        elif approach == "dihedral":
             # a full turn from the angle the structure has, both sweeps from that structure
             start, end = finder_rotation.scan_range(
                 d["direction"], finder_rotation.start_angle(xyz, atoms)

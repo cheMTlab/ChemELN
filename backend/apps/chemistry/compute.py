@@ -144,9 +144,11 @@ def scan_input(o: dict) -> str:
         cons = "".join(f" distance: {i + 1},{j + 1},{a:.4f}\n" for (i, j), a, _ in coords)
         scans = "".join(f" {k}: {a:.4f},{b:.4f},{steps}\n" for k, (_, a, b) in enumerate(coords, 1))
         return f"$constrain\n force constant=1.0\n{cons}$scan\n mode=concerted\n{scans}$end\n"
+    # a pyramidal inversion (TS finder) is an improper dihedral, base1–base2–base3–top
+    xkind = "dihedral" if kind == "inversion" else kind
     return (
         "$constrain\n force constant=1.0\n"
-        f" {kind}: {nums},{start:.4f}\n"
+        f" {xkind}: {nums},{start:.4f}\n"
         f"$scan\n 1: {start:.4f},{end:.4f},{steps}\n$end\n"
     )
 
@@ -433,9 +435,12 @@ def _read_scan(path: Path, o: dict) -> dict:
 
 
 def _coordinate(xyz: str, atoms: list[int]) -> float | None:
-    """Distance (Å) or angle (degrees) of an XYZ frame."""
+    """Distance (Å), angle or (four atoms, a pyramidal inversion) improper dihedral (degrees)
+    of an XYZ frame."""
     import math
 
+    if len(atoms) == 4:
+        return _frame_dihedral(xyz, atoms)
     try:
         lines = xyz.strip().splitlines()[2:]
         p = [tuple(map(float, lines[int(i)].split()[1:4])) for i in atoms]

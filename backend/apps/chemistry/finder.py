@@ -31,7 +31,7 @@ import threading
 
 from django.conf import settings
 
-from . import compute, finder_ends, finder_rotation, reactpath
+from . import compute, finder_ends, finder_inversion, finder_rotation, reactpath
 from .models import ComputeJob, Mechanism
 
 IRC_STEP = 0.6  # Å, largest atomic displacement along the imaginary mode
@@ -61,6 +61,7 @@ BASE_KEYS = (
     "depth",
     "on_bonded",
     "follow_atoms",  # atoms the user wants the TS's imaginary mode to move (every TS attempt)
+    "inversion",  # a pyramidal inversion: no bonds; the IRC sides are told apart by the pyramid
 )
 
 
@@ -593,7 +594,10 @@ def after_irc(job: ComputeJob) -> None:
     scan_backed = bool(finder) and bool((e := finder_ends.ends(finder, ts.user))["rc"] or e["pc"])
     if len(done) == 2:
         ref = reference_geometry(ts)
-        if bonds and ref:
+        if (ts.options or {}).get("inversion"):
+            # a pyramidal inversion: the two sides are the pyramid and its mirror image
+            rc, pc, check = finder_inversion.irc_sides(ts, done, ref)
+        elif bonds and ref:
             # told apart by their bonds: the complex keeps the picked pairs as at the start
             a, b = done
             check = reactpath.classify_sides(
@@ -636,7 +640,7 @@ def after_irc(job: ComputeJob) -> None:
         for j, sp in ((rc, "rc"), (pc, "pc")):
             j.options = {**(j.options or {}), "species": sp}
             j.save(update_fields=["options"])
-    if check is not None:
+    if check is not None and not check.get("inversion"):
         check["same_sides"] = same_sides(check)
     if scan_backed:
         ts.results = {
@@ -666,11 +670,12 @@ def after_irc(job: ComputeJob) -> None:
                 "terms": [{"job": str(j.id), "coef": 1} for j in reactants],
             }
         )
+    inversion = bool((ts.options or {}).get("inversion"))
     if rc:
         species.append(
             {
                 "id": "rc",
-                "label": "reaction complex",
+                "label": "pyramid" if inversion else "reaction complex",
                 "kind": "int",
                 "terms": [{"job": str(rc.id), "coef": 1}],
             }
@@ -682,7 +687,9 @@ def after_irc(job: ComputeJob) -> None:
         species.append(
             {
                 "id": "pc",
-                "label": "intermediate" if check and check["pc_unchanged"] else "product",
+                "label": "inverted pyramid"
+                if inversion
+                else ("intermediate" if check and check.get("pc_unchanged") else "product"),
                 "kind": "int",
                 "terms": [{"job": str(pc.id), "coef": 1}],
             }
@@ -1044,11 +1051,17 @@ def original_request(jobs: list) -> dict | None:
                 grid=None,
             )
             return req
+        if o.get("inversion") and len(coord) == 4:
+            # a pyramid's TS guess (a scan point of an inversion): edited as an inversion
+            req.update(approach="inversion", atoms=coord, pairs=[], steps=20, grid=None)
+            return req
         req.update(approach="direct", atoms=o.get("ts_coordinate") or [])
         return req
     atoms = [int(x) for x in o.get("atoms") or []]
     pairs = o.get("pairs") or []
-    if len(atoms) == 4:
+    if o.get("inversion") or o.get("scan_type") == "inversion":
+        approach = "inversion"
+    elif len(atoms) == 4:
         approach = "dihedral"
     elif len(pairs) > 1 or o.get("atoms2"):
         approach = "concerted"
@@ -1067,8 +1080,8 @@ def original_request(jobs: list) -> dict | None:
         approach=approach,
         atoms=atoms,
         pairs=pairs if approach == "concerted" else [],
-        scan_start=o.get("scan_start"),
-        scan_end=o.get("scan_end"),
+        **({} if approach == "inversion" else {"scan_start": o.get("scan_start")}),
+        **({} if approach == "inversion" else {"scan_end": o.get("scan_end")}),
         steps=int(o.get("scan_steps", 20)),
         grid=o.get("grid") or None,
         **({"direction": o.get("direction") or "forward"} if approach == "dihedral" else {}),

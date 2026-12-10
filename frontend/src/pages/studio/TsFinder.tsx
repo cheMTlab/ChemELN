@@ -2,7 +2,7 @@
  * tap the atoms → find it. The server scans, optimises and verifies the TS, follows it down to
  * the reaction complex and the product (quasi-IRC) and draws the profile. */
 import { Accordion, Alert, Badge, Box, Button, Card, Collapse, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Slider, Stack, Stepper, Switch, Text, ThemeIcon, UnstyledButton } from '@mantine/core'
-import { IconArrowsJoin, IconAtom2, IconBolt, IconBox, IconEdit, IconFlask, IconLink, IconMathFunction, IconRefresh, IconRotate360, IconTarget } from '@tabler/icons-react'
+import { IconArrowsJoin, IconAtom2, IconBolt, IconBox, IconEdit, IconFlask, IconLink, IconMathFunction, IconPyramid, IconRefresh, IconRotate360, IconTarget } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 
@@ -106,9 +106,11 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   useEffect(() => { setTaps([]); setEnds({}) }, [start, approach, ga.xyz, gb.xyz])
   // atom numbers belong to one structure: another structure, other atoms
   useEffect(() => { setFollow([]); setPickFollow(false) }, [start, ga.xyz, gb.xyz, gc.xyz, gd.xyz, extras])
-  const isPairs = approach !== 'dihedral'
+  const inversion = approach === 'inversion'
+  // bonds as pairs of atoms, or four atoms: a dihedral, or a pyramid (three base atoms, then the top)
+  const isPairs = approach !== 'dihedral' && !inversion
   const maxPairs = approach === 'direct' ? 1 : MAX_PAIRS
-  const minTaps = approach === 'concerted' || approach === 'dihedral' ? 4 : 2
+  const minTaps = approach === 'concerted' || !isPairs ? 4 : 2
   const pairs = useMemo<Pair[]>(() => (isPairs ? Array.from({ length: Math.floor(taps.length / 2) }, (_, k) => [taps[2 * k], taps[2 * k + 1]] as Pair) : []), [taps, isPairs])
 
   // every separate molecule moves on its own: a partner that is a complex or an ion pair (or a
@@ -153,7 +155,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
     if (pickFollow) { setFollow((f) => toggleAtom(f, i)); return }
     if (!isPairs) {
       // a dihedral: four different atoms
-      if (taps.length < 4 && taps.includes(i)) { notifyError(new Error('Pick four different atoms for a dihedral.')); return }
+      if (taps.length < 4 && taps.includes(i)) { notifyError(new Error(inversion ? 'Pick four different atoms: three at the base of the pyramid, then the top.' : 'Pick four different atoms for a dihedral.')); return }
       setTaps(taps.length >= 4 ? [i] : [...taps, i])
       return
     }
@@ -183,11 +185,13 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const nudge = (k: keyof Move, v: number) => setMoves((ms) => pieces.map((_, i) => { const m = ms[i] ?? NO_MOVE; return i === Number(frag) ? { ...m, [k]: m[k] + v } : m }))
   const label = (i: number) => (structure ? `${structure.sym[i]}${i + 1}` : '')
   const ready = !!xyz && taps.length >= minTaps && (isPairs ? taps.length % 2 === 0 : taps.length === 4)
-  const gridOk = approach !== 'direct' && approach !== 'dihedral' && pairs.length === 2
-  const dihNow = approach === 'dihedral' && structure && taps.length === 4 ? dihedralDeg(...(taps.map((t) => structure.pos[t]) as [Vec, Vec, Vec, Vec])) : null
+  const gridOk = approach !== 'direct' && isPairs && pairs.length === 2
+  const dihNow = !isPairs && structure && taps.length === 4 ? dihedralDeg(...(taps.map((t) => structure.pos[t]) as [Vec, Vec, Vec, Vec])) : null
   const grid = useGrid && gridOk ? gridN : null
   const describe = (k: number) => `${label(pairs[k][0])}···${label(pairs[k][1])} ${changes[k]?.breaking ? 'stretched' : 'brought together'} ${changes[k]?.now}→${endOf(k)} Å`
-  const plan = !ready ? '' : approach === 'dihedral'
+  const plan = !ready ? '' : inversion
+    ? `Turn the pyramid at ${label(taps[3])} inside out: the out-of-plane angle ${taps.map(label).join('–')} goes from ${dihNow?.toFixed(0)}° through 0° (planar) to ${(-(dihNow ?? 0)).toFixed(0)}° (the mirror image), everything else relaxed. Then optimise the planar TS following the mode that moves ${label(taps[3])} through the plane of ${taps.slice(0, 3).map(label).join(', ')} (the pyramidalization), check it has one imaginary mode, optimise both pyramids, and check the TS leads down to each of them.`
+    : approach === 'dihedral'
     ? `Turn the dihedral ${taps.map(label).join('–')} through 360° in ${rotStep}° steps from the structure as drawn (${rotDir === 'both' ? 'both ways from that same structure, +360° and −360°, to see any hysteresis' : rotDir === 'reverse' ? 'in − steps' : 'in + steps'}), everything else relaxed. Then you pick the ground states and transition states on the curve; each is optimised with frequencies and checked, and the barriers between them come with their half-lives.`
     : approach === 'direct'
       ? `Optimise your guess as a TS following ${label(taps[0])}···${label(taps[1])}, check it has one imaginary mode, then follow it down to both sides.`
@@ -200,14 +204,15 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       title: title || (start === 'pair' ? `${ga.label} + ${gb.label}` : ga.label || 'Reaction'),
       complex_xyz: xyz,
       reactants: start === 'pair' ? partners.map((g) => ({ xyz: g.xyz, charge: g.charge, multiplicity: g.mult, label: g.label, smiles: g.smiles, keep_conformations: g.keep })) : [],
-      approach: approach === 'dihedral' || approach === 'direct' ? approach : pairs.length > 1 ? 'concerted' : 'bond',
+      approach: approach === 'dihedral' || approach === 'direct' || inversion ? approach : pairs.length > 1 ? 'concerted' : 'bond',
       atoms: isPairs ? pairs[0] : taps,
       atoms2: approach !== 'direct' && pairs.length > 1 ? pairs[1] : [],
       pairs: approach !== 'direct' && pairs.length > 1 ? pairs.map((pr, k) => ({ atoms: pr, start: changes[k].now, end: endOf(k) })) : [],
       bonds: approach === 'direct' ? pairs : undefined,
-      scan_start: approach === 'dihedral' ? undefined : coord?.now,
-      scan_end: approach === 'dihedral' ? undefined : endOf(0),
-      steps: approach === 'dihedral' ? pointsFor(Number(rotStep)) : 20,
+      scan_start: !isPairs ? undefined : coord?.now,
+      scan_end: !isPairs ? undefined : endOf(0),
+      // an inversion: an odd number of points, so the planar one is among them
+      steps: approach === 'dihedral' ? pointsFor(Number(rotStep)) : inversion ? 21 : 20,
       ...(approach === 'dihedral' ? { direction: rotDir } : {}),
       charge, multiplicity: mult, solvent: solvent ?? '',
       ...(grid ? { grid } : {}),
@@ -259,6 +264,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
             <BigChoice icon={<IconLink />} title="Bonds that form or break" text="Tap pairs of atoms: one bond (Giese, ionisation) or several (SN2, E2, 1,2-shift). I work out which form and which break." active={approach === 'bond'} onClick={() => setApproach('bond')} disabled={start === 'guess'} />
             <BigChoice icon={<IconMathFunction />} title="Concerted, two or more bonds" text="Cycloadditions [2+1], [2+2], [3+2], [4+2], [3,3] shifts: tap at least two pairs. An atom may be in two bonds (carbenes)." active={approach === 'concerted'} onClick={() => setApproach('concerted')} disabled={start === 'guess'} />
             <BigChoice icon={<IconRotate360 />} title="Rotate around a bond" text="Atropisomers, amide or biaryl rotation: tap four atoms (a dihedral)." active={approach === 'dihedral'} onClick={() => setApproach('dihedral')} disabled={start === 'pair' || start === 'guess'} />
+            <BigChoice icon={<IconPyramid />} title="Invert a pyramid" text="Amines, phosphines, sulfoxides, carbanions: tap the three atoms at the base, then the top." active={inversion} onClick={() => setApproach('inversion')} disabled={start === 'pair' || start === 'guess'} />
             <BigChoice icon={<IconBolt />} title="Optimise my guess directly" text="Skip the scan. Tap the two atoms of the bond that forms or breaks." active={approach === 'direct'} onClick={() => setApproach('direct')} disabled={start === 'pair'} />
           </SimpleGrid>
           <Group justify="space-between" mt="md">
@@ -273,7 +279,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
               onEdit={(x) => { setHand(parseXyzMol(x).pos); setMoves([]) }} /> : <Alert>Choose the structure first.</Alert>}</Box>
             <Stack gap="sm">
               <Text fw={600} component="div">
-                {!isPairs ? 'Tap the four atoms of the dihedral'
+                {inversion ? (taps.length < 3 ? `Tap base atom ${taps.length + 1} of 3 (an atom bonded to the one that inverts)` : taps.length === 3 ? 'Now tap the top: the atom that inverts' : 'Base and top picked')
+                  : !isPairs ? 'Tap the four atoms of the dihedral'
                   : taps.length % 2 === 1 ? '…then the atom it bonds to (or leaves)'
                     : start === 'pair' && !taps.length ? 'Tap an atom of A, then the atom of B it bonds to'
                       : pairs.length >= maxPairs ? 'All bonds picked' : pairs.length ? 'Tap another bond that changes, or go on' : 'Tap the first atom of a bond that forms or breaks'}
@@ -283,7 +290,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 {isPairs
                   ? [...pairs.map((pr, k) => <Badge key={k} size="lg" variant="filled" color={changes[k]?.breaking ? 'orange' : 'blue'} style={{ textTransform: 'none' }}>{label(pr[0])}···{label(pr[1])} {changes[k]?.breaking ? 'breaks' : 'forms'}</Badge>),
                     ...(taps.length % 2 ? [<Badge key="open" size="lg" variant="outline" style={{ textTransform: 'none' }}>{label(taps[taps.length - 1])}···?</Badge>] : [])]
-                  : taps.map((t, k) => <Badge key={k} size="lg" variant="filled" style={{ textTransform: 'none' }}>{label(t)}</Badge>)}
+                  : taps.map((t, k) => <Badge key={k} size="lg" variant="filled" color={inversion && k === 3 ? 'grape' : undefined} style={{ textTransform: 'none' }}>{label(t)}{inversion ? (k === 3 ? ' · top' : ' · base') : ''}</Badge>)}
               </Group>
               <Group gap={4}>
                 <Button size="sm" variant="subtle" leftSection={<IconRefresh size={16} />} onClick={() => { setTaps([]); setEnds({}) }}>Start again</Button>
@@ -357,6 +364,13 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
               )}
               {xyz && <FollowAtoms picking={pickFollow} setPicking={setPickFollow} atoms={follow} setAtoms={setFollow} label={label} />}
               {approach === 'dihedral' && <RotationOptions step={rotStep} setStep={setRotStep} direction={rotDir} setDirection={setRotDir} now={dihNow} />}
+              {inversion && taps.length === 4 && dihNow != null && (
+                <Alert color={Math.abs(dihNow) < 8 ? 'orange' : 'gray'} radius="md" title="Pyramid inversion">
+                  {Math.abs(dihNow) < 8
+                    ? `The top is only ${Math.abs(dihNow).toFixed(0)}° out of the plane of the base: this centre is already (nearly) planar, there is nothing to invert. Start from a pyramidal structure.`
+                    : `Now ${dihNow.toFixed(0)}° out of the plane (0° is planar). The scan runs to ${(-dihNow).toFixed(0)}°, the mirror image, in 21 steps.`}
+                </Alert>
+              )}
               {gridOk && <GridOption on={useGrid} setOn={setUseGrid} n={gridN} setN={setGridN} />}
               <Text size="sm" c="dimmed">Charge {charge}, multiplicity {mult}{mult > 1 ? ' (open shell, spin-polarised)' : ''}{unpaired >= 2 && !highSpin ? `: the ${unpaired} unpaired electrons pair up as the bond forms (two radicals coupling give a singlet)` : ''}</Text>
               {unpaired >= 2 && <Switch size="sm" checked={highSpin} onChange={(e) => setHighSpin(e.currentTarget.checked)} label={`Keep all ${unpaired} unpaired electrons parallel (multiplicity ${unpaired + 1}, e.g. triplet O₂ or a triplet carbene)`} />}
@@ -459,7 +473,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
     ['reactant', 'Reactants', s.reactant],
     ['scan', rotation?.direction === 'both' ? 'Forward scan' : 'Scan', s.scan],
     ...(rotation ? [['scan_back', 'Backward scan', s.scan_back] as [string, string, Brief[] | undefined]] : []),
-    ...(rotation ? [] : [['ends', 'Complex & product', s.ends] as [string, string, Brief[] | undefined]]),
+    ...(rotation ? [] : [['ends', q.data?.request?.approach === 'inversion' ? 'Both pyramids' : 'Complex & product', s.ends] as [string, string, Brief[] | undefined]]),
     ...(!rotation || s.ts?.length ? [['ts', 'Transition state', s.ts] as [string, string, Brief[] | undefined]] : []),
     ...(rotation ? [] : [['irc', 'IRC check', [...(s.irc_plus ?? []), ...(s.irc_minus ?? [])]] as [string, string, Brief[] | undefined]]),
   ]
@@ -480,8 +494,9 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const ends = q.data?.ends
   const products = q.data?.geometries.products ?? []
   const FROM: Record<string, string> = { held: ' (held apart)', scan: ' (start of the scan, not optimised)', irc: ' (from the IRC)' }
-  const rcLabel = placed ? 'Reaction complex (as placed, not optimised)' : `Reaction complex${FROM[q.data?.rc_from ?? ''] ?? ''}`
-  const pcLabel = `${products.length ? 'Product complex' : 'Product'}${q.data?.pc_from === 'scan' ? ' (lowest scan point, not optimised)' : q.data?.pc_from === 'irc' ? ' (from the IRC)' : ''}`
+  const inv = req?.approach === 'inversion'
+  const rcLabel = placed ? `${inv ? 'Pyramid' : 'Reaction complex'} (as placed, not optimised)` : `${inv ? 'Pyramid' : 'Reaction complex'}${FROM[q.data?.rc_from ?? ''] ?? ''}`
+  const pcLabel = `${inv ? 'Inverted pyramid' : products.length ? 'Product complex' : 'Product'}${q.data?.pc_from === 'scan' ? ' (lowest scan point, not optimised)' : q.data?.pc_from === 'irc' ? ' (from the IRC)' : ''}`
   const canEdit = !!ends && !ends.running && !!q.data?.complete && !!onRerun
   const tsLabel = tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : 'Transition state'
   const atomsOf = (xyz?: string) => (xyz ? parseXyzMol(xyz).sym : [])
@@ -539,7 +554,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
         </Card>
       )}
       {q.data?.irc && (q.data.irc.agrees
-        ? <Text size="sm" c="teal">IRC check ✓: going down both ways from the TS reaches the same complex and product as the scan.</Text>
+        ? <Text size="sm" c="teal">IRC check ✓: going down both ways from the TS reaches {req?.approach === 'inversion' ? 'the two pyramids, as in the scan' : 'the same complex and product as the scan'}.</Text>
         : (
           <Alert color="orange" radius="lg" title="IRC check: the TS does not join the scan's two ends">
             <Text size="sm">{q.data.irc.note}</Text>
@@ -570,7 +585,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
           Other bonds changed than the ones you picked: {[...check.extra_rc.map((b) => `${bondName(b.atoms)} ${b.change} (complex side)`), ...check.extra_pc.map((b) => `${bondName(b.atoms)} ${b.change} (product side)`)].join(', ')}. Check the structures: the TS may belong to another reaction.
         </Alert>
       )}
-      {nextStep && q.data?.mechanism && req && onRerun && (
+      {nextStep && q.data?.mechanism && req && onRerun && req.approach !== 'inversion' && (
         <Card withBorder radius="lg" bg={nextStep.intermediate ? 'var(--mantine-color-grape-light)' : undefined}>
           <Group justify="space-between" wrap="wrap" gap="xs">
             <Box style={{ flex: 1, minWidth: 240 }}>

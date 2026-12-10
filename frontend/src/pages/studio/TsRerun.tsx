@@ -16,7 +16,7 @@ import Viewer3D from './Viewer3D'
 import { type Direction, pointsFor, RotationOptions, stepOf } from './RotationScan'
 import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
 
-export type Approach = 'bond' | 'concerted' | 'dihedral' | 'direct'
+export type Approach = 'bond' | 'concerted' | 'dihedral' | 'inversion' | 'direct'
 export type ScanPair = { atoms: number[]; start?: number | null; end?: number | null }
 export type FinderRequest = {
   title: string; complex_xyz: string; charge: number; multiplicity: number; solvent: string; method: 'gfn2' | 'gfn1'
@@ -34,16 +34,19 @@ const dist = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2
 export function requestPairs(req: FinderRequest): Pair[] {
   if (req.pairs?.length) return req.pairs.map((p) => [p.atoms[0], p.atoms[1]] as Pair)
   if (req.approach === 'direct' && req.bonds?.length) return req.bonds.map((b) => [b[0], b[1]] as Pair)
-  return req.approach !== 'dihedral' && req.atoms.length >= 2 ? [[req.atoms[0], req.atoms[1]]] : []
+  return req.approach !== 'dihedral' && req.approach !== 'inversion' && req.atoms.length >= 2 ? [[req.atoms[0], req.atoms[1]]] : []
 }
 
 /** Body for a direct TS optimisation from a geometry (scan point, TS found, edited guess). */
 function directBody(req: FinderRequest, xyz: string, title: string, pairs: Pair[], finder: string, extra: Record<string, unknown> = {}) {
   const canReuse = req.reactants.length > 0 && req.reactants.every((r) => r.status === 'done')
-  const atoms = req.approach === 'dihedral' ? req.atoms.slice(0, 4) : (pairs[0] ?? req.atoms.slice(0, 2))
+  const four = req.approach === 'dihedral' || req.approach === 'inversion'
+  const atoms = four ? req.atoms.slice(0, 4) : (pairs[0] ?? req.atoms.slice(0, 2))
   return {
     title, complex_xyz: xyz, charge: req.charge, multiplicity: req.multiplicity, solvent: req.solvent, method: req.method,
     approach: 'direct', atoms, bonds: pairs,
+    // four atoms of an inversion: the planar TS of a pyramid (with the IRC), not a rotation
+    ...(req.approach === 'inversion' ? { coordinate_kind: 'inversion' } : {}),
     reactants: req.reactants.map(({ xyz: rx, charge, multiplicity, label, smiles }) => ({ xyz: rx, charge, multiplicity, label, smiles })),
     reuse_from: canReuse ? finder : null,
     // the scan, complex and product of this search go on being used
@@ -59,7 +62,7 @@ function directBody(req: FinderRequest, xyz: string, title: string, pairs: Pair[
 type Point = { i: number; x: number; e: number; xyz: string }
 
 /** Energy along the scan, every point clickable. */
-function ScanCurve({ points, unit, selected, onSelect, tried, from }: { points: Point[]; unit: string; selected: number; onSelect: (i: number) => void; tried: number[]; from?: number }) {
+function ScanCurve({ points, unit, selected, onSelect, tried, from, axis = 'scan, start → end (first bond)' }: { points: Point[]; unit: string; selected: number; onSelect: (i: number) => void; tried: number[]; from?: number; axis?: string }) {
   const W = 560, H = 230, L = 46, B = 34, T = 14, R = 14
   // points in scan order, left to right (a forming bond's distance gets shorter as you go)
   const n = points.length
@@ -79,7 +82,7 @@ function ScanCurve({ points, unit, selected, onSelect, tried, from }: { points: 
         </g>
       ))}
       {[0, Math.floor((n - 1) / 2), n - 1].map((k) => <text key={k} x={X(k)} y={H - 16} fontSize="10" textAnchor={k === 0 ? 'start' : k === n - 1 ? 'end' : 'middle'} fill="#86868b">{points[k].x.toFixed(unit === '°' ? 0 : 2)}{unit}</text>)}
-      <text x={W / 2} y={H - 3} fontSize="10" textAnchor="middle" fill="#86868b">scan, start → end (first bond)</text>
+      <text x={W / 2} y={H - 3} fontSize="10" textAnchor="middle" fill="#86868b">{axis}</text>
       <text x={12} y={T + (H - T - B) / 2} fontSize="10" fill="#86868b" transform={`rotate(-90 12 ${T + (H - T - B) / 2})`} textAnchor="middle">kcal/mol</text>
       {sel && <line x1={X(selected)} x2={X(selected)} y1={T} y2={H - B} stroke="#ff9500" strokeDasharray="4 3" />}
       <path d={d} fill="none" stroke="var(--mantine-color-apple-6, #0071e3)" strokeWidth={2.2} strokeLinejoin="round" />
@@ -160,7 +163,8 @@ export function ScanProfile({ scanId, finder, req, tsFrame, failed, onStarted, o
           {grid
             ? <GridMap grid={grid} analysis={r.grid_analysis} selected={p.i} labels={[bondLabel(grid.bonds[0]), bondLabel(grid.bonds[1])]} tried={r.ts_candidates ?? []}
                 onSelect={(f) => { const at = points.findIndex((pt) => pt.i === f); if (at >= 0) setSel(at) }} />
-            : <ScanCurve points={points} unit={unit} selected={k} onSelect={setSel} tried={r.ts_candidates ?? []} from={tsFrame} />}
+            : <ScanCurve points={points} unit={unit} selected={k} onSelect={setSel} tried={r.ts_candidates ?? []} from={tsFrame}
+              {...(req.approach === 'inversion' ? { axis: 'out-of-plane angle of the top, pyramid → planar → inverted' } : {})} />}
           <Group gap="xs" mt={4} wrap="wrap">
             <Badge variant="light" size="lg" style={{ textTransform: 'none' }}>
               {cell ? `Cell ${cell.i + 1}, ${cell.j + 1}` : `Point ${p.i + 1} of ${points.length}`}: {p.e.toFixed(1)} kcal/mol{k === top ? (grid ? ' (highest saddle)' : ' (maximum)') : ''}
@@ -274,6 +278,9 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
   useEffect(() => { if (scanPoint) setFrom('scan') }, [scanPoint])
   const onward = from === 'pc'  // a new step: the product side is the start, the profile starts there
   const dihedral = req.approach === 'dihedral' && !onward
+  const inversion = req.approach === 'inversion' && !onward
+  // four atoms instead of bonds: a dihedral, or a pyramid (three base atoms, then the top)
+  const four = dihedral || inversion
   const direct = !onward && (from === 'ts' || from === 'scan' || req.approach === 'direct')
   const startXyz = from === 'rc' ? geometries.rc : from === 'ts' ? geometries.ts : from === 'scan' ? scanPoint?.xyz : onward ? geometries.pc : req.complex_xyz
   const mol = useMemo(() => (startXyz ? parseXyzMol(startXyz) : null), [startXyz])
@@ -284,7 +291,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
   const [piece, setPiece] = useState(0)
   const [mode, setMode] = useState<'move' | 'bonds' | 'follow'>('move')
   const [follow, setFollow] = useState<number[]>(() => (next ? [] : req.follow_atoms ?? []))
-  const [taps, setTaps] = useState<number[]>(() => (next ? next.pairs.flat() : dihedral ? req.atoms.slice(0, 4) : requestPairs(req).flat()))
+  const [taps, setTaps] = useState<number[]>(() => (next ? next.pairs.flat() : four ? req.atoms.slice(0, 4) : requestPairs(req).flat()))
   const [ranges, setRanges] = useState<Record<number, { start?: number | ''; end?: number | '' }>>(() => (next ? {} :
     Object.fromEntries((req.pairs?.length ? req.pairs : [{ atoms: req.atoms, start: req.scan_start, end: req.scan_end }]).map((p, k) => [k, { start: p.start ?? '', end: p.end ?? '' }]))))
   const [useGrid, setUseGrid] = useState(!!req.grid && !next)
@@ -296,16 +303,16 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
   const pos = useMemo(() => moveFragments(base, frags, moves), [base, frags, moves])
   const edited = !!hand || moves.some((m) => m && m !== NO_MOVE && Object.values(m).some((v) => v !== 0))
   const xyz = mol ? (edited ? toXyz(mol.sym, pos, `${req.title} edited`) : startXyz!) : ''
-  const pairs: Pair[] = dihedral ? [] : Array.from({ length: Math.floor(taps.length / 2) }, (_, k) => [taps[2 * k], taps[2 * k + 1]] as Pair)
+  const pairs: Pair[] = four ? [] : Array.from({ length: Math.floor(taps.length / 2) }, (_, k) => [taps[2 * k], taps[2 * k + 1]] as Pair)
   const changes = mol ? pairChanges(mol.sym, pos, pairs, RADII) : []
   const fragOf = (i: number) => frags.findIndex((f) => f.includes(i))
   const label = (i: number) => (mol ? `${mol.sym[i]}${i + 1}` : '')
-  const bondsChanged = JSON.stringify(dihedral ? taps : pairs) !== JSON.stringify(dihedral ? req.atoms.slice(0, 4) : requestPairs(req))
+  const bondsChanged = JSON.stringify(four ? taps : pairs) !== JSON.stringify(four ? req.atoms.slice(0, 4) : requestPairs(req))
 
   const onTap = (i: number) => {
     if (mode === 'move') { const f = fragOf(i); if (f >= 0) setPiece(f); return }
     if (mode === 'follow') { setFollow((f) => toggleAtom(f, i)); return }
-    if (dihedral) { setTaps(taps.length >= 4 ? [i] : taps.includes(i) ? taps : [...taps, i]); return }
+    if (four) { setTaps(taps.length >= 4 ? [i] : taps.includes(i) ? taps : [...taps, i]); return }
     const next = taps.length >= 8 ? [i] : [...taps, i]
     if (next.length % 2 === 0) {
       const a = next[next.length - 2]
@@ -329,7 +336,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
   const levelChanged = method !== req.method || (solvent ?? '') !== req.solvent || charge !== req.charge || mult !== req.multiplicity
   const canReuse = !onward && req.reactants.length > 0 && req.reactants.every((r) => r.status === 'done') && !levelChanged
   const [reuse, setReuse] = useState(true)
-  const ready = !!xyz && (dihedral ? taps.length === 4 : pairs.length > 0 && taps.length % 2 === 0)
+  const ready = !!xyz && (four ? taps.length === 4 : pairs.length > 0 && taps.length % 2 === 0)
   const run = useMutation({
     mutationFn: () => {
       const common = {
@@ -342,8 +349,9 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
         ...(direct ? { rerun_of: levelChanged ? null : finder } : {}),
       }
       let body: Record<string, unknown>
-      if (direct) body = { ...directBody({ ...req, atoms: dihedral ? taps : req.atoms }, xyz, title, pairs, finder), ...common }
+      if (direct) body = { ...directBody({ ...req, atoms: four ? taps : req.atoms }, xyz, title, pairs, finder), ...common }
       else if (dihedral) body = { ...common, approach: 'dihedral', atoms: taps, steps: pointsFor(Number(rotStep)), direction: rotDir }
+      else if (inversion) body = { ...common, approach: 'inversion', atoms: taps, steps }
       else {
         const ps = pairs.map((pr, k) => ({ atoms: pr, start: Number(ranges[k]?.start || changes[k].now), end: Number(ranges[k]?.end || changes[k].target) }))
         body = {
@@ -367,9 +375,9 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
           onChange={(v) => setFrom(v as From)}
           data={[
             { value: 'original', label: 'Original geometry' },
-            { value: 'rc', label: 'Reaction complex found', disabled: !geometries.rc },
+            { value: 'rc', label: req.approach === 'inversion' ? 'Pyramid found' : 'Reaction complex found', disabled: !geometries.rc },
             { value: 'ts', label: 'TS found (refine it)', disabled: !geometries.ts },
-            ...(geometries.pc ? [{ value: 'pc', label: next?.intermediate ? 'Intermediate found (next step)' : 'Product found (next step)' }] : []),
+            ...(geometries.pc && req.approach !== 'inversion' ? [{ value: 'pc', label: next?.intermediate ? 'Intermediate found (next step)' : 'Product found (next step)' }] : []),
             ...(scanPoint ? [{ value: 'scan', label: `The ${scanPoint.label}` }] : []),
           ]}
         />
@@ -385,16 +393,16 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
             <Box>
               <Viewer3D xyz={xyz} labels highlight={mode === 'move' ? frags[piece] ?? [] : taps} colours={followColours(follow)} onPick={onTap} height={380} name={title}
                 onEdit={(x) => { setHand(parseXyzMol(x).pos); setMoves(frags.map(() => NO_MOVE)) }} />
-              <Text size="xs" c="dimmed" mt={4}>{mode === 'move' ? 'Tap an atom to choose the piece to move.' : mode === 'follow' ? 'Tap the atoms the imaginary mode should move (violet).' : dihedral ? 'Tap the four atoms of the dihedral.' : 'Tap two atoms for each bond that forms or breaks (up to four bonds).'}</Text>
+              <Text size="xs" c="dimmed" mt={4}>{mode === 'move' ? 'Tap an atom to choose the piece to move.' : mode === 'follow' ? 'Tap the atoms the imaginary mode should move (violet).' : inversion ? 'Tap the three atoms at the base of the pyramid, then the top (the atom that inverts).' : dihedral ? 'Tap the four atoms of the dihedral.' : 'Tap two atoms for each bond that forms or breaks (up to four bonds).'}</Text>
             </Box>
             <Stack gap="sm">
               <SegmentedControl size="sm" value={mode} onChange={(v) => setMode(v as typeof mode)}
-                data={[{ value: 'move', label: 'Move a piece' }, { value: 'bonds', label: dihedral ? 'Change the dihedral' : 'Change the bonds' }, { value: 'follow', label: 'Mode atoms' }]} />
+                data={[{ value: 'move', label: 'Move a piece' }, { value: 'bonds', label: inversion ? 'Change the pyramid' : dihedral ? 'Change the dihedral' : 'Change the bonds' }, { value: 'follow', label: 'Mode atoms' }]} />
               {(mode === 'follow' || follow.length > 0) && <FollowAtoms picking={mode === 'follow'} setPicking={(on) => setMode(on ? 'follow' : 'bonds')} atoms={follow} setAtoms={setFollow} label={label} />}
               {mode === 'bonds' && (
                 <Group gap={6}>
-                  {dihedral
-                    ? taps.map((t, k) => <Badge key={k} size="lg" style={{ textTransform: 'none' }}>{label(t)}</Badge>)
+                  {four
+                    ? taps.map((t, k) => <Badge key={k} size="lg" style={{ textTransform: 'none' }}>{label(t)}{inversion ? (k === 3 ? ' · top' : ' · base') : ''}</Badge>)
                     : [...pairs.map((pr, k) => <Badge key={k} size="lg" color={changes[k]?.breaking ? 'orange' : 'blue'} style={{ textTransform: 'none' }}>{label(pr[0])}···{label(pr[1])} {changes[k]?.breaking ? 'breaks' : 'forms'}</Badge>),
                       ...(taps.length % 2 ? [<Badge key="open" size="lg" variant="outline" style={{ textTransform: 'none' }}>{label(taps[taps.length - 1])}···?</Badge>] : [])]}
                   <Button size="compact-sm" variant="subtle" onClick={() => setTaps([])}>Start again</Button>
@@ -450,8 +458,8 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
           </SimpleGrid>
         )}
         {!direct && dihedral && <RotationOptions step={rotStep} setStep={setRotStep} direction={rotDir} setDirection={setRotDir} />}
-        {!direct && !dihedral && pairs.length === 2 && <GridOption on={useGrid} setOn={setUseGrid} n={gridN} setN={setGridN} />}
-        {!direct && !dihedral && !(useGrid && pairs.length === 2) && (
+        {!direct && !four && pairs.length === 2 && <GridOption on={useGrid} setOn={setUseGrid} n={gridN} setN={setGridN} />}
+        {!direct && !four && !(useGrid && pairs.length === 2) && (
           <Box>
             <Text size="sm">Scan points: {steps}</Text>
             <Slider min={8} max={60} step={1} value={steps} onChange={setSteps} />
