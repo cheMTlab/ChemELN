@@ -35,7 +35,7 @@ describe('rotation scan', () => {
     const rot: Rotation = { direction: 'both', start: -70, back_start: -70, forward: sweep(-70, 290, 10).map((p) => ({ ...p, angle: wrap(p.angle) })), back: sweep(-70, -430, -10, 0.0016).map((p) => ({ ...p, angle: wrap(p.angle) })), back_status: 'done' }
     const a = html(rot, '360')
     expect(paths(a)).toBe(2)
-    expect(a).toContain('backward (from −70°, −steps)')
+    expect(a).toContain('reverse (from −70°, −steps)')
     expect(ticksOf(a)).toEqual(['−70°', '0°', '60°', '120°', '±180°', '−120°', '−70°'])
     // each line spans the window once: no jump across the plot
     for (const d of a.match(/<path d="([^"]+)"/g) ?? []) {
@@ -44,7 +44,7 @@ describe('rotation scan', () => {
     }
     const b = html(rot, '720')
     expect(paths(b)).toBe(2)
-    expect(b).toContain('backward sweep · start · forward sweep')
+    expect(b).toContain('reverse sweep · start · forward sweep')
     expect(ticksOf(b)).toEqual(['−70°', '20°', '110°', '−160°', '−70°', '20°', '110°', '−160°', '−70°'])
   })
   it('shows older searches (forward from −180°, then back from +180°) the same way', () => {

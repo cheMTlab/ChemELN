@@ -11,8 +11,10 @@ import { ScanSummary } from './RotationBarrier'
 import { ScanStudy, StudyResults } from './Study'
 import type { Vec } from './rxngeom'
 import Viewer3D, { ModeViewer } from './Viewer3D'
+import { degLabel, type Direction, pointsFor, RotationSettings, STEPS, SweepCurve, type Sweeps, unwrap } from './rotationView'
 
-export type Direction = 'forward' | 'reverse' | 'both'
+export { type Direction, pointsFor }
+
 export type SweepPoint = { angle: number; energy_eh: number }
 export type RotationStudy = { workflow: string; sweep: 'forward' | 'back'; gs: number; ts: number; done: boolean }
 export type Rotation = {
@@ -23,9 +25,6 @@ export type Rotation = {
 }
 
 const KCAL = 627.509474
-export const STEPS = ['5', '10', '15', '30']
-/** Scan points for a full turn in `step`° steps (both ends included). */
-export const pointsFor = (step: number) => Math.round(360 / step) + 1
 export const stepOf = (points?: number | null) => {
   const s = points && points > 1 ? Math.round(360 / (points - 1)) : 10
   return STEPS.includes(String(s)) ? String(s) : '10'
@@ -43,171 +42,48 @@ export function dihedralDeg(p0: Vec, p1: Vec, p2: Vec, p3: Vec): number {
   return (Math.atan2(dot(cross(u, v), w), dot(v, w)) * 180) / Math.PI
 }
 
-/** Step and direction of the rotation scan (Find a TS, last steps and Edit and re-run). */
-export function RotationOptions({ step, setStep, direction, setDirection, now }: {
+/** Step and direction of the rotation scan (Find a TS, last steps and Edit and re-run): the
+ * rotational-barrier tool's settings, plus what the search does next. */
+export function RotationOptions(props: {
   step: string; setStep: (s: string) => void; direction: Direction; setDirection: (d: Direction) => void; now?: number | null
 }) {
-  const n = pointsFor(Number(step))
   return (
-    <Card withBorder padding="sm" radius="md">
-      <Group justify="space-between" mb={6}>
-        <Text size="sm" fw={600}>Rotation scan</Text>
-        {now != null && <Badge variant="light" style={{ textTransform: 'none' }}>now {now.toFixed(0)}°</Badge>}
-      </Group>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-        <div>
-          <Text size="xs" c="dimmed" mb={4}>Step</Text>
-          <SegmentedControl size="xs" fullWidth value={step} onChange={setStep} data={STEPS.map((v) => ({ value: v, label: `${v}°` }))} />
-        </div>
-        <div>
-          <Text size="xs" c="dimmed" mb={4}>Direction</Text>
-          <SegmentedControl size="xs" fullWidth value={direction} onChange={(v) => setDirection(v as Direction)}
-            data={[{ value: 'forward', label: '+ forward' }, { value: 'reverse', label: '− reverse' }, { value: 'both', label: 'both' }]} />
-        </div>
-      </SimpleGrid>
-      <Text size="xs" c="dimmed" mt={6}>
-        {(() => {
-          const a = now != null ? degLabel(now) : 'the angle drawn'
-          return direction === 'forward' ? `From ${a} (the structure as drawn), a full turn in +${step}° steps`
-            : direction === 'reverse' ? `From ${a} (the structure as drawn), a full turn in −${step}° steps`
-              : `Both ways from the structure as drawn (${a}): a full turn in +${step}° steps and a full turn in −${step}° steps, 720° in all. Where the two curves differ, the scan shows hysteresis`
-        })()}
-        {` · ${direction === 'both' ? 2 * n : n} constrained optimisations. Then you label the ground states and transition states on the curve, and each is optimised with frequencies. No complex, product or IRC for a rotation.`}
-      </Text>
-    </Card>
+    <Stack gap={4}>
+      <RotationSettings {...props} />
+      <Text size="xs" c="dimmed">Then you label the ground states and transition states on the curve, and each is optimised with frequencies. No complex, product or IRC for a rotation.</Text>
+    </Stack>
   )
 }
 
-/** Measured angles of a sweep, unwrapped so they run continuously from `start`. */
-function unwrap(sweep: SweepPoint[], start: number): number[] {
-  let prev = start
-  return sweep.map((p) => {
-    let a = p.angle
-    while (a - prev > 180) a -= 360
-    while (prev - a > 180) a += 360
-    prev = a
-    return a
-  })
+/** A sweep's measured angles, unwrapped and moved by whole turns to run on from `start`. */
+function sweepPts(sweep: SweepPoint[], start: number, kcal: (p: SweepPoint) => number) {
+  const a = unwrap(sweep.map((p) => p.angle))
+  const k = a.length ? Math.round((start - a[0]) / 360) * 360 : 0
+  return sweep.map((p, i) => ({ angle: a[i] + k, energy: kcal(p) }))
 }
 
-type Line = { pts: { x: number; e: number; angle: number }[]; colour: string; dashed?: boolean; label: string }
-
-export const wrapDeg = (a: number) => ((a + 180) % 360 + 360) % 360 - 180
-export const degLabel = (a: number) => {
-  const w = Math.round(wrapDeg(a))
-  return w === -180 ? '±180°' : `${w < 0 ? '−' : ''}${Math.abs(w)}°`
+/** The search's sweeps in the rotational-barrier tool's form. Older searches started forwards
+ * at −180° (or backwards at +180°) and the backward sweep at +180°: the same angle, a turn apart. */
+export function toSweeps(rot: Rotation, tsAngle?: number): Sweeps {
+  const all = [...rot.forward, ...rot.back]
+  const e0 = rot.min_eh ?? (all.length ? Math.min(...all.map((p) => p.energy_eh)) : 0)
+  const kcal = (p: SweepPoint) => (p.energy_eh - e0) * KCAL
+  const start = rot.start ?? (rot.direction === 'reverse' ? 180 : -180)
+  const first = sweepPts(rot.forward, start, kcal)
+  const back = sweepPts(rot.back, start, kcal)
+  const reverseOnly = rot.direction === 'reverse'
+  return {
+    direction: rot.direction, start,
+    forward: reverseOnly ? [] : first,
+    reverse: reverseOnly ? first : back,
+    barrier: rot.summary?.barrier_kcal, tsAngle,
+  }
 }
 
-/** Energy against the dihedral. Both sweeps start from the same structure: on 360° they are
- * overlaid over the turn from the start angle; on 720° the backward sweep runs to the left of the
- * start and the forward one to the right, so the whole 720° is the distance turned each way. */
+/** Energy against the dihedral, drawn as in the rotational-barrier tool. */
 export function RotationCurve({ rot, view, tsAngle }: { rot: Rotation; view: '360' | '720'; tsAngle?: number }) {
-  const sign = rot.direction === 'reverse' ? -1 : 1
-  // where each sweep started (older searches: −180° forwards, or +180° backwards; back from +180°)
-  const fStart = rot.start ?? (rot.direction === 'reverse' ? 180 : -180)
-  const bStart = rot.back_start ?? 180
-  // 360°: the turn from the start angle (down from it, for a reverse-only sweep)
-  const lo360 = sign > 0 ? fStart : fStart - 360
-  const lines = useMemo<Line[]>(() => {
-    const all = [...rot.forward, ...rot.back]
-    if (!all.length) return []
-    const e0 = rot.min_eh ?? Math.min(...all.map((p) => p.energy_eh))
-    const kcal = (p: SweepPoint) => (p.energy_eh - e0) * KCAL
-    const fa = unwrap(rot.forward, fStart)
-    const ba = unwrap(rot.back, bStart)
-    const fwdLabel = sign < 0 ? `backward (from ${degLabel(fStart)}, −steps)` : `forward (from ${degLabel(fStart)}, +steps)`
-    const BLUE = 'var(--mantine-color-blue-6)', ORANGE = 'var(--mantine-color-orange-6)'
-    if (view === '360') {
-      // each line moved by whole turns to lie over the same 360° window
-      const place = (a: number[]) => {
-        const k = a.length ? Math.round((lo360 - Math.min(...a)) / 360) * 360 : 0
-        return a.map((v) => v + k)
-      }
-      const fx = place(fa), bx = place(ba)
-      return [
-        { pts: rot.forward.map((p, i) => ({ x: fx[i], e: kcal(p), angle: fa[i] })), colour: BLUE, label: fwdLabel },
-        ...(rot.back.length ? [{ pts: rot.back.map((p, i) => ({ x: bx[i], e: kcal(p), angle: ba[i] })), colour: ORANGE, label: `backward (from ${degLabel(bStart)}, −steps)` }] : []),
-      ]
-    }
-    // 720°: the angle turned from the start. Both ways: backward to the left, forward to the
-    // right. One way: the turn and its repeat.
-    const first = rot.forward.map((p, i) => ({ x: (fa[i] - fStart) * sign, e: kcal(p), angle: fa[i] }))
-    if (rot.back.length) {
-      return [
-        { pts: rot.back.map((p, i) => ({ x: ba[i] - bStart, e: kcal(p), angle: ba[i] })), colour: ORANGE, label: 'backward (−360°)' },
-        { pts: first, colour: BLUE, label: 'forward (+360°)' },
-      ]
-    }
-    return [
-      { pts: first, colour: BLUE, label: 'the turn' },
-      { pts: first.map((p) => ({ ...p, x: p.x + 360 })), colour: BLUE, dashed: true, label: 'repeated (the next turn)' },
-    ]
-  }, [rot, view, fStart, bStart, sign, lo360])
-  if (!lines.length) return null
-  const W = 640, H = 270, L = 46, B = 34, T = 14, R = 14
-  const both720 = view === '720' && rot.back.length > 0
-  const x0 = view === '360' ? lo360 : both720 ? -360 : 0
-  const x1 = x0 + (view === '360' ? 360 : 720)
-  const lo = x0, hi = x1
-  const emax = Math.max(1, ...lines.flatMap((l) => l.pts.map((p) => p.e)))
-  const top = emax <= 5 ? Math.ceil(emax) : Math.ceil(emax / 5) * 5
-  const x = (v: number) => L + ((Math.min(Math.max(v, lo), hi) - lo) / (hi - lo)) * (W - L - R)
-  const y = (e: number) => T + (1 - e / top) * (H - T - B)
-  const yt = Array.from({ length: 6 }, (_, i) => (top / 5) * i)
-  const tickStep = view === '360' ? 60 : 90
-  // 360°: the start, then round multiples of 60°; 720°: every 90° turned from the start
-  const ticks = view === '360'
-    ? [x0, ...Array.from({ length: 7 }, (_, i) => Math.ceil(x0 / 60) * 60 + i * 60).filter((v) => v > x0 + 15 && v < x1 - 15), x1]
-    : Array.from({ length: Math.floor((x1 - x0) / tickStep) + 1 }, (_, i) => x0 + i * tickStep)
-  const tickLabel = (v: number) =>
-    // the dihedral at that point, with a real minus sign
-    degLabel(view === '360' ? v : both720 ? (v >= 0 ? fStart + v : bStart + v) : fStart + sign * v)
-  const barrier = rot.summary?.barrier_kcal
-  return (
-    <Box>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', maxHeight: 360, margin: '0 auto' }} role="img" aria-label="Energy against the dihedral angle">
-        {view === '720' && <rect x={x(both720 ? -360 : 360)} y={T} width={x(both720 ? 0 : 720) - x(both720 ? -360 : 360)} height={H - T - B} fill="var(--mantine-color-gray-light)" opacity={0.5} />}
-        {both720 && <text x={x(0)} y={T + 10} fontSize="10" textAnchor="middle" fill="var(--mantine-color-dimmed)">start</text>}
-        {yt.map((v) => (
-          <g key={v}>
-            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--mantine-color-default-border)" strokeWidth={0.7} />
-            <text x={L - 6} y={y(v) + 4} fontSize="10" textAnchor="end" fill="var(--mantine-color-dimmed)">{Number(v.toFixed(1))}</text>
-          </g>
-        ))}
-        {ticks.map((v) => (
-          <g key={v}>
-            <line x1={x(v)} x2={x(v)} y1={T} y2={H - B} stroke="var(--mantine-color-default-border)" strokeWidth={0.5} strokeDasharray="2 3" />
-            <text x={x(v)} y={H - B + 14} fontSize="10" textAnchor="middle" fill="var(--mantine-color-dimmed)">{tickLabel(v)}</text>
-          </g>
-        ))}
-        <text x={(L + W - R) / 2} y={H - 4} fontSize="10" textAnchor="middle" fill="var(--mantine-color-dimmed)">{view === '360' ? 'dihedral' : both720 ? 'dihedral: ← backward sweep · start · forward sweep →' : 'dihedral along the sweep (720°)'}</text>
-        <text x={12} y={T + (H - T - B) / 2} fontSize="10" fill="var(--mantine-color-dimmed)" transform={`rotate(-90 12 ${T + (H - T - B) / 2})`} textAnchor="middle">kcal/mol</text>
-        {barrier !== undefined && barrier > 0 && (
-          <g>
-            <line x1={L} x2={W - R} y1={y(barrier)} y2={y(barrier)} stroke="var(--mantine-color-red-5)" strokeDasharray="5 4" strokeWidth={1} />
-            <text x={W - R - 4} y={y(barrier) - 4} fontSize="10" textAnchor="end" fill="var(--mantine-color-red-6)">ΔE‡ {barrier} kcal/mol</text>
-          </g>
-        )}
-        {view === '360' && tsAngle !== undefined && <line x1={x(tsAngle + Math.round((lo360 + 180 - tsAngle) / 360) * 360)} x2={x(tsAngle + Math.round((lo360 + 180 - tsAngle) / 360) * 360)} y1={T} y2={H - B} stroke="var(--mantine-color-red-5)" strokeWidth={1} opacity={0.6} />}
-        {lines.map((l, k) => (
-          <g key={k}>
-            <path d={l.pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.x).toFixed(1)},${y(p.e).toFixed(1)}`).join(' ')} fill="none" stroke={l.colour} strokeWidth={2.2} strokeLinejoin="round" strokeDasharray={l.dashed ? '6 4' : undefined} opacity={l.dashed ? 0.6 : 1} />
-            {!l.dashed && l.pts.map((p, i) => (
-              <circle key={i} cx={x(p.x)} cy={y(p.e)} r={2.4} fill={l.colour}><title>{`${l.label}: ${p.angle.toFixed(0)}°, ${p.e.toFixed(2)} kcal/mol`}</title></circle>
-            ))}
-          </g>
-        ))}
-      </svg>
-      <Group gap="md" justify="center">
-        {lines.map((l, k) => (
-          <Group key={k} gap={6}>
-            <svg width={22} height={8}><line x1={0} x2={22} y1={4} y2={4} stroke={l.colour} strokeWidth={2.4} strokeDasharray={l.dashed ? '5 3' : undefined} /></svg>
-            <Text size="xs" c="dimmed">{l.label}</Text>
-          </Group>
-        ))}
-      </Group>
-    </Box>
-  )
+  const s = useMemo(() => toSweeps(rot, tsAngle), [rot, tsAngle])
+  return <SweepCurve s={s} view={view} />
 }
 
 /** The result of a rotation search: the curve, then the ground states and TSs the user picks on
@@ -293,7 +169,6 @@ export function neighbourBarriers(rows: StudyRowLite[], angleOf: (frame: number)
   })
 }
 
-const deg = (a: number) => `${a < 0 ? '−' : ''}${Math.abs(Math.round(a))}°`
 
 /** The barriers of a study, each TS from the minima next to it. */
 function NeighbourTable({ workflow, scanId }: { workflow: string; scanId: string }) {
@@ -318,8 +193,8 @@ function NeighbourTable({ workflow, scanId }: { workflow: string; scanId: string
         <Table.Tbody>
           {rows.flatMap((b) => b.sides.map((sd, k) => (
             <Table.Tr key={`${b.ts}-${sd.gs}`}>
-              <Table.Td>{k === 0 && <Text span size="xs" fw={600} c={b.ok ? undefined : 'orange'}>{deg(b.angle)} (point {b.ts}){b.ok ? '' : ' · not a clean TS'}</Text>}</Table.Td>
-              <Table.Td>{deg(sd.angle)} (point {sd.gs})</Table.Td>
+              <Table.Td>{k === 0 && <Text span size="xs" fw={600} c={b.ok ? undefined : 'orange'}>{degLabel(b.angle)} (point {b.ts}){b.ok ? '' : ' · not a clean TS'}</Text>}</Table.Td>
+              <Table.Td>{degLabel(sd.angle)} (point {sd.gs})</Table.Td>
               <Table.Td ta="right" ff="ui-monospace, Menlo, monospace">{sd.dE.toFixed(2)}</Table.Td>
               <Table.Td ta="right" ff="ui-monospace, Menlo, monospace">{sd.dG.toFixed(2)}</Table.Td>
             </Table.Tr>
