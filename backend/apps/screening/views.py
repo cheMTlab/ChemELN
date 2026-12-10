@@ -16,7 +16,7 @@ from rest_framework.response import Response as R
 from apps.inventory import booking
 from apps.orgs.permissions import GroupScopedPermission, visible_group_ids, writable_group_ids
 
-from . import analysis, design, relationships
+from . import analysis, checks, design, relationships
 from .models import Campaign, Response, Run, RunStatus, Variable
 from .serializers import (
     CampaignSerializer,
@@ -58,9 +58,29 @@ def _resps(campaign):
 
 def _runs(campaign):
     return [
-        {"factors": r.factors, "results": r.results, "status": r.status}
+        {
+            "index": r.index,
+            "factors": r.factors,
+            "results": r.results,
+            "status": r.status,
+            "failure_reason": r.failure_reason,
+        }
         for r in campaign.runs.all()
     ]
+
+
+def _free_wells(campaign, n: int) -> list[tuple[int | None, str]]:
+    """The next n empty wells of an HTE campaign (after the last used one); none otherwise."""
+    if campaign.equipment != "hte_plate":
+        return [(None, "")] * n
+    names = design.well_names(campaign.plate_format)
+    used = [  # position in the sequence plate 1 A1, A2 … plate 2 A1 …
+        ((p or 1) - 1) * len(names) + names.index(w)
+        for p, w in campaign.runs.exclude(well="").values_list("plate", "well")
+        if w in names
+    ]
+    first = max(used) + 1 if used else 0
+    return design.assign_wells(first + n, campaign.plate_format)[first:]
 
 
 class CampaignViewSet(viewsets.ModelViewSet):
@@ -115,11 +135,11 @@ class CampaignViewSet(viewsets.ModelViewSet):
         if d["randomize_order"]:
             random.Random(d["seed"]).shuffle(points)  # noqa: S311 - run order, not security
         start = (campaign.runs.aggregate(m=Max("index"))["m"] or 0) + 1
-        wells = design.assign_wells(start - 1 + len(points), campaign.plate_format)
+        wells = _free_wells(campaign, len(points))
         runs = []
         for i, f in enumerate(points):
             idx = start + i
-            plate, well = wells[idx - 1] if campaign.equipment == "hte_plate" else (None, "")
+            plate, well = wells[i]
             runs.append(
                 Run(
                     campaign=campaign,
@@ -162,25 +182,37 @@ class CampaignViewSet(viewsets.ModelViewSet):
         resp = next((r for r in _resps(c) if r["id"] == str(request.data.get("response"))), None)
         if not resp:
             raise ValidationError({"response": "Unknown response."})
+        factors = request.data.get("factors") or {}
         try:
-            return R(analysis.predict(_vars(c), resp, _runs(c), request.data.get("factors") or {}))
+            out = analysis.predict(_vars(c), resp, _runs(c), factors)
         except ValueError as e:
             raise ValidationError({"detail": str(e)}) from e
+        vars_ = analysis.make_vars(_vars(c))  # predict() has checked every factor is given
+        f = analysis.complete_factors(vars_, factors)
+        out["near_failure"] = analysis.failed_runs_near(vars_, _runs(c), f)
+        return R(out)
 
     @action(detail=True, methods=["post"])
     def suggest(self, request, pk=None):
         """Next runs to try.
 
-        Body: {"k": 4, "method": "model"|"bayes", "explore": true, "add": false}
+        Body: {"k": 4, "method": "model"|"bayes", "explore": true, "add": false, "seed": 1}
         """
         c = self.get_object()
-        k = max(1, min(24, int(request.data.get("k", 4))))
+        try:
+            k = max(1, min(24, int(request.data.get("k", 4))))
+        except (TypeError, ValueError) as e:
+            raise ValidationError({"k": "Number of runs must be a whole number."}) from e
+        try:  # the same seed gives the same suggestions: "Add to runs" adds the ones shown
+            seed = int(request.data["seed"]) if request.data.get("seed") is not None else None
+        except (TypeError, ValueError) as e:
+            raise ValidationError({"seed": "The seed must be a whole number."}) from e
         method = request.data.get("method", "model")
         try:
             if method == "bayes":
                 from . import bayes
 
-                out = bayes.suggest(_vars(c), _resps(c), _runs(c), k=k)
+                out = bayes.suggest(_vars(c), _resps(c), _runs(c), k=k, seed=seed)
                 for sug in out["suggestions"]:  # per-response estimates for display
                     sug["predicted"] = {}
                     for r in _resps(c):
@@ -197,22 +229,36 @@ class CampaignViewSet(viewsets.ModelViewSet):
                     _runs(c),
                     k=k,
                     explore=bool(request.data.get("explore", True)),
+                    seed=seed,
                 )
         except ValueError as e:
             raise ValidationError({"detail": str(e)}) from e
+        vars_, runs = analysis.make_vars(_vars(c)), _runs(c)
+        for sug in out["suggestions"]:  # the model already avoids failures; say when it is close
+            f = analysis.complete_factors(vars_, sug["factors"])
+            sug["near_failure"] = analysis.failed_runs_near(vars_, runs, f) if f else []
         if request.data.get("add"):
             if c.group_id not in writable_group_ids(request.user):
                 raise PermissionDenied("You cannot change this campaign.")
             start = (c.runs.aggregate(m=Max("index"))["m"] or 0) + 1
+            wells = _free_wells(c, len(out["suggestions"]))
             for i, sug in enumerate(out["suggestions"]):
+                plate, well = wells[i]
                 Run.objects.create(
                     campaign=c,
                     index=start + i,
+                    plate=plate,
+                    well=well,
                     factors=sug["factors"],
                     source="suggestion",
-                    notes=("Extrapolation: " + "; ".join(sug["warnings"]))[:500]
-                    if sug["extrapolation"]
-                    else sug["purpose"],
+                    notes="; ".join(
+                        (
+                            ["Extrapolation: " + "; ".join(sug["warnings"])]
+                            if sug["extrapolation"]
+                            else [sug["purpose"]]
+                        )
+                        + [f"Note: {x}" for x in sug["near_failure"]]
+                    )[:500],
                 )
             booking.sync_campaign(c, request.user)
         return R(out)
@@ -274,14 +320,14 @@ class CampaignViewSet(viewsets.ModelViewSet):
             ["run", "plate", "well", "status"]
             + [f"{v.name} ({v.unit})" if v.unit else v.name for v in variables]
             + [f"{r.name} ({r.unit})" if r.unit else r.name for r in responses]
-            + ["notes"]
+            + ["failure reason", "notes"]
         )
         for run in c.runs.all():
             w.writerow(
                 [run.index, run.plate or "", run.well, run.status]
                 + [run.factors.get(str(v.id), "") for v in variables]
                 + [run.results.get(str(r.id), "") for r in responses]
-                + [run.notes]
+                + [run.failure_reason, run.notes]
             )
         resp = HttpResponse(buf.getvalue(), content_type="text/csv")
         resp["Content-Disposition"] = f'attachment; filename="campaign-{c.id}.csv"'
@@ -297,37 +343,141 @@ class CampaignViewSet(viewsets.ModelViewSet):
         text = f.read().decode("utf-8-sig") if f else request.data.get("csv", "")
         if not text.strip():
             raise ValidationError({"detail": "Empty file."})
-        reader = csv.DictReader(io.StringIO(text), dialect=csv.Sniffer().sniff(text[:2000]))
+        try:
+            dialect = csv.Sniffer().sniff(text[:2000], delimiters=",;	")
+        except csv.Error:
+            dialect = csv.excel  # one column, or too irregular to guess: assume commas
+        reader = csv.DictReader(io.StringIO(text), dialect=dialect)
+        if not {(h or "").strip().lower() for h in reader.fieldnames or []} & {"run", "well"}:
+            raise ValidationError({"detail": "The file needs a 'run' or a 'well' column."})
         resp_by_name = {}
         for r in c.responses.all():
-            resp_by_name[r.name.lower()] = r
+            resp_by_name[r.name.lower()] = str(r.id)
             if r.unit:
-                resp_by_name[f"{r.name} ({r.unit})".lower()] = r
-        runs_by_index = {str(r.index): r for r in c.runs.all()}
-        runs_by_well = {f"{r.plate or 1}:{r.well}".upper(): r for r in c.runs.all() if r.well}
-        updated, errors = 0, []
+                resp_by_name[f"{r.name} ({r.unit})".lower()] = str(r.id)
+        rows = []
         for line, row in enumerate(reader, start=2):
             row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
-            run = runs_by_index.get(row.get("run", ""))
-            if run is None and row.get("well"):
-                run = runs_by_well.get(f"{row.get('plate') or 1}:{row['well']}".upper())
-            if run is None:
-                errors.append(f"Line {line}: no matching run")
+            rows.append(
+                {
+                    "line": line,
+                    "run": row.get("run"),
+                    "plate": row.get("plate"),
+                    "well": row.get("well"),
+                    "results": {resp_by_name[k]: v for k, v in row.items() if k in resp_by_name},
+                }
+            )
+        out = _apply_results(c, rows, dry_run=False)
+        return R({"updated": out["updated"], "errors": out["errors"], "issues": out["issues"]})
+
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=True, methods=["post"], url_path="bulk-results")
+    @transaction.atomic
+    def bulk_results(self, request, pk=None):
+        """Results for many runs at once (pasted from Excel). Empty cells change nothing.
+
+        Body: {"rows": [{"run": 3 | "well": "B2", "plate": 1, "results": {response id: value}}],
+        "dry_run": true}. With dry_run nothing is saved: the answer lists what would change
+        and the checks on the new values, so they can be fixed before they reach the models.
+        """
+        c = self._writable()
+        rows = request.data.get("rows")
+        if not isinstance(rows, list) or not rows:
+            raise ValidationError({"rows": "Nothing to save."})
+        if len(rows) > 2000:
+            raise ValidationError({"rows": "At most 2000 rows at once."})
+        for i, row in enumerate(rows, start=1):
+            if not isinstance(row, dict) or not isinstance(row.get("results"), dict):
+                raise ValidationError({"rows": f"Row {i} needs a results object."})
+            row.setdefault("line", i)
+        return R(_apply_results(c, rows, dry_run=bool(request.data.get("dry_run"))))
+
+    @action(detail=True, methods=["get"])
+    def checks(self, request, pk=None):
+        """Impossible values, values worth a second look, and done runs missing a result."""
+        c = self.get_object()
+        issues = checks.check(_vars(c), _resps(c), _runs(c))
+        return R(
+            {
+                "issues": issues,
+                "errors": sum(1 for i in issues if i["level"] == "error"),
+                "warnings": sum(1 for i in issues if i["level"] == "warning"),
+            }
+        )
+
+
+def _parse_value(raw) -> float | None:
+    """A cell as typed in Excel: '85', '85.2', '85,2', '85 %', ' 85% '. Raises ValueError."""
+    if isinstance(raw, int | float) and not isinstance(raw, bool):
+        return float(raw)
+    text = str(raw).strip().replace(" ", "").replace(" ", "").rstrip("%")
+    if not text:
+        return None
+    if "," in text and "." not in text:
+        text = text.replace(",", ".")  # decimal comma
+    value = float(text)
+    if value != value or value in (float("inf"), float("-inf")):
+        raise ValueError(raw)
+    return value
+
+
+def _apply_results(campaign, rows: list[dict], dry_run: bool) -> dict:
+    """Put results on runs (matched by run number, else plate + well) and check them."""
+    responses = {str(r.id): r for r in campaign.responses.all()}
+    runs = list(campaign.runs.all())
+    by_index = {str(r.index): r for r in runs}
+    by_well = {f"{r.plate or 1}:{r.well}".upper(): r for r in runs if r.well}
+    updated, errors, touched = 0, [], set()
+    for row in rows:
+        line = row.get("line")
+        key = str(row.get("run") or "").strip()
+        key = key[:-2] if key.endswith(".0") else key  # Excel's "3.0"
+        run = by_index.get(key)
+        if run is None and row.get("well"):
+            run = by_well.get(f"{row.get('plate') or 1}:{str(row['well']).strip()}".upper())
+        if run is None:
+            errors.append(f"Line {line}: no matching run")
+            continue
+        changed = False
+        for rid, raw in (row.get("results") or {}).items():
+            resp = responses.get(str(rid))
+            if resp is None:
+                errors.append(f"Line {line}: unknown response")
                 continue
-            changed = False
-            for col, val in row.items():
-                if col in resp_by_name and val != "":
-                    try:
-                        run.results[str(resp_by_name[col].id)] = float(val.replace(",", "."))
-                        changed = True
-                    except ValueError:
-                        errors.append(f"Line {line}: {col}={val!r} is not a number")
-            if changed:
-                run.status = RunStatus.DONE
-                run.performed_at = run.performed_at or timezone.now()
-                run.save()
-                updated += 1
-        return R({"updated": updated, "errors": errors})
+            try:
+                value = _parse_value(raw)
+            except (TypeError, ValueError):
+                errors.append(f"Line {line}: {resp.name} = {raw!r} is not a number")
+                continue
+            if value is None:
+                continue  # an empty cell keeps what is there
+            if run.results.get(str(rid)) != value:
+                run.results = {**run.results, str(rid): value}
+                changed = True
+        if not changed:
+            continue
+        updated += 1
+        touched.add(run.index)
+        if run.status in (RunStatus.PLANNED, RunStatus.RUNNING):
+            run.status = RunStatus.DONE  # a failed run with a value stays failed
+        if run.status == RunStatus.DONE and not run.performed_at:
+            run.performed_at = timezone.now()
+        if not dry_run:
+            run.save()
+    plain = [
+        {
+            "index": r.index,
+            "factors": r.factors,
+            "results": r.results,
+            "status": r.status,
+            "failure_reason": r.failure_reason,
+        }
+        for r in runs
+    ]
+    issues = [
+        i for i in checks.check(_vars(campaign), _resps(campaign), plain) if i["run"] in touched
+    ]
+    return {"updated": updated, "errors": errors, "issues": issues, "dry_run": dry_run}
 
 
 class _ChildViewSet(viewsets.ModelViewSet):

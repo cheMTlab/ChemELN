@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .analysis import Var, make_vars, observed_data
+from .analysis import Var, complete_factors, make_vars, observed_data
 
 
 def _column(v: Var, rows: list[dict]) -> np.ndarray:
@@ -20,6 +20,14 @@ def _column(v: Var, rows: list[dict]) -> np.ndarray:
         return np.array([v.code(r[v.id]) for r in rows], dtype=float)
     levels = v.level_values()
     return np.array([levels.index(r[v.id]) if r[v.id] in levels else -1 for r in rows], dtype=float)
+
+
+def _num(x) -> float | None:
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if np.isfinite(v) else None
 
 
 def _corr(a: np.ndarray, b: np.ndarray) -> float:
@@ -61,7 +69,8 @@ def relationships(variables: list[dict], responses: list[dict], runs: list[dict]
     }
 
     # 1. Design confounding
-    rows_all = [{str(k): val for k, val in r["factors"].items()} for r in runs if r.get("factors")]
+    # runs missing a variable (added later) cannot show how the design varied it
+    rows_all = [f for r in runs if (f := complete_factors(vars_, r.get("factors"))) is not None]
     if len(rows_all) >= 3:
         cols = [_column(v, rows_all) for v in vars_]
         mat = [
@@ -80,7 +89,7 @@ def relationships(variables: list[dict], responses: list[dict], runs: list[dict]
 
     # 2. Interactions
     for resp in responses:
-        rows, y = observed_data(variables, done, resp["id"])
+        rows, y = observed_data(variables, runs, resp)
         Y = np.array(y, dtype=float)
         matrix: list[list[dict | None]] = [[None] * len(vars_) for _ in vars_]
         notes = []
@@ -125,9 +134,10 @@ def relationships(variables: list[dict], responses: list[dict], runs: list[dict]
     for i, r1 in enumerate(responses):
         for r2 in responses[i + 1 :]:
             pairs = [
-                (float(r["results"][r1["id"]]), float(r["results"][r2["id"]]))
+                (a, b)
                 for r in done
-                if r1["id"] in (r.get("results") or {}) and r2["id"] in (r.get("results") or {})
+                if (a := _num((r.get("results") or {}).get(r1["id"]))) is not None
+                and (b := _num((r.get("results") or {}).get(r2["id"]))) is not None
             ]
             if len(pairs) < 4:
                 continue

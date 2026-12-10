@@ -6,7 +6,7 @@ A **campaign** optimises one reaction. It works for manual vials, HTE plates, fl
    - continuous ranges, such as temperature, time or catalyst loading;
    - discrete numbers, such as equivalents;
    - categories, such as solvent, base or ligand.
-2. **Responses** are what you measure. Each response has a goal: maximise, minimise, hit a target, or only record. Responses also have weights. Typical choices are yield, selectivity, cost, E-factor and ee.
+2. **Responses** are what you measure. Each response has a goal: maximise, minimise, hit a target (give the target value), or only record. Responses also have weights (0 or more). Typical choices are yield, selectivity, cost, E-factor and ee.
 3. **Design.** CheMTlab can generate:
    - a full factorial;
    - a Latin hypercube, a space-filling first screen that scales to many variables;
@@ -15,16 +15,46 @@ A **campaign** optimises one reaction. It works for manual vials, HTE plates, fl
    - random points.
 
    The run order is randomised. For HTE campaigns, runs are assigned to wells (A1, A2…) across as many plates as needed.
-4. **Runs.** Enter results in the grid, or import a CSV with a `run` (or `well`) column and one column per response. *Export CSV* gives the run list for a robot, Excel or Python. Each run can record the inventory **lot barcodes** it used, so lot-to-lot effects become visible.
+4. **Runs.** Enter results in the grid, paste them from Excel (see below), or import a CSV (comma, semicolon or tab separated) with a `run` (or `well`) column and one column per response. *Export CSV* gives the run list for a robot, Excel or Python. Each run can record the inventory **lot barcodes** it used, so lot-to-lot effects become visible.
 5. **Analysis** comes in two layers:
    - *Plain language*. For example: "Temperature: optimum near 82 °C", "Solvent: best choice EtOH/H₂O", "Raising Pd loading from 0.5 to 5 mol% increases yield by about 11 %", plus whether variables interact.
    - *Expert details*. Model terms, coefficients, standard errors, t-values, R², adjusted R², Q² (leave-one-out) and RMSE, with plots of effects and of predicted vs measured values.
 
+   - *Progress chart*. Every finished run in run order as a bar (green when it set a new best), with a step line for the best result so far. "Best" follows the goal: highest, lowest, or closest to the target. Failed runs are marked ✗ on the axis. The plain-language list says when the latest run set a new best, and when the search has levelled off: no gain larger than 1 % of the observed spread in the last 5 runs, or the last 30 % of runs if that is more, once there are 8 finished runs.
+
    The model grows with the data: linear, then quadratic, then two-way interactions. It always keeps at least 3 residual degrees of freedom.
+
+   Only finished runs (status *done*) are used. If you add a variable after some runs are done, those runs have no value for it and are left out of the models until you fill it in; the analysis says how many were left out.
 6. **What next?**
    - CheMTlab suggests diverse runs with the best predicted combined goal (weighted desirability across responses). It adds one run in the most uncertain region, to learn rather than to win.
+   - **Add to runs** adds exactly the suggestions shown. In an HTE campaign they go into the next free wells.
    - *What if…?* predicts any condition, with a 95 % range.
    - Anything outside the tested region is clearly flagged as **extrapolation**.
+
+## Entering results from Excel
+- **Paste into the table.** Copy a column (or a block) of results in Excel, click the first result cell and paste. Values fill down the runs in the order shown, and across the responses to the right. Empty cells change nothing.
+- **Paste from Excel** (button above the runs table) takes a block with a header row, such as an export from your HPLC software. Each column is matched to *Run #*, *Well*, *Plate* or a response by its header; change any column that was guessed wrong. CheMTlab remembers your choices for those headers, so the next paste from the same sheet maps itself. **Check** shows what would change and any problems before you **Save**.
+- Numbers may use a decimal comma (`85,5`) and may carry a `%` sign.
+
+### Checks
+Every result is checked as it is entered. Problems show above the runs table and as a coloured outline on the cell (hover for the reason).
+
+| Check | Level | What happens |
+|---|---|---|
+| A percentage below 0 or above 110 %, or text that is not a number | **impossible** (red) | Kept, so you can see and fix it, but left out of every model |
+| A percentage between 100 and 110 % | check (yellow) | Used. Often a calibration or weighing issue |
+| Yield higher than conversion (responses named "yield" and "conversion…") | check | Used. The mass balance is off |
+| A result far from what the model predicts for those conditions (more than 3.5 standard deviations, model fitted without that run) | check | Used. A typo, or a real surprise worth repeating. Needs at least 8 finished runs |
+| A run marked done without a value for a goal | check | Nothing to use yet |
+
+## Failed runs
+A run that did not work is data, not a gap. Set its status to **failed** and pick a reason (no conversion, decomposition, insoluble, exotherm, side product only, set-up error) or type your own.
+
+- If you measured something anyway (say 3 % yield), that value is used as it is.
+- Otherwise the run counts as the **worst plausible result** for each goal: 0 for a maximised response such as yield, the worst value seen so far for a minimised one (cost, E-factor), and the value farthest from the target for a target goal. "Only record" responses ignore failures.
+- The models, *What next?* and the Bayesian method all learn from this, so they steer away from conditions that failed. The analysis says how many failed runs were counted and at what value; in the expert view they show in red on the predicted-vs-measured plot.
+- A suggestion or a *What if…?* prediction close to a failed run (same choices, numbers within about 15 % of their range) carries a **near a failed run** warning with the run number and reason.
+- *Best so far* and the colouring of the runs table use measured runs only. Failed runs and their reasons are included in the CSV export.
 
 ## Screening a reaction from the lab book
 **Screen this reaction** on an experiment lists everything a chemist might change, grouped by component:

@@ -136,7 +136,7 @@ def test_campaign_api(api, make_user, member_of, group):
     res = api.post(
         f"/api/campaigns/{c['id']}/import-results/", {"csv": "\n".join(lines)}, format="json"
     )
-    assert res.json() == {"updated": 12, "errors": []}
+    assert {k: res.json()[k] for k in ("updated", "errors")} == {"updated": 12, "errors": []}
 
     a = api.get(f"/api/campaigns/{c['id']}/analysis/").json()
     assert a["counts"]["done"] == 12

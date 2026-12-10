@@ -14,7 +14,7 @@ type Var = ScreenVariable & { on: boolean; key: string }
 
 const DESIGNS = [
   { value: 'full_factorial', label: 'Full factorial (every combination)' },
-  { value: 'lhs', label: 'Latin hypercube (space-filling)' },
+  { value: 'latin_hypercube', label: 'Latin hypercube (space-filling)' },
   { value: 'ofat', label: 'One factor at a time' },
   { value: 'random', label: 'Random' },
 ]

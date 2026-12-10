@@ -23,13 +23,19 @@ function download(name: string, text: string) {
   a.click()
 }
 
+function defaultSpec(v: Campaign['variables'][number]): VarSpec {
+  if (v.kind === 'categorical') return { mode: 'levels', volume_ul: 20, sources: {} }
+  if (/temp|time|°c|\bh\b/i.test(`${v.name} ${v.unit}`)) return { mode: 'plate' }
+  return { mode: 'equivalents', stock_mM: 500, source: '' }
+}
+
 export default function RobotExport({ c }: { c: Campaign }) {
   const [vol, setVol] = useState<number>(200)
   const [scale, setScale] = useState<number>(10)
   const [solvent, setSolvent] = useState('A1')
-  const [specs, setSpecs] = useState<Record<string, VarSpec>>(() =>
-    Object.fromEntries(c.variables.map((v) => [v.id, v.kind === 'categorical' ? { mode: 'levels', volume_ul: 20, sources: {} } : /temp|time|°c|\bh\b/i.test(`${v.name} ${v.unit}`) ? { mode: 'plate' } : { mode: 'equivalents', stock_mM: 500, source: '' }])),
-  )
+  const [edited, setSpecs] = useState<Record<string, VarSpec>>({})
+  // variables can be added or removed while this panel is open: fall back to a default per variable
+  const specs: Record<string, VarSpec> = Object.fromEntries(c.variables.map((v) => [v.id, edited[v.id] ?? defaultSpec(v)]))
   const [plan, setPlan] = useState<Plan | null>(null)
   const go = useMutation({
     mutationFn: () => post<Plan>(`/api/campaigns/${c.id}/robot/`, { spec: { reaction_volume_ul: vol, limiting_umol: scale, solvent_source: solvent, variables: specs } }),

@@ -37,7 +37,7 @@ def _objective(variables, responses, runs):
         raise ValueError("Give at least one response a goal (maximize, minimize, target).")
     per = []
     for r in active:
-        rows, y = observed_data(variables, runs, r["id"])
+        rows, y = observed_data(variables, runs, r)
         per.append((r, {_key(f): val for f, val in zip(rows, y, strict=True)}, rows))
     keys = set.intersection(*[set(d) for _, d, _ in per]) if per else set()
     if len(keys) < 3:
@@ -52,7 +52,7 @@ def _objective(variables, responses, runs):
             ds.append(math.log(desirability(d[k], r, min(vals), max(vals))) * w)
             wsum += w
         rows.append(rows_by_key[k])
-        ys.append(math.exp(sum(ds) / wsum))
+        ys.append(math.exp(sum(ds) / (wsum or 1.0)))
     return rows, np.array(ys)
 
 

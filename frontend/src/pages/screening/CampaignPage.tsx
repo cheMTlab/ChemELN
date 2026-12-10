@@ -1,9 +1,10 @@
-import { BarChart, LineChart, ScatterChart } from '@mantine/charts'
+import { BarChart, CompositeChart, LineChart, ScatterChart } from '@mantine/charts'
 import {
   Accordion,
   ActionIcon,
   Alert,
   Anchor,
+  Autocomplete,
   Badge,
   Button,
   Card,
@@ -33,7 +34,15 @@ import { IconChevronRight, IconPlus } from '@tabler/icons-react'
 import { Link, useParams } from 'react-router-dom'
 
 import { api, del, patch, post } from '../../api/client'
+import PasteDialog from './PasteDialog'
+import { type BulkResult, type Issue, parseGrid, rowsFromCellPaste } from './pasteResults'
 import type { Campaign, ResponseAnalysis, ResponseDef, Run, Suggestion, Variable } from '../../api/modules'
+
+// fields the screening API sends beyond the shared types
+type Sug = Suggestion & { near_failure?: string[] }
+type Residual = { observed: number; predicted: number; failed?: boolean }
+type Checks = { issues: Issue[]; errors: number; warnings: number }
+type ProgressPoint = { run: number; value: number | null; failed: boolean; best: number | null; improved: boolean }
 import { hasRole, useApp } from '../../components/context'
 import { fmt, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
 import { ReactionScheme } from '../../components/SmilesImage'
@@ -58,6 +67,9 @@ export default function CampaignPage() {
     qc.invalidateQueries({ queryKey: ['campaign', id] })
     qc.invalidateQueries({ queryKey: ['runs', id] })
     qc.invalidateQueries({ queryKey: ['analysis', id] })
+    qc.invalidateQueries({ queryKey: ['relationships', id] })
+    qc.invalidateQueries({ queryKey: ['materials', id] })
+    qc.invalidateQueries({ queryKey: ['checks', id] })
   }
   const [open, setOpen] = useState<string[] | null>(null)
   const c = campaign.data
@@ -384,8 +396,10 @@ function factorLabel(_v: Variable, val: string | number | undefined) {
 function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWrite: boolean; onChange: () => void }) {
   // results are colour-scaled per response (green = better for that goal), so the good runs stand out
   const [order, setOrder] = useState('run')
+  // only finished runs count: a failed or skipped run with a stray value must not rank as best
+  const done = runs.filter((x) => x.status === 'done')
   const ranges = Object.fromEntries(c.responses.map((r) => {
-    const vals = runs.map((x) => x.results[r.id]).filter((v): v is number => typeof v === 'number')
+    const vals = done.map((x) => x.results[r.id]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
     return [r.id, vals.length ? [Math.min(...vals), Math.max(...vals)] : null]
   }))
   const score = (r: ResponseDef, v: number | undefined) => {
@@ -401,9 +415,40 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
     const t = score(r, v)
     return t === null ? undefined : { background: `rgba(52, 199, 89, ${(0.06 + 0.5 * t * t).toFixed(3)})` }
   }
+  const checks = useQuery({
+    queryKey: ['checks', c.id],
+    queryFn: () => api<Checks>(`/api/campaigns/${c.id}/checks/`),
+    enabled: c.responses.length > 0 && runs.length > 0,
+  })
+  const issueAt = new Map<string, Issue[]>()
+  for (const i of checks.data?.issues ?? []) {
+    const k = `${i.run}:${i.response}`
+    issueAt.set(k, [...(issueAt.get(k) ?? []), i])
+  }
+  const [pasting, setPasting] = useState(false)
+  const [showIssues, setShowIssues] = useState(false)
+  const bulk = useMutation({
+    mutationFn: (rows: ReturnType<typeof rowsFromCellPaste>['rows']) => post<BulkResult>(`/api/campaigns/${c.id}/bulk-results/`, { rows }),
+    onSuccess: (r) => {
+      const bad = r.issues.filter((i) => i.level === 'error').length
+      notifyOk(`${r.updated} runs updated${r.errors.length ? ` · ${r.errors.length} cells not read` : ''}${bad ? ` · ${bad} impossible values (left out of the models)` : r.issues.length ? ` · ${r.issues.length} to check` : ''}`)
+      onChange()
+    },
+    onError: notifyError,
+  })
+  // a block pasted into a result cell fills down the runs as shown and across the responses
+  const pasteBlock = (runPos: number, respPos: number, text: string) => {
+    const grid = parseGrid(text)
+    if (grid.length < 2 && (grid[0]?.length ?? 0) < 2) return false // one value: normal paste
+    const { rows, dropped } = rowsFromCellPaste(grid, ordered.map((r) => r.index), runPos, c.responses.map((r) => r.id), respPos)
+    if (dropped) notifyError(new Error(`${dropped} pasted cells fall outside the table and were skipped.`))
+    if (rows.length) bulk.mutate(rows)
+    return true
+  }
   const main = c.responses[0]
+  const rank = (x: Run) => (x.status === 'done' && main ? score(main, x.results[main.id]) ?? -1 : -2)
   const ordered = order === 'best' && main
-    ? [...runs].sort((a, b) => (score(main, b.results[main.id]) ?? -1) - (score(main, a.results[main.id]) ?? -1))
+    ? [...runs].sort((a, b) => rank(b) - rank(a))
     : runs
   const save = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Partial<Run> }) => patch(`/api/campaign-runs/${id}/`, body),
@@ -450,19 +495,48 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
                 </Button>
               )}
             </FileButton>
+            <Button variant="default" onClick={() => setPasting(true)} disabled={!c.responses.length}>
+              Paste from Excel
+            </Button>
             <Button variant="subtle" onClick={() => addManual.mutate()}>
               Add manual run
             </Button>
           </>
         )}
         <Text size="xs" c="dimmed">
-          CSV needs a <code>run</code> (or <code>well</code>) column plus one column per response name.
+          Tip: copy a column of results in Excel and paste it into the first result cell; it fills down. A CSV needs a <code>run</code> (or <code>well</code>) column plus one column per response.
         </Text>
         {c.responses.length > 0 && (
           <SegmentedControl size="xs" ml="auto" value={order} onChange={setOrder}
             data={[{ value: 'run', label: 'Run order' }, { value: 'best', label: `Best ${c.responses[0].name} first` }]} />
         )}
       </Group>
+      {canWrite && <PasteDialog c={c} opened={pasting} onClose={() => setPasting(false)} onSaved={onChange} />}
+      {!!checks.data?.issues.length && (
+        <Alert
+          color={checks.data.errors ? 'red' : 'yellow'}
+          py={6}
+          title={
+            <UnstyledButton onClick={() => setShowIssues((x) => !x)} fz="sm" fw={600}>
+              {checks.data.errors ? `${checks.data.errors} impossible value${checks.data.errors > 1 ? 's' : ''} (left out of the models)` : ''}
+              {checks.data.errors && checks.data.warnings ? ' · ' : ''}
+              {checks.data.warnings ? `${checks.data.warnings} to check` : ''}
+              <Text span size="xs" c="dimmed" ml={6}>{showIssues ? 'hide' : 'show'}</Text>
+            </UnstyledButton>
+          }
+        >
+          <Collapse in={showIssues}>
+            <List size="xs" spacing={2}>
+              {checks.data.issues.map((i, k) => (
+                <List.Item key={k}>
+                  <Badge size="xs" color={i.level === 'error' ? 'red' : 'yellow'} mr={6}>{i.level === 'error' ? 'impossible' : 'check'}</Badge>
+                  Run {i.run}: {i.message}
+                </List.Item>
+              ))}
+            </List>
+          </Collapse>
+        </Alert>
+      )}
       <ScrollArea>
         <Table striped withColumnBorders fz="sm" miw={700}>
           <Table.Thead>
@@ -485,7 +559,7 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {ordered.map((run) => (
+            {ordered.map((run, runPos) => (
               <Table.Tr key={run.id} opacity={run.status === 'skipped' ? 0.5 : 1}>
                 <Table.Td>
                   {run.index}
@@ -506,11 +580,13 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
                 {c.variables.map((v) => (
                   <Table.Td key={v.id}>{factorLabel(v, run.factors[v.id])}</Table.Td>
                 ))}
-                {c.responses.map((r) => (
-                  <Table.Td key={r.id} style={heat(r, run.results[r.id])}>
+                {c.responses.map((r, respPos) => (
+                  <Table.Td key={r.id} style={{ ...heat(r, run.results[r.id]), ...issueStyle(issueAt.get(`${run.index}:${r.id}`)) }}>
                     <ResultCell
                       value={run.results[r.id]}
                       disabled={!canWrite}
+                      issues={issueAt.get(`${run.index}:${r.id}`)}
+                      onPasteBlock={(text) => pasteBlock(runPos, respPos, text)}
                       onSave={(val) => {
                         const results = { ...run.results }
                         if (val === null) delete results[r.id]
@@ -530,6 +606,9 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
                     onChange={(s) => s && save.mutate({ id: run.id, body: { status: s as Run['status'] } })}
                     renderOption={({ option }) => <StatusBadge status={option.value} />}
                   />
+                  {run.status === 'failed' && (
+                    <FailureReason run={run} disabled={!canWrite} onSave={(failure_reason) => save.mutate({ id: run.id, body: { failure_reason } })} />
+                  )}
                 </Table.Td>
                 <Table.Td>
                   <NotesCell run={run} disabled={!canWrite} onSave={(body) => save.mutate({ id: run.id, body })} />
@@ -553,21 +632,60 @@ function Runs({ c, runs, canWrite, onChange }: { c: Campaign; runs: Run[]; canWr
   )
 }
 
-function ResultCell({ value, disabled, onSave }: { value: number | undefined; disabled: boolean; onSave: (v: number | null) => void }) {
+function issueStyle(issues: Issue[] | undefined) {
+  if (!issues?.length) return undefined
+  const err = issues.some((i) => i.level === 'error')
+  return { boxShadow: `inset 0 0 0 2px var(--mantine-color-${err ? 'red' : 'yellow'}-6)` }
+}
+
+function ResultCell({ value, disabled, issues, onPasteBlock, onSave }: { value: number | undefined; disabled: boolean; issues?: Issue[]; onPasteBlock?: (text: string) => boolean; onSave: (v: number | null) => void }) {
   const [v, setV] = useState<string | number>(value ?? '')
   useEffect(() => setV(value ?? ''), [value])
-  if (disabled) return <>{fmt(value)}</>
-  return (
+  const cell = disabled ? <>{fmt(value)}</> : (
     <NumberInput
+      onPaste={(e) => {
+        if (onPasteBlock?.(e.clipboardData.getData('text'))) e.preventDefault()
+      }}
       size="xs"
       w={90}
       hideControls
       value={v}
       onChange={setV}
       onBlur={() => {
-        const next = v === '' ? null : Number(v)
+        const n = Number(v)
+        const next = v === '' || !Number.isFinite(n) ? null : n
         if (next !== (value ?? null)) onSave(next)
       }}
+    />
+  )
+  if (!issues?.length) return cell
+  return (
+    <Tooltip label={issues.map((i) => i.message).join(' · ')} multiline w={280} withArrow>
+      <div>{cell}</div>
+    </Tooltip>
+  )
+}
+
+// failed runs are data: the models count them as the worst result, and the reason is kept
+const FAILURE_REASONS = ['No conversion', 'Decomposition', 'Insoluble / heterogeneous', 'Exotherm / unsafe', 'Side product only', 'Set-up error']
+
+function FailureReason({ run, disabled, onSave }: { run: Run; disabled: boolean; onSave: (reason: string) => void }) {
+  const [v, setV] = useState(run.failure_reason)
+  useEffect(() => setV(run.failure_reason), [run.failure_reason])
+  if (disabled) return run.failure_reason ? <Text size="xs" c="red">{run.failure_reason}</Text> : null
+  const commit = (x: string) => x.trim() !== run.failure_reason && onSave(x.trim().slice(0, 255))
+  return (
+    <Autocomplete
+      size="xs"
+      w={110}
+      mt={4}
+      placeholder="Why?"
+      data={FAILURE_REASONS}
+      value={v}
+      onChange={setV}
+      onOptionSubmit={(x) => { setV(x); commit(x) }}
+      onBlur={() => commit(v)}
+      error={!run.failure_reason}
     />
   )
 }
@@ -596,7 +714,10 @@ function PlateMap({ c, runs }: { c: Campaign; runs: Run[] }) {
   const plates = [...new Set(runs.map((r) => r.plate ?? 1))].sort()
   const [rows, cols] = PLATE_SHAPES[c.plate_format] ?? [8, 12]
   const byWell = new Map(runs.filter((r) => String(r.plate ?? 1) === plate).map((r) => [r.well, r]))
-  const vals = runs.map((r) => (resp ? r.results[resp] : undefined)).filter((x): x is number => x !== undefined)
+  const vals = runs
+    .filter((r) => r.status === 'done')
+    .map((r) => (resp ? r.results[resp] : undefined))
+    .filter((x): x is number => typeof x === 'number' && Number.isFinite(x))
   const lo = Math.min(...vals)
   const hi = Math.max(...vals)
   return (
@@ -703,6 +824,50 @@ function Analysis({ c }: { c: Campaign }) {
   )
 }
 
+/** Every finished run in run order (bars) and the best result up to it (step line). */
+function ProgressChart({ r, unit }: { r: ResponseAnalysis; unit: string }) {
+  const pts = (r as ResponseAnalysis & { progress?: ProgressPoint[] }).progress ?? []
+  if (pts.length < 2) return null
+  // a failed run has no bar (its value is not a measurement) and is marked ✗ on the axis
+  const data = pts.map((p) => ({
+    run: p.failed ? `#${p.run} ✗` : `#${p.run}`,
+    result: p.value !== null && !p.improved ? p.value : null,
+    'new best': p.value !== null && p.improved ? p.value : null,
+    'best so far': p.best,
+  }))
+  const failed = pts.filter((p) => p.failed).length
+  return (
+    <div style={{ marginBottom: 'var(--mantine-spacing-md)' }}>
+      <Text size="sm" fw={600}>
+        Progress: each finished run and the best {r.name} so far
+      </Text>
+      <CompositeChart
+        h={220}
+        data={data}
+        dataKey="run"
+        curveType="stepAfter"
+        connectNulls
+        withLegend
+        legendProps={{ verticalAlign: 'bottom', height: 30 }}
+        maxBarWidth={18}
+        unit={unit ? ` ${unit}` : undefined}
+        barProps={{ stackId: 'run' }}
+        series={[
+          { name: 'result', type: 'bar', color: 'blue.3' },
+          { name: 'new best', type: 'bar', color: 'teal.6' },
+          { name: 'best so far', type: 'line', color: 'teal.8' },
+        ]}
+        valueFormatter={(v) => fmt(v, 3)}
+      />
+      {failed > 0 && (
+        <Text size="xs" c="dimmed">
+          ✗ = failed run ({failed}): no bar, but the models count it as the worst result.
+        </Text>
+      )}
+    </div>
+  )
+}
+
 function ResponseCard({ r, c, layer }: { r: ResponseAnalysis; c: Campaign; layer: string }) {
   const unit = c.responses.find((x) => x.id === r.response)?.unit ?? ''
   const varName = (id: string) => c.variables.find((v) => v.id === id)?.name ?? id
@@ -726,6 +891,7 @@ function ResponseCard({ r, c, layer }: { r: ResponseAnalysis; c: Campaign; layer
             .join(', ')}
         </Text>
       )}
+      <ProgressChart r={r} unit={unit} />
       {r.importance && (
         <SimpleGrid cols={{ base: 1, md: 2 }} mb="md">
           <div>
@@ -748,7 +914,10 @@ function ResponseCard({ r, c, layer }: { r: ResponseAnalysis; c: Campaign; layer
             {r.model && (
               <ScatterChart
                 h={240}
-                data={[{ color: 'teal.6', name: 'runs', data: r.model.residuals.map((p) => ({ measured: p.observed, predicted: p.predicted })) }]}
+                data={[
+                  { color: 'teal.6', name: 'runs', data: r.model.residuals.filter((p) => !(p as Residual).failed).map((p) => ({ measured: p.observed, predicted: p.predicted })) },
+                  { color: 'red.6', name: 'failed runs (worst result)', data: r.model.residuals.filter((p) => (p as Residual).failed).map((p) => ({ measured: p.observed, predicted: p.predicted })) },
+                ].filter((d) => d.data.length)}
                 dataKey={{ x: 'measured', y: 'predicted' }}
                 xAxisLabel="measured"
                 yAxisLabel="predicted"
@@ -856,14 +1025,19 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
   const [k, setK] = useState(4)
   const [explore, setExplore] = useState(true)
   const [method, setMethod] = useState('model')
-  const [sug, setSug] = useState<Suggestion[] | null>(null)
+  const [sug, setSug] = useState<Sug[] | null>(null)
+  const [seed, setSeed] = useState(0)
+  const [added, setAdded] = useState(false)
   const [factors, setFactors] = useState<Record<string, string | number>>({})
   const [resp, setResp] = useState<string | null>(c.responses[0]?.id ?? null)
-  const [pred, setPred] = useState<null | { prediction: number; interval95: number[] | null; extrapolation: boolean; warnings: string[] }>(null)
+  const [pred, setPred] = useState<null | { prediction: number; interval95: number[] | null; extrapolation: boolean; warnings: string[]; near_failure?: string[] }>(null)
   const suggest = useMutation({
-    mutationFn: (add: boolean) => post<{ suggestions: Suggestion[] }>(`/api/campaigns/${c.id}/suggest/`, { k, explore, add, method }),
-    onSuccess: (r, add) => {
+    // "Add to runs" repeats the request with the same seed, so exactly the shown runs are added
+    mutationFn: ({ add, seed }: { add: boolean; seed: number }) =>
+      post<{ suggestions: Sug[] }>(`/api/campaigns/${c.id}/suggest/`, { k, explore, add, method, seed }),
+    onSuccess: (r, { add }) => {
       setSug(r.suggestions)
+      setAdded(add)
       if (add) {
         notifyOk('Suggestions added to the run list')
         onChange()
@@ -902,12 +1076,24 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
           <Group align="end" mb="sm">
             <NumberInput label="How many" min={1} max={24} value={k} onChange={(x) => setK(Number(x) || 4)} w={110} />
             {method === 'model' && <Checkbox label="Include an exploration run" checked={explore} onChange={(e) => setExplore(e.currentTarget.checked)} />}
-            <Button onClick={() => suggest.mutate(false)} loading={suggest.isPending}>
+            <Button
+              onClick={() => {
+                const s = Math.floor(Math.random() * 2 ** 31)
+                setSeed(s)
+                suggest.mutate({ add: false, seed: s })
+              }}
+              loading={suggest.isPending && !suggest.variables?.add}
+            >
               Suggest
             </Button>
             {sug && canWrite && (
-              <Button variant="light" onClick={() => suggest.mutate(true)}>
-                Add to runs
+              <Button
+                variant="light"
+                onClick={() => suggest.mutate({ add: true, seed })}
+                loading={suggest.isPending && suggest.variables?.add}
+                disabled={added}
+              >
+                {added ? 'Added' : 'Add to runs'}
               </Button>
             )}
           </Group>
@@ -949,6 +1135,13 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
                           </Badge>
                         </Tooltip>
                       )}
+                      {!!s.near_failure?.length && (
+                        <Tooltip label={s.near_failure.join('; ')} multiline w={280}>
+                          <Badge color="red" size="xs" variant="light">
+                            near a failed run
+                          </Badge>
+                        </Tooltip>
+                      )}
                     </Table.Td>
                   </Table.Tr>
                 ))}
@@ -965,12 +1158,19 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
           <Stack gap="xs">
             {c.variables.map((v) =>
               v.kind === 'categorical' ? (
-                <Select key={v.id} label={v.name} data={v.levels.map(String)} value={factors[v.id] !== undefined ? String(factors[v.id]) : null} onChange={(x) => x && setFactors({ ...factors, [v.id]: x })} />
+                <Select key={v.id} label={v.name} data={v.levels.map(String)} value={factors[v.id] !== undefined ? String(factors[v.id]) : null} onChange={(x) => { if (x) { setFactors({ ...factors, [v.id]: x }); setPred(null) } }} />
               ) : (
-                <NumberInput key={v.id} label={`${v.name} ${v.unit ? `(${v.unit})` : ''}`} value={factors[v.id] as number | undefined} onChange={(x) => setFactors({ ...factors, [v.id]: Number(x) })} />
+                <NumberInput key={v.id} label={`${v.name} ${v.unit ? `(${v.unit})` : ''}`} value={factors[v.id] as number | undefined} onChange={(x) => {
+                  const rest = { ...factors }
+                  const n = Number(x)
+                  if (x === '' || !Number.isFinite(n)) delete rest[v.id]
+                  else rest[v.id] = n
+                  setFactors(rest)
+                  setPred(null)
+                }} />
               ),
             )}
-            <Select label="Response" data={c.responses.map((r) => ({ value: r.id, label: r.name }))} value={resp} onChange={setResp} />
+            <Select label="Response" data={c.responses.map((r) => ({ value: r.id, label: r.name }))} value={resp} onChange={(x) => { setResp(x); setPred(null) }} />
             <Button onClick={() => predict.mutate()} disabled={Object.keys(factors).length < c.variables.length}>
               Predict
             </Button>
@@ -978,6 +1178,11 @@ function Next({ c, canWrite, onChange }: { c: Campaign; canWrite: boolean; onCha
               <Alert color={pred.extrapolation ? 'orange' : 'blue'} title={`≈ ${fmt(pred.prediction, 2)}`}>
                 {pred.interval95 && `95 % range ${fmt(pred.interval95[0], 1)} – ${fmt(pred.interval95[1], 1)}. `}
                 {pred.extrapolation ? `Extrapolation: ${pred.warnings.join('; ')}. Treat as a hypothesis to test.` : 'Inside the tested region.'}
+                {!!pred.near_failure?.length && (
+                  <Text size="sm" c="red" mt={4}>
+                    Careful: {pred.near_failure.join('; ')}.
+                  </Text>
+                )}
               </Alert>
             )}
           </Stack>
