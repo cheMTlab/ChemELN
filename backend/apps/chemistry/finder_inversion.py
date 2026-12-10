@@ -98,3 +98,96 @@ def irc_note(c: dict) -> dict:
             "early on a very flat surface. The profile uses the scan's two optimised pyramids."
         )
     return {"agrees": False, "note": note}
+
+
+# --- the inverted pyramid as the mirror image ------------------------------------------------
+# The far end of the scan, optimised, can settle in another conformer of the side chains than
+# the start (triethylamine: 0.5–0.9 kcal/mol apart), so the two sides of the barrier differ for
+# a reason that has nothing to do with the inversion. Without other stereo elements the inverted
+# pyramid is the pyramid's mirror image: reflected through the plane of the base, it optimises
+# to exactly the same energy.
+
+
+def mirror(xyz: str, atoms: list[int]) -> str:
+    """The structure reflected through the plane of the three base atoms."""
+    import numpy as np
+
+    sym, pos = reactpath.parse_xyz(xyz)
+    p = np.array(pos, dtype=float)
+    a, b, c = (p[i] for i in atoms[:3])
+    n = np.cross(b - a, c - a)
+    n /= np.linalg.norm(n)
+    q = p - 2 * np.outer((p - a) @ n, n)
+    rows = "\n".join(f"{s} {x:.6f} {y:.6f} {z:.6f}" for s, (x, y, z) in zip(sym, q, strict=True))
+    return f"{len(sym)}\ninverted pyramid (mirror image)\n{rows}\n"
+
+
+def mirror_is_inversion(xyz: str, atoms: list[int], charge: int = 0) -> bool:
+    """True when the mirror image is the same molecule with only this centre inverted: no other
+    stereocentre or stereo double bond (otherwise it would be another stereoisomer)."""
+    try:
+        from rdkit import Chem
+        from rdkit.Chem import rdDetermineBonds
+
+        m = Chem.MolFromXYZBlock(xyz)
+        rdDetermineBonds.DetermineConnectivity(m, charge=charge)
+        Chem.AssignStereochemistryFrom3D(m)
+        top = int(atoms[3])
+        centres = Chem.FindMolChiralCenters(
+            m, includeUnassigned=True, useLegacyImplementation=False
+        )
+        if any(i != top for i, _ in centres):
+            return False
+        return all(b.GetStereo() == Chem.BondStereo.STEREONONE for b in m.GetBonds())
+    except Exception:  # noqa: BLE001 - when in doubt, keep the scan's own end
+        return False
+
+
+# --- the TS from the lowest planar conformer -------------------------------------------------
+# The top of the scan keeps the side chains as they were drawn; a planar centre may prefer them
+# otherwise. A short conformer search with the centre held planar gives the lowest planar
+# structure, and the TS is optimised from there.
+
+
+def planar_constraint(atoms: list[int]) -> list[dict]:
+    return [{"atoms": [int(a) for a in atoms], "value": 0.0}]
+
+
+# --- an honest word on the level -------------------------------------------------------------
+# GFN2-xTB gets NH3 (5.1 vs 5.8 kcal/mol exp.) and NMe3 (7.6 vs ~7.5–8) right, but flattens
+# amines with larger groups: NEt3 comes out with C–N–C angles summing to 341° and a barrier of
+# ~2 kcal/mol, several kcal/mol too low (searching the ethyl conformers does not change it).
+
+
+def larger_groups(xyz: str, atoms: list[int]) -> list[int]:
+    """Base atoms that carry more than hydrogens (an ethyl, not a methyl): 1-based numbers."""
+    from .finder_ends import _formed
+
+    sym, pos = reactpath.parse_xyz(xyz)
+    top = int(atoms[3])
+    out = []
+    for b in atoms[:3]:
+        heavy = [
+            j
+            for j in range(len(sym))
+            if j not in (b, top) and sym[j] != "H" and _formed(sym, pos, b, j)
+        ]
+        if heavy and sym[b] != "H":
+            out.append(int(b) + 1)
+    return out
+
+
+def level_caution(xyz: str, atoms: list[int], method: str | None) -> str:
+    """A note for an xtb inversion barrier at a centre with groups larger than methyl."""
+    if (method or "gfn2").lower() not in ("gfn2", "gfn1", "gfn0", "gfnff", ""):
+        return ""
+    big = larger_groups(xyz, atoms)
+    if not big:
+        return ""
+    return (
+        "Take this barrier as a lower bound. GFN2-xTB reproduces small pyramids well (NH₃, "
+        "NMe₃) but tends to make centres with larger groups too flat (here on atom "
+        f"{', '.join(map(str, big))}), and a flatter pyramid has less to climb: for "
+        "triethylamine it gives ~2 kcal/mol where alkyl amines are typically 6–8. For a "
+        "number to report, run a DFT single point (or re-optimisation) on the pyramid and the TS."
+    )

@@ -417,7 +417,7 @@ type Ends = { rc_job: string | null; pc_job: string | null; rc_note: string; pc_
 type Status = {
   stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string; irc_rc?: string; irc_pc?: string; products?: string[] }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null; pc_from?: string | null
   rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null
-  ends?: Ends | null; irc?: { agrees: boolean; note: string } | null; rotation?: Rotation | null
+  ends?: Ends | null; irc?: { agrees: boolean; note: string } | null; rotation?: Rotation | null; caution?: string
   check?: Check | null; rc_fix?: { status: 'running' | 'done' | 'failed'; note?: string; auto?: boolean } | null; next_step?: NextStep | null
 }
 
@@ -474,6 +474,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
     ['scan', rotation?.direction === 'both' ? 'Forward scan' : 'Scan', s.scan],
     ...(rotation ? [['scan_back', 'Backward scan', s.scan_back] as [string, string, Brief[] | undefined]] : []),
     ...(rotation ? [] : [['ends', q.data?.request?.approach === 'inversion' ? 'Both pyramids' : 'Complex & product', s.ends] as [string, string, Brief[] | undefined]]),
+    ...(s.planar_confs?.length ? [['planar_confs', 'Planar conformers', s.planar_confs] as [string, string, Brief[] | undefined]] : []),
     ...(!rotation || s.ts?.length ? [['ts', 'Transition state', s.ts] as [string, string, Brief[] | undefined]] : []),
     ...(rotation ? [] : [['irc', 'IRC check', [...(s.irc_plus ?? []), ...(s.irc_minus ?? [])]] as [string, string, Brief[] | undefined]]),
   ]
@@ -520,12 +521,13 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       )}
       {!tsB && scanDone?.note && <Alert color="gray" radius="lg">{scanDone.note}</Alert>}
       {!tsB && s.product?.map((b) => b.note && <Alert key={b.id} color="orange" radius="lg">{b.note}</Alert>)}
-      {ends?.running && <Text size="sm" c="dimmed">Optimising the two ends of the scan: the reaction complex and the product{products.length ? ' (and its separate molecules)' : ''}…</Text>}
+      {ends?.running && <Text size="sm" c="dimmed">Optimising the two ends of the scan: {q.data?.request?.approach === 'inversion' ? 'the pyramid and its mirror image, the inverted pyramid' : 'the reaction complex and the product'}{products.length ? ' (and its separate molecules)' : ''}…</Text>}
       {tsB?.status === 'done' && !(rotation && tsB.imaginary === 1 && !tsB.note) && (
         <Alert color={tsB.imaginary === 1 && !tsB.note ? 'teal' : 'orange'} radius="lg">
           {tsB.imaginary === 1 && !tsB.note ? `Transition state found: one imaginary mode at ${Math.abs(tsB.imaginary_freqs[0] ?? 0).toFixed(0)}i cm⁻¹.` : tsB.note || 'The TS search did not give a clean saddle point.'}
         </Alert>
       )}
+      {q.data?.caution && tsB?.status === 'done' && <Alert color="yellow" radius="lg" title="How far to trust this barrier">{q.data.caution}</Alert>}
       {rotation && (
         <RotationResult rot={rotation} tsXyz={geo.ts} g98={ts.data?.files?.['normal-modes.g98.out']} tsFreq={tsB?.imaginary_freqs[0]} tsOk={!!q.data?.ts_ok}
           name={req?.title ?? 'rotation'} running={!q.data?.complete} finder={finder} />

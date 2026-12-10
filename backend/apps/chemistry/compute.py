@@ -154,9 +154,12 @@ def scan_input(o: dict) -> str:
 
 
 def constraint_input(constraints: list[dict]) -> str:
-    """xtb input holding distances: [{"atoms": [i, j], "value": Å}] (0-based atoms)."""
+    """xtb input holding distances [{"atoms": [i, j], "value": Å}] or dihedrals
+    [{"atoms": [i, j, k, l], "value": °}] (0-based atoms)."""
+    names = {2: "distance", 3: "angle", 4: "dihedral"}
     rows = "".join(
-        f" distance: {int(c['atoms'][0]) + 1},{int(c['atoms'][1]) + 1},{float(c['value']):.4f}\n"
+        f" {names[len(c['atoms'])]}: {','.join(str(int(a) + 1) for a in c['atoms'])},"
+        f"{float(c['value']):.4f}\n"
         for c in constraints
     )
     return f"$constrain\n force constant=1.0\n{rows}$end\n"
@@ -661,6 +664,8 @@ def _run_confsearch(job, work: Path) -> None:
         d = work / f"c{k:02d}"
         d.mkdir()
         (d / "input.xyz").write_text(xyz, encoding="utf-8")
+        if o.get("constraints"):  # e.g. a centre held planar (the TS of a pyramid's inversion)
+            (d / "fix.inp").write_text(constraint_input(o["constraints"]))
         proc = _run_low(  # noqa: S603 - fixed argument list
             _args(opt),
             cwd=d,
@@ -682,7 +687,7 @@ def _run_confsearch(job, work: Path) -> None:
             )
         log.append(f"candidate {k}: " + (f"E = {e:.6f} Eh" if e is not None else "failed"))
     # drop any conformer whose configuration changed (an inverted centre is another molecule)
-    if job.smiles:
+    if job.smiles and not o.get("constraints"):
         from . import stereo
 
         ok = []

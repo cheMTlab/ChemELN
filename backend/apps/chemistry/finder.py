@@ -251,6 +251,20 @@ def _start_ts(user, title, base: dict, xyz: str, opts: dict) -> None:
     _chain(user, [{"kind": "xtb_ts", "xyz": xyz, "options": opts}], title, base)
 
 
+def after_planar(job: ComputeJob) -> None:
+    """The planar conformer search of an inversion has ended: the TS from its lowest conformer
+    (from the top of the scan if the search failed)."""
+    o = job.options or {}
+    if job.status not in ("done", "failed") or o.get("_ts_started"):
+        return
+    opts = dict(o.get("ts_opts") or {})
+    xyz = job.result_xyz if job.status == "done" and job.result_xyz else job.input_xyz
+    opts["planar_from"] = "conformers" if xyz == job.result_xyz else "scan"
+    _start_ts(job.user, job.title, _base(o), xyz, opts)
+    job.options = {**o, "_ts_started": True}
+    job.save(update_fields=["options"])
+
+
 def after_scan(scan: ComputeJob) -> None:
     o = scan.options or {}
     if o.get("_ts_started"):
@@ -320,6 +334,7 @@ def after_scan(scan: ComputeJob) -> None:
         cands = [min(max(int(c), 1), n - 2) if n > 2 else int(c) for c in cands]
     if o.get("depth") == "quick":
         cands, coords = cands[:1], coords[:1]
+    planar_first = bool(o.get("inversion")) and o.get("depth") != "quick" and len(atoms) == 4
     opts = {
         "role": "ts",
         "auto_irc": True,
@@ -333,6 +348,30 @@ def after_scan(scan: ComputeJob) -> None:
         "attempt": 0,
         **({"rotation": True} if rotation else {}),
     }
+    if planar_first:
+        # an inversion: the lowest planar conformer first, the TS from there
+        _chain(
+            scan.user,
+            [
+                {
+                    "kind": "xtb_confs",
+                    "xyz": scan.ensemble[cands[0]]["xyz"],
+                    "options": {
+                        "role": "planar_confs",
+                        "independent": True,
+                        "constraints": finder_inversion.planar_constraint(atoms),
+                        "n_confs": 12,
+                        "ewin": 3.0,
+                        "ts_opts": opts,
+                    },
+                }
+            ],
+            scan.title,
+            _base(o),
+        )
+        scan.options = {**o, "_ts_started": True}
+        scan.save(update_fields=["options"])
+        return
     _start_ts(scan.user, scan.title, _base(o), scan.ensemble[cands[0]]["xyz"], opts)
     if len(cands) > 1 and spares_allowed(o):
         spare = {**opts, "role": "ts_spare", "frame": cands[1], "attempt": 1}
@@ -947,6 +986,8 @@ def on_finished(job: ComputeJob) -> None:
         after_scan(job)
     elif job.kind == "xtb_ts" and o.get("auto_irc"):
         after_ts(job)
+    elif job.kind == "xtb_confs" and o.get("role") == "planar_confs":
+        after_planar(job)
     elif job.kind == "xtb_hess" and o.get("irc_of"):
         after_irc(job)
     elif o.get("fix_of"):
@@ -1114,6 +1155,16 @@ def clone_reactants(old_finder: str, new_options: dict, user) -> list:
     return out
 
 
+def _inversion_caution(jobs: list) -> str:
+    """For a pyramid's inversion at the xtb level: a word on how far to trust the barrier."""
+    for j in jobs:
+        o = j.options or {}
+        if o.get("inversion") and len(o.get("ts_coordinate") or o.get("atoms") or []) == 4:
+            atoms = [int(a) for a in (o.get("ts_coordinate") or o.get("atoms"))]
+            return finder_inversion.level_caution(j.input_xyz, atoms, o.get("method"))
+    return ""
+
+
 def status(finder: str, user) -> dict:
     jobs = list(ComputeJob.objects.filter(options__finder=finder, user=user).order_by("created_at"))
     by_role: dict[str, list] = {}
@@ -1249,6 +1300,7 @@ def status(finder: str, user) -> dict:
         "ends": ends_info or None,
         "irc": irc,
         "rotation": rotation,
+        "caution": _inversion_caution(jobs),
         "request": original_request(jobs),
         "check": _check_summary(ts),
         "rc_fix": (ts.results or {}).get("rc_fix") if ts else None,

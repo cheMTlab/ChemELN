@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from apps.chemistry import compute, finder
+from apps.chemistry import compute, finder, finder_inversion
 from apps.chemistry.models import ComputeJob, Mechanism
 
 from .test_finder import finish
@@ -71,10 +71,24 @@ def test_ammonia_inverts_through_its_planar_ts(api, make_user, monkeypatch):
     # the two ends, optimised: the pyramid and the inverted pyramid
     ends = {j.options["role"]: j for j in ComputeJob.objects.filter(options__end_of=str(scan.id))}
     assert set(ends) == {"rc_opt", "pc_opt"}
+    # the inverted pyramid starts as the pyramid's mirror image (NH3 has no other stereo)
+    assert ends["pc_opt"].options["mirror"]
+    first = scan.ensemble[0]["xyz"]
+    assert compute._frame_dihedral(ends["pc_opt"].input_xyz, BASE_TOP) == pytest.approx(
+        -compute._frame_dihedral(first, BASE_TOP), abs=0.01
+    )
     finish(ends["rc_opt"], energy_eh=energy(0.38), result_xyz=nh3(0.38))
     finish(ends["pc_opt"], energy_eh=energy(-0.38), result_xyz=nh3(-0.38))
+    # first the lowest planar conformer (the centre held planar), then the TS from it
+    planar = ComputeJob.objects.get(options__finder=fid, options__role="planar_confs")
+    assert planar.kind == "xtb_confs" and planar.options["constraints"] == [
+        {"atoms": BASE_TOP, "value": 0.0}
+    ]
+    assert not ComputeJob.objects.filter(options__finder=fid, options__role="ts").exists()
+    finish(planar, energy_eh=energy(0.0), result_xyz=nh3(0.0))
     # the TS follows the improper dihedral (the pyramidalization) and the atoms asked for
     ts = ComputeJob.objects.get(options__finder=fid, options__role="ts")
+    assert ts.input_xyz == nh3(0.0) and ts.options["planar_from"] == "conformers"
     assert ts.options["ts_coordinate"] == BASE_TOP and ts.options["inversion"]
     assert ts.options["bonds"] == [] and ts.options["follow_atoms"] == [0]
     assert ts.options["auto_irc"]
@@ -89,6 +103,7 @@ def test_ammonia_inverts_through_its_planar_ts(api, make_user, monkeypatch):
     assert st["complete"] and st["ts_ok"] and st["irc"] == {"agrees": True, "note": ""}
     labels = [x["label"] for x in Mechanism.objects.get(id=st["mechanism"]).data["species"]]
     assert labels == ["pyramid", "TS", "inverted pyramid"]
+    assert st["caution"] == ""  # three H on the base: GFN2 does well
     req = st["request"]
     assert req["approach"] == "inversion" and req["atoms"] == BASE_TOP and req["steps"] == 13
 
@@ -161,3 +176,42 @@ def test_a_scan_point_of_an_inversion_is_optimised_as_an_inversion(api, make_use
     )  # the pyramid is the side the search started from
     req = finder.status(r.json()["finder"], ts.user)["request"]
     assert req["approach"] == "inversion"
+
+
+def tea() -> str:
+    """Triethylamine (N first, then its three CH2), from RDKit."""
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    m = Chem.AddHs(Chem.MolFromSmiles("N(CC)(CC)CC"))
+    AllChem.EmbedMolecule(m, randomSeed=3)
+    AllChem.MMFFOptimizeMolecule(m)
+    return Chem.MolToXYZBlock(m)
+
+
+def test_ethyl_groups_bring_a_caution_and_the_mirror_is_the_same_amine():
+    xyz = tea()
+    atoms = [1, 3, 5, 0]  # the three CH2, then N
+    assert finder_inversion.larger_groups(xyz, atoms) == [2, 4, 6]
+    assert "lower bound" in finder_inversion.level_caution(xyz, atoms, "gfn2")
+    assert finder_inversion.level_caution(nh3(0.38), BASE_TOP, "gfn2") == ""
+    assert finder_inversion.mirror_is_inversion(xyz, atoms)
+    a = compute._frame_dihedral(xyz, atoms)
+    assert compute._frame_dihedral(finder_inversion.mirror(xyz, atoms), atoms) == pytest.approx(-a, abs=0.01)
+
+
+def test_a_second_stereocentre_keeps_the_scan_end():
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    m = Chem.AddHs(Chem.MolFromSmiles("CN(C)[C@H](F)Cl"))
+    AllChem.EmbedMolecule(m, randomSeed=3)
+    xyz = Chem.MolToXYZBlock(m)
+    # the mirror image would also invert the C–F carbon: another stereoisomer
+    assert not finder_inversion.mirror_is_inversion(xyz, [0, 2, 3, 1])
+
+
+def test_a_planar_constraint_is_a_dihedral_for_xtb():
+    inp = compute.constraint_input(finder_inversion.planar_constraint(BASE_TOP))
+    assert " dihedral: 2,3,4,1,0.0000" in inp
+    assert " distance: 1,2,1.5000" in compute.constraint_input([{"atoms": [0, 1], "value": 1.5}])

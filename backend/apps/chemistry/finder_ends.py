@@ -58,8 +58,23 @@ def start_ends(scan: ComputeJob) -> None:
     k = r.get("product_index")
     k = k if isinstance(k, int) and 0 < k < len(frames) else len(frames) - 1
     bonds = o.get("bonds") or []
-    for role, xyz in (("rc_opt", frames[0]["xyz"]), ("pc_opt", frames[k]["xyz"])):
-        start_end(scan.user, scan.title, _base(o), role, xyz, bonds, str(scan.id))
+    pc_xyz, pc_extra = frames[k]["xyz"], None
+    if o.get("inversion"):
+        # the inverted pyramid as the pyramid's mirror image (same side chains, same energy),
+        # unless the molecule has other stereo elements
+        from . import compute
+        from . import finder_inversion as fi
+
+        _kind, atoms = compute.scan_atoms(o)
+        if len(atoms) == 4 and fi.mirror_is_inversion(
+            frames[0]["xyz"], atoms, int(o.get("charge", 0))
+        ):
+            pc_xyz, pc_extra = fi.mirror(frames[0]["xyz"], atoms), {"mirror": True}
+    for role, xyz, extra in (
+        ("rc_opt", frames[0]["xyz"], None),
+        ("pc_opt", pc_xyz, pc_extra),
+    ):
+        start_end(scan.user, scan.title, _base(o), role, xyz, bonds, str(scan.id), extra=extra)
     scan.options = {**o, "_ends_started": True}
     scan.save(update_fields=["options"])
 
