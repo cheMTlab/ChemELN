@@ -1,9 +1,9 @@
 /** Prepare an ORCA or Gaussian input from a geometry: pick, preview, copy, download. */
-import { Box, Button, Code, CopyButton, Group, NumberInput, ScrollArea, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text } from '@mantine/core'
+import { Alert, Box, Button, Code, CopyButton, Group, NumberInput, ScrollArea, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text } from '@mantine/core'
 import { IconDownload } from '@tabler/icons-react'
 import { useState } from 'react'
 
-import { BASES, COMPOSITE, type DftOptions, dftInput, dispersionFor, METHODS, type Program, type Task, TASKS } from './dft'
+import { BASES, COMPOSITE, type DftOptions, dftInput, dftWarnings, dispersionFor, METHODS, type Program, type Task, TASKS } from './dft'
 import { download } from './xyz'
 
 const SOLVENTS = ['', 'water', 'methanol', 'ethanol', 'acetonitrile', 'dmso', 'dmf', 'thf', 'dichloromethane', 'chloroform', 'toluene', 'benzene', 'acetone', 'hexane']
@@ -22,6 +22,7 @@ export default function DftInput({ xyz, charge, mult, title, task = 'optfreq', s
   const set = (p: Partial<DftOptions>) => setO({ ...o, ...p })
   const setProgram = (program: Program) => set({ program, method: METHODS[program][0], basis: program === 'orca' ? 'def2-TZVP' : 'def2SVP' })
   const text = dftInput(o, xyz, q, m, title)
+  const warnings = dftWarnings(o, xyz, q, m)
   const ext = o.program === 'orca' ? 'inp' : 'gjf'
   const name = `${(title || 'structure').replace(/\W+/g, '_').slice(0, 40)}-${o.task}.${ext}`
   const disp = dispersionFor(o.program, o.method)
@@ -43,8 +44,13 @@ export default function DftInput({ xyz, charge, mult, title, task = 'optfreq', s
       </SimpleGrid>
       <Group gap="md">
         {disp && <Switch size="xs" label={`Dispersion (${disp.replace('EmpiricalDispersion=', '')})`} checked={o.dispersion} onChange={(e) => set({ dispersion: e.currentTarget.checked })} />}
-        {m > 1 && <Text size="xs" c="grape">Open shell: unrestricted ({o.program === 'orca' ? 'UKS' : 'U' + o.method}); check ⟨S²⟩ for spin contamination.</Text>}
+        {m > 1 && <Text size="xs" c="grape">Open shell: unrestricted ({o.program === 'orca' ? (o.method.startsWith('DLPNO') ? 'UHF' : 'UKS') : 'U' + o.method}); check ⟨S²⟩ for spin contamination.</Text>}
       </Group>
+      {warnings.length > 0 && (
+        <Alert color="orange" radius="md" p="xs" title="Check before running">
+          <Stack gap={2}>{warnings.map((w) => <Text key={w} size="xs">{w}</Text>)}</Stack>
+        </Alert>
+      )}
       <Box>
         <Group justify="flex-end" gap="xs" mb={4}>
           <CopyButton value={text}>{({ copied, copy }) => <Button size="compact-xs" variant="light" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>}</CopyButton>

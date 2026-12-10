@@ -197,7 +197,9 @@ def test_ethyl_groups_bring_a_caution_and_the_mirror_is_the_same_amine():
     assert finder_inversion.level_caution(nh3(0.38), BASE_TOP, "gfn2") == ""
     assert finder_inversion.mirror_is_inversion(xyz, atoms)
     a = compute._frame_dihedral(xyz, atoms)
-    assert compute._frame_dihedral(finder_inversion.mirror(xyz, atoms), atoms) == pytest.approx(-a, abs=0.01)
+    assert compute._frame_dihedral(finder_inversion.mirror(xyz, atoms), atoms) == pytest.approx(
+        -a, abs=0.01
+    )
 
 
 def test_a_second_stereocentre_keeps_the_scan_end():

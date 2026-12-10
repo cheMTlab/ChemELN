@@ -13,7 +13,9 @@ export function download(name: string, text: string) {
 export function coords(xyz: string): string {
   const lines = xyz.replace(/\r/g, '').split('\n')
   const n = parseInt(lines[0], 10)
-  return lines.slice(2, 2 + (Number.isFinite(n) ? n : lines.length)).filter((l) => l.trim()).join('\n')
+  // element and x, y, z only: extra columns (charges, forces of an extended XYZ) break ORCA and Gaussian
+  return lines.slice(2, 2 + (Number.isFinite(n) ? n : lines.length)).filter((l) => l.trim())
+    .map((l) => { const f = l.trim().split(/\s+/); return f.length > 4 ? f.slice(0, 4).join(' ') : l }).join('\n')
 }
 
 export function atomCount(xyz: string): number {
@@ -41,10 +43,12 @@ export const INPUTS: { value: InputKind; label: string; ext: string; help: strin
   { value: 'gaussian-irc', label: 'Gaussian IRC', ext: 'gjf', help: 'follow the TS down to both minima' },
 ]
 
-export function makeInput(kind: InputKind, xyz: string, charge: number, mult: number, title: string, solvent = ''): string {
+export function makeInput(kind: InputKind, xyz: string, charge: number, mult: number, rawTitle: string, solvent = ''): string {
   const c = coords(xyz)
+  // one line (a break would end the comment or title); Gaussian refuses an empty title
+  const title = rawTitle.replace(/[\r\n]+/g, ' ').trim().slice(0, 70) || 'CheMTlab structure'
   const cpcm = solvent ? ` CPCM(${solvent})` : ''
-  const smd = solvent ? ` scrf=(smd,solvent=${solvent})` : ''
+  const smd = solvent ? ` scrf=(smd,solvent=${solvent === 'hexane' ? 'n-Hexane' : solvent})` : ''
   switch (kind) {
     case 'orca-ts-xtb':
       return `# ${title}\n! XTB2 OptTS Freq${solvent ? ` ALPB(${solvent})` : ''}\n%geom\n  Calc_Hess true\n  Recalc_Hess 5\nend\n\n* xyz ${charge} ${mult}\n${c}\n*\n`

@@ -33,10 +33,13 @@ Expect about 30 s for a small flexible molecule. The search is less exhaustive t
 ## DFT inputs from any geometry
 The **DFT inputs** tab (for the drawn structure or a chosen geometry) and every calculation's detail view have the same generator:
 - ORCA or Gaussian.
-- Functional, with dispersion matched to it (D3BJ, D3ZERO/GD3 for M06-2X, none for ωB97X-D/composites). Composite methods (r2SCAN-3c, ωB97X-3c…) carry their own basis.
+- Functional, written as each program spells it (M062X in ORCA and Gaussian), with dispersion matched to it (D3BJ; D3ZERO/GD3 for M06-2X; none for ωB97X-D, MN15 and the composites). Composite methods (r2SCAN-3c, ωB97X-3c…) carry their own basis. Minnesota functionals (M06-2X) get ORCA's finer grid (DefGrid3), which keeps their frequencies free of spurious small imaginary modes.
 - Basis set, CPCM or SMD solvent, cores and memory.
 - Task: Opt + Freq, OptTS + Freq (exact Hessian at the start), IRC, single point, TD-DFT, NMR.
-- Open shells become UKS / U-functional automatically.
+- Open shells become UKS / U-functional automatically (UHF for DLPNO-CCSD(T)). TD-DFT asks for triplets (ORCA) or the 50-50 singlet/triplet split (Gaussian) only from a closed-shell molecule.
+- DLPNO-CCSD(T) is always a single point (ORCA has no gradients for it): optimise with DFT first. The IRC computes its starting Hessian once.
+- ORCA's `%maxcore` is 75% of the memory, shared by the cores; Gaussian's `%mem` is 85% of it, in whole MB. Titles are kept on one line (an empty Gaussian title becomes "CheMTlab structure"), and only the element and x, y, z of each atom are written.
+- **Check before running** warns when the charge and multiplicity cannot fit the number of electrons, when there is too little memory per core (under 1500 MB for frequencies, TS or coupled cluster; aim for 2000–4000), and when a task was changed (DLPNO as a single point).
 
 A TS calculation pre-selects OptTS, and the xtb solvent is carried over.
 
