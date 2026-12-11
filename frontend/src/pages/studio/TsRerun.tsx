@@ -15,6 +15,8 @@ import GridMap, { type Grid, type GridAnalysis, KIND_TEXT } from './GridMap'
 import Viewer3D from './Viewer3D'
 import { type Direction, pointsFor, RotationOptions, stepOf } from './RotationScan'
 import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
+import { Refs } from './Refs'
+import { TS_REFS, xtbRefs } from './refsFor'
 
 export type Approach = 'bond' | 'concerted' | 'dihedral' | 'inversion' | 'direct'
 export type ScanPair = { atoms: number[]; start?: number | null; end?: number | null }
@@ -485,6 +487,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
           <NumberInput label="Charge" value={charge} onChange={(v) => setCharge(Number(v) || 0)} />
           <NumberInput label="Multiplicity" min={1} value={mult} onChange={(v) => setMult(Math.max(1, Number(v) || 1))} />
         </Group>
+        <Refs ids={[...xtbRefs(method, solvent), ...TS_REFS]} />
         {req.reactants.length > 0 && !onward && (
           <Checkbox checked={reuse && canReuse} disabled={!canReuse} onChange={(e) => setReuse(e.currentTarget.checked)}
             label={canReuse ? 'Reuse the finished reactant calculations (faster)' : 'Reactants are recalculated (level, solvent, charge or spin changed)'} />

@@ -13,6 +13,7 @@ import { notifyError, notifyOk } from '../../components/pickers'
 import { axisLabel, EnergyChooser, energyTable, pickEnergy, SYMBOL, useEnergyChoice } from './energy'
 import { halfLife } from './RotationBarrier'
 import { KIND_LABEL } from './Workflows'
+import { Refs } from './Refs'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 type Term = { job: string; coef: number }
@@ -194,6 +195,7 @@ export default function MechanismBuilder() {
                 {cycle && ` ΔG_r per turnover ${span.dGr.toFixed(1)} kcal/mol.`}
               </Text>
               {tof != null && <Text size="xs" c="dimmed" mt={4} ff={MONO}>TOF ≈ {tof.toExponential(2)} s⁻¹ at 298 K (one turnover every {halfLife(1 / tof)})</Text>}
+              <Refs ids={['espan', 'eyring']} mt={4} />
               <Text size="10px" c="dimmed" mt={4}>The energetic span model: the rate is set by the highest TS and the lowest intermediate that precedes it (or follows it, plus ΔG_r), not by the single biggest step.</Text>
             </Card>
           )}

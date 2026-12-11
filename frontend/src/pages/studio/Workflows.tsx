@@ -21,6 +21,8 @@ import { defaultTask } from './dft'
 import DftInput from './DftInput'
 import LabBookLink from './LabBookLink'
 import type { Locked } from './locked'
+import { Refs } from './Refs'
+import { STEP_REFS, xtbRefs } from './refsFor'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
@@ -179,6 +181,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
           </Card>
         ))}
       </Stack>
+      <Refs ids={[...xtbRefs(g.method, g.solvent), ...steps.flatMap((s) => STEP_REFS[s.kind] ?? [])]} />
       {scanIdx >= 0 && geom && (
         <Box>
           <Button size="compact-xs" variant="light" onClick={() => setPicking((x) => !x)}>{picking ? 'Hide 3D picker' : 'Pick the scan atoms in 3D'}</Button>
@@ -190,6 +193,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
         <Button size="sm" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} disabled={missing || (!start && !molfile)} onClick={() => run.mutate()}>Run workflow</Button>
       </Group>
       {missing && <Text size="xs" c="orange">{!avail.xtb ? 'xtb' : steps.some((s) => s.kind === 'crest') && !avail.crest ? 'CREST' : 'sTDA-xTB'} is not installed on this server.</Text>}
+      {missing && avail.xtb && <Refs label="About it" ids={steps.some((s) => s.kind === 'crest') && !avail.crest ? STEP_REFS.crest : STEP_REFS.uvvis} />}
       {steps.some((s) => s.kind === 'xtb_scan') && <Text size="xs" c="dimmed">Atom numbers as in the 3D picker (hydrogens follow the heavy atoms). A bond scan from the separated to the bonded distance is the quickest TS guess for an addition, a radical attack or a migration.</Text>}
     </Stack>
   )
@@ -627,6 +631,7 @@ function FukuiView({ xyz, rows }: { xyz: string; rows: { atom: number; symbol: s
     <Box>
       <Group justify="space-between" mb={4}>
         <Text fw={600} size="sm">Fukui indices</Text>
+        <Refs ids={['fukui', 'fukuiCondensed']} />
         <Select size="xs" w={260} allowDeselect={false} value={which} onChange={(x) => x && setWhich(x as typeof which)} data={[
           { value: 'f_zero', label: 'f⁰: radical attack' }, { value: 'f_plus', label: 'f⁺: nucleophilic attack (LUMO-like)' }, { value: 'f_minus', label: 'f⁻: electrophilic attack (HOMO-like)' }]} />
       </Group>

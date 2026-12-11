@@ -11,6 +11,8 @@ import { notifyError, notifyOk } from '../../components/pickers'
 import { eyringK, halfLife } from './RotationBarrier'
 import Viewer3D, { ModeViewer } from './Viewer3D'
 import { NoResultYet, untilComplete } from './resultState'
+import { Refs } from './Refs'
+import { QH_REFS } from './refsFor'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
@@ -231,6 +233,7 @@ export function StudyResults({ workflow }: { workflow: string }) {
         Relative to the lowest ground state; the lowest TS sets ΔE‡/ΔH‡/ΔG‡. {qh ? `Quasi-harmonic: Grimme qRRHO entropy and Head-Gordon enthalpy below ${cutoff || 100} cm⁻¹ (GoodVibes defaults). ` : 'Rigid-rotor harmonic oscillator. '}
         Standard state {conc === '1M' ? '1 mol/L' : '1 atm'}; imaginary modes left out. <IconFlag size={10} /> xtb level: rank and screen, then refine with DFT.
       </Text>
+      <Refs ids={[...(qh ? QH_REFS : []), 'eyring']} />
     </Stack>
   )
 }

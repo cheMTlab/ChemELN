@@ -22,6 +22,7 @@ import { type Descriptors, pairAnalysis } from './reactivity'
 import { type Mol, parseXyzMol, placeComplex, placeConcerted, RADII, toXyz, type Vec } from './rxngeom'
 import { byProfile, SPECIES, speciesLabel, speciesOf } from './species'
 import Viewer3D from './Viewer3D'
+import { Refs } from './Refs'
 
 export { bestTheta, parseXyzMol, placeComplex, placeConcerted, toXyz } from './rxngeom'
 
@@ -295,6 +296,7 @@ export default function ReactionBuilder() {
             {P('descriptors', 'Reactivity descriptors: IP, EA, Fukui', 'Vertical IP/EA and condensed Fukui indices: who is the nucleophile, where it attacks.')}
             {P('excited', `Excited states: E_T, phosphorescence${avail.data?.stda ? ', UV-Vis (sTDA)' : ''}`, 'S0 and T1 with frequencies; sTDA-xTB spectrum when installed.')}
             {P('redox', 'Redox potentials (photocatalysis)', 'Radical cation, radical anion, triplet: E_ox, E_red, excited-state potentials vs SCE.')}
+            <Refs ids={['xtb', 'gfn2', 'crest', 'crest2020', 'ipea', 'fukui', 'stda', 'stdaXtb', 'she', 'rehmWeller']} />
           </Stack>
           <Stack gap={6}>
             <Text size="xs" c="dimmed" fw={600}>For the pair</Text>
@@ -347,6 +349,7 @@ export default function ReactionBuilder() {
                 </Group>
               )}
               <Text size="10px" c="dimmed">Vertical IP/EA (GFN2-xTB, IPEA parametrisation) and condensed Fukui functions. μ = −(IP+EA)/2, η = IP−EA, ω = μ²/2η. A guide to polarity and regioselectivity, not a substitute for the TS energies.</Text>
+              <Refs ids={['ipea', 'fukui', 'fukuiCondensed', 'electrophilicity']} />
             </Stack>
           )}
         </Card>
