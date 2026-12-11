@@ -1774,6 +1774,9 @@ class FinderSerializer(serializers.Serializer):
     multiplicity = serializers.IntegerField(default=1, min_value=1)
     solvent = serializers.CharField(required=False, allow_blank=True, default="")
     method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
+    # the electronic state searched: the ground state of the multiplicity given (S0, D0, T1…),
+    # or the first excited singlet (excited-state g-xTB, ΔSCF)
+    state = serializers.ChoiceField(choices=["", "S1"], required=False, default="")
     # atoms the imaginary mode should move: the TS optimiser follows the mode that moves them most
     follow_atoms = serializers.ListField(
         child=serializers.IntegerField(min_value=0), required=False, default=list, max_length=60
@@ -1785,6 +1788,9 @@ class FinderSerializer(serializers.Serializer):
     )
     # re-run of an earlier search: reuse its finished reactant calculations
     reuse_from = serializers.UUIDField(required=False, allow_null=True)
+    # the calculation the structure was taken from: an optimisation with frequencies at the same
+    # level is the starting structure as it is (not optimised again)
+    start_job = serializers.UUIDField(required=False, allow_null=True)
     # a TS guess taken from an earlier search (a scan point, its TS): that search's scan,
     # complex and product go on being used
     rerun_of = serializers.UUIDField(required=False, allow_null=True)
@@ -1818,6 +1824,21 @@ def start_finder(request):
     except (ValueError, IndexError) as e:
         raise ValidationError({"complex_xyz": "Not an XYZ geometry."}) from e
     atoms, approach = d["atoms"], d["approach"]
+    if d["state"] == "S1":
+        from . import excited_s1
+
+        if not excited_s1.available():
+            raise ValidationError(
+                {"state": "S1 needs excited-state g-xTB (xtb_ST-gxtb), not installed here."}
+            )
+        if d["multiplicity"] != 1:
+            raise ValidationError(
+                {"state": "S1 is the excited singlet of a closed-shell molecule: multiplicity 1."}
+            )
+        if d["reactants"]:
+            raise ValidationError(
+                {"state": "S1 searches start from one molecule or complex, not two reactants."}
+            )
     if any(not 0 <= i < n for i in atoms + d["atoms2"] + d["follow_atoms"]):
         raise ValidationError({"atoms": "Atoms outside the structure."})
     need = {"bond": 2, "concerted": 2, "dihedral": 4, "inversion": 4}
@@ -1869,6 +1890,7 @@ def start_finder(request):
         "on_bonded": d["on_bonded"],
         **({"follow_atoms": sorted(set(d["follow_atoms"]))} if d["follow_atoms"] else {}),
         **({"inversion": True} if inversion else {}),
+        **({"state": "S1"} if d["state"] == "S1" else {}),
     }
     if d["depth"] == "quick" and approach != "dihedral":  # a rotation keeps the step it was given
         d["steps"] = min(d["steps"], QUICK_STEPS)
@@ -1883,6 +1905,18 @@ def start_finder(request):
     reused = (
         clone_reactants(str(d["reuse_from"]), base, request.user) if d.get("reuse_from") else []
     )
+    start_note = ""
+    if d.get("start_job") and not d["reactants"] and not d.get("rerun_of"):
+        from . import finder_ends
+
+        copied, why = finder_ends.reuse_start(
+            d["start_job"], xyz, {**base, "bonds": pair_list}, request.user
+        )
+        start_note = (
+            "Starting structure: your optimisation, used as it is."
+            if copied
+            else f"Your calculation is optimised again here: {why}."
+        )
     for k, r in enumerate([] if reused else d["reactants"]):
         rx = str(r.get("xyz", ""))
         if not rx.strip():
@@ -2001,7 +2035,10 @@ def start_finder(request):
             j.title = f"{title}: {sp['title']}"
             j.smiles = sp.get("smiles", "")  # the reactant's configuration is checked
             j.save(update_fields=["title", "smiles"])
-    return Response({"finder": finder, "jobs": [str(j.id) for j in [*reused, *jobs]]}, status=201)
+    return Response(
+        {"finder": finder, "jobs": [str(j.id) for j in [*reused, *jobs]], "note": start_note},
+        status=201,
+    )
 
 
 @api_view(["GET"])

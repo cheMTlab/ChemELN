@@ -25,6 +25,11 @@ SCF_FAILED = ("Self consistent charge iterator did not converge", "SCF not conve
 SCF_NOTE = "the SCF did not converge: run again with Fermi smearing"
 
 
+# a job on the first excited singlet (options["state"] == "S1"): every xtb call of the job's thread
+# runs as excited-state g-xTB ΔSCF instead (see excited_s1)
+_S1 = threading.local()
+
+
 def _run_low(args, **kw):
     """Run a calculation at reduced CPU priority, so the website and the local assistant stay
     responsive while xtb is busy (below-normal on Windows, nice 10 elsewhere).
@@ -33,6 +38,10 @@ def _run_low(args, **kw):
     carbenes and nitrenes, diradicals, stretched bonds, diffuse anions), it is run once more
     with Fermi smearing (electronic temperature 2000 K) and more SCF iterations. With a normal
     HOMO–LUMO gap the smearing changes the energy negligibly; the log says it was used."""
+    if getattr(_S1, "on", False) and args and Path(str(args[0])).stem.lower() == "xtb":
+        from . import excited_s1
+
+        return excited_s1.run(list(args), kw)
     if os.name == "nt":
         kw.setdefault("creationflags", 0x00004000)  # BELOW_NORMAL_PRIORITY_CLASS
     else:
@@ -1023,6 +1032,9 @@ def _run_ts_optimisation(job, work: Path) -> None:
     coordinate = [int(a) for a in o.get("ts_coordinate") or []] or None
     focus = [int(a) for a in o.get("follow_atoms") or []] or None
     kw = {"max_iter": int(o["ts_max_iter"])} if o.get("ts_max_iter") else {}
+    if o.get("state") == "S1":
+        # an S1 Hessian is numerical (6N gradients): exact once, Bofill updates after
+        kw["recalc"] = 10**6
     res = tsopt.optimise_ts(job.input_xyz, run_xtb, work, coordinate=coordinate, focus=focus, **kw)
     job.input_xyz = res["xyz"]
     (work / "input.xyz").write_text(res["xyz"], encoding="utf-8")
@@ -1166,6 +1178,7 @@ def run_job(job_id) -> None:
         return
     job.status, job.started_at = "running", timezone.now()
     job.save(update_fields=["status", "started_at"])
+    _S1.on = (job.options or {}).get("state") == "S1"
     work = Path(tempfile.mkdtemp(prefix=f"chemtlab-{job.kind}-"))
     try:
         (work / "input.xyz").write_text(job.input_xyz, encoding="utf-8")
@@ -1267,6 +1280,7 @@ def run_job(job_id) -> None:
     except Exception as e:  # noqa: BLE001
         job.status, job.error = "failed", str(e)[:500]
     finally:
+        _S1.on = False
         job.finished_at = timezone.now()
         job.save()
         try:

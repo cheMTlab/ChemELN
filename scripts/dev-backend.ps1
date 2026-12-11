@@ -29,6 +29,8 @@ $opt = @{
   CHEMTLAB_XTB      = "$tools\xtb\stage\bin\xtb.exe"
   CHEMTLAB_XTB4STDA = "$tools\stda\xtb4stda.cmd"
   CHEMTLAB_STDA     = "$tools\stda\stda.cmd"
+  # CREST has no Windows build: conda-forge's Linux CREST in WSL, through a .cmd launcher
+  CHEMTLAB_CREST    = "$tools\crest\crest.cmd"
 }
 foreach ($k in $opt.Keys) { if (Test-Path $opt[$k]) { Set-Item "env:$k" $opt[$k] } }
 # excited-state g-xTB (S1-T1 gaps; CC BY-NC-SA, never bundled): the Linux binary through WSL,

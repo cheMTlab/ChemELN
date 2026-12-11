@@ -62,6 +62,7 @@ BASE_KEYS = (
     "on_bonded",
     "follow_atoms",  # atoms the user wants the TS's imaginary mode to move (every TS attempt)
     "inversion",  # a pyramidal inversion: no bonds; the IRC sides are told apart by the pyramid
+    "state",  # "S1": every calculation on the first excited singlet (excited-state g-xTB)
 )
 
 
@@ -714,7 +715,7 @@ def after_irc(job: ComputeJob) -> None:
         species.append(
             {
                 "id": "rc",
-                "label": "pyramid" if inversion else "reaction complex",
+                "label": finder_ends.rc_label(rc, inversion),
                 "kind": "int",
                 "terms": [{"job": str(rc.id), "coef": 1}],
             }
@@ -972,7 +973,7 @@ def _adopt_complex(ts: ComputeJob, job: ComputeJob, note: str) -> None:
         for sp in data.get("species", []):
             if sp.get("id") == "rc":
                 sp["terms"] = [{"job": str(job.id), "coef": 1}]
-                sp["label"] = "reaction complex"
+                sp["label"] = finder_ends.rc_label(job)
         mech.data = data
         mech.save(update_fields=["data"])
 
@@ -1051,6 +1052,7 @@ def original_request(jobs: list) -> dict | None:
         "multiplicity": int(o.get("multiplicity", 1)),
         "solvent": o.get("solvent") or "",
         "method": o.get("method") or "gfn2",
+        "state": o.get("state") or "",
         "bonds": o.get("bonds") or [],
         "depth": o.get("depth") or "thorough",
         "on_bonded": o.get("on_bonded") or "ask",
@@ -1231,7 +1233,14 @@ def status(finder: str, user) -> dict:
         pc_job = e["pc"] if e["pc"] and e["pc"].status == "done" else None
         if rc_job:
             geoms["rc"] = rc_job.result_xyz or rc_job.input_xyz
-            rc_from = "held" if (rc_job.options or {}).get("role") == "rc_held" else "opt"
+            ro = rc_job.options or {}
+            rc_from = (
+                "held"
+                if ro.get("role") == "rc_held"
+                else "reused"
+                if ro.get("reused_start")
+                else "opt"
+            )
         if pc_job:
             geoms["pc"] = pc_job.result_xyz or pc_job.input_xyz
             pc_from = "opt"
@@ -1296,6 +1305,10 @@ def status(finder: str, user) -> dict:
         "ts_id": str(ts.id) if ts else None,
         "ts_ok": ts_ok,
         "rc_from": rc_from,
+        # one molecule: the reaction starts from the molecule itself (no complex of partners)
+        "one_molecule": finder_ends.one_molecule(
+            geoms.get("rc") or (original_request(jobs) or {}).get("complex_xyz") or ""
+        ),
         "pc_from": pc_from,
         "ends": ends_info or None,
         "irc": irc,

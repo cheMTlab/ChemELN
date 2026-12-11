@@ -287,6 +287,25 @@ Two settings on the last step (and in Edit and re-run), remembered between searc
 
 The step also shows the expected time, from the atom count, the map size and the depth: a typical run and a slow one (retries).
 
+### One molecule: where the search starts
+A reaction of one molecule (a cyclisation, a rearrangement, a hydrogen shift) has no reaction complex: it starts from the molecule itself, shown as the **starting structure**.
+- If you picked the molecule **from a calculation** that is an optimisation with frequencies (opt + freq, no imaginary frequency) at the same level (method, solvent, charge, spin and state), it is used as it is: nothing is optimised again, and the result says "your optimisation, used as it is".
+- Otherwise (a SMILES, a drawing, a calculation at another level or edited since), the geometry you gave is optimised with frequencies (opt + freq) and that is the start. The message after you start says which of the two happened.
+
+### On the first excited singlet (S₁)
+For photochemistry that runs on S₁ (for example when the triplet biradical is unstable and the reaction goes on from S₁, as in santonin's rearrangement), switch on **Search on the first excited singlet** in the charge and spin step. It is offered for closed-shell molecules (multiplicity 1) that start as one molecule or a complex, and only when excited-state g-xTB (xtb_ST-gxtb) is installed on the server.
+- Every calculation of the search runs on S₁: the scan, the ends, the TS and the IRC. S₁ is the HOMO→LUMO open-shell singlet found by ΔSCF (maximum overlap) with excited-state g-xTB, started each time from the S₀ orbitals at the same geometry.
+- Frequencies (for the TS check and ΔG) come from a numerical S₁ Hessian, because the program's own Hessian falls back to S₀. That takes 6 × atoms S₁ gradients per structure: allow several minutes for each one, and expect the TS search to be slower than on S₀ (the Hessian is computed once and then updated).
+- At every structure S₀ is also computed. If S₁ comes within 0.05 eV of S₀, the calculation has fallen back to the ground state (near a conical intersection, or HOMO→LUMO is not the lowest excitation): it stops and says so.
+- The energies in the profile are S₁ energies. The S₁ setting is kept in Edit and re-run and in the next step.
+
+### Energy scheme from your calculations
+At the bottom of the page, **Energy scheme from your calculations** draws a diagram from finished calculations you pick (opt + freq, TS, optimisation or single point), up to 12, in reaction order:
+- all must be at the same level (method, solvent, state); once the first is picked, only calculations at its level are offered;
+- each can be renamed, moved up or down, or removed; TSs (one imaginary frequency) are drawn as TSs;
+- energies are Gibbs energies where frequencies exist, else electronic energies (marked); the energy chooser switches between ΔE, ΔE + ZPE, ΔH and ΔG;
+- below the diagram every structure is shown in a small 3D viewer, three per row.
+
 ### Retries when a search fails
 If the scan or the TS search fails (no maximum, a minimum instead of a TS, a TS whose mode does not move the bonds, a crashed job), CheMTlab tries once more, automatically, with different settings and slightly moved geometries:
 - the guess jittered by about 0.05 Å and followed along its lowest mode, with more P-RFO steps;
@@ -396,6 +415,8 @@ If the product side still has picked bonds unchanged (a single adduct instead of
 It adapts to what the intermediate is:
 - **one molecule**: an intramolecular step, scanned as it is;
 - **separate molecules** (an ion pair, a radical and a molecule): move them, or bring two together with the distance slider, before scanning.
+
+The form opens ready to pick bonds: tap two atoms for each bond that forms or breaks next, then **Start the next search**. Choosing "Product found (next step)" by hand in Edit and re-run also clears the old bonds, so you pick the new ones.
 
 The new search has its own scan, TS and profile, starting from the intermediate. The same button is offered on any finished search ("A further step?") for a product that reacts on.
 
