@@ -186,6 +186,18 @@ export default function PickRound() {
   const undo = () => {
     const last = history[history.length - 1]
     if (!last) return
+    // an undone pick gives the bottle back: it is no longer in your name
+    const stop = marks[last] === 'picked' ? list?.stops.find((x) => x.component === last) : undefined
+    if (stop) {
+      post('/api/containers/release/', { ids: [stop.container.id], note: `Pick undone for ${code}` })
+        .then(() => qc.invalidateQueries({ queryKey: ['experiment', id] }))
+        .catch(notifyError)
+      try {
+        const g = JSON.parse(localStorage.getItem(`ct-gather-${id}`) || '{}')
+        delete g[last]
+        localStorage.setItem(`ct-gather-${id}`, JSON.stringify(g))
+      } catch { /* a broken list is simply replaced next time */ }
+    }
     const next = { ...marks }
     delete next[last]
     save(next)

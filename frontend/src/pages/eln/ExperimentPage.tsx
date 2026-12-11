@@ -38,6 +38,7 @@ import {
   IconMapPin,
   IconDeviceMobile,
   IconRoute,
+  IconArrowBackUp,
 } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -222,6 +223,20 @@ export default function ExperimentPage() {
                   } catch (err) { notifyError(err) }
                 }}>Send to my phone</Menu.Item>
                 <Menu.Item leftSection={<IconRoute size={15} />} onClick={() => navigate(`/pick/${id}`)}>Start here</Menu.Item>
+                <Menu.Divider />
+                <Menu.Item leftSection={<IconArrowBackUp size={15} />} onClick={async () => {
+                  if (!confirm(`Put back the bottles of this reaction? Those in use by you become available again (no scan needed).`)) return
+                  try {
+                    const r = await post<{ done: number; already: number; skipped: { barcode: string; reason: string }[] }>(
+                      '/api/containers/release/', { ids: [...new Set(linked.flatMap((c) => (c.container ? [c.container] : [])))], note: `Put back after ${e.code}` })
+                    // a new pick-up round starts from the beginning
+                    localStorage.removeItem(`ct-pick-${id}`)
+                    localStorage.removeItem(`ct-gather-${id}`)
+                    qc.invalidateQueries({ queryKey: key })
+                    const left = r.skipped.length ? ` ${r.skipped.length} left alone: ${r.skipped.map((x) => `${x.barcode} ${x.reason}`).join(', ')}.` : ''
+                    notifyOk(`${r.done} bottle${r.done === 1 ? '' : 's'} put back${r.already ? `, ${r.already} already back` : ''}.${left}`)
+                  } catch (err) { notifyError(err) }
+                }}>Put everything back</Menu.Item>
               </Menu.Dropdown>
             </Menu>
           )}

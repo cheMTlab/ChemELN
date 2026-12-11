@@ -26,6 +26,7 @@ from .serializers import (
     ContainerSerializer,
     MoveSerializer,
     PickSerializer,
+    ReleaseSerializer,
     StatusOptionSerializer,
     StatusSerializer,
     UseSerializer,
@@ -272,6 +273,35 @@ class ContainerViewSet(viewsets.ModelViewSet):
             except services.InventoryError as exc:
                 skipped.append({"id": str(cid), "barcode": c.barcode, "reason": str(exc)})
         return Response({"done": done, "skipped": skipped})
+
+    @extend_schema(request=ReleaseSerializer)
+    @action(detail=False, methods=["post"])
+    def release(self, request):
+        """Put bottles back: those "in use by you" become available again, no scan needed (the
+        end of a reaction, or an undone pick). Bottles in use by someone else are listed and
+        left alone; bottles that are not in use are already back."""
+        ser = ReleaseSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        ids = list(dict.fromkeys(ser.validated_data["ids"]))
+        note = ser.validated_data.get("note", "") or "Put back"
+        found = {c.id: c for c in visible_containers(request.user).filter(id__in=ids)}
+        done, already, skipped = 0, 0, []
+        for cid in ids:
+            c = found.get(cid)
+            if c is None:
+                skipped.append({"id": str(cid), "barcode": "", "reason": "not found"})
+            elif c.status != ContainerStatus.IN_USE:
+                already += 1
+            elif c.in_use_by_id not in (None, request.user.id):
+                who = getattr(c.in_use_by, "display_name", "") or "someone else"
+                skipped.append({"id": str(cid), "barcode": c.barcode, "reason": f"in use by {who}"})
+            else:
+                try:
+                    services.set_status(c, ContainerStatus.AVAILABLE, request.user, note)
+                    done += 1
+                except services.InventoryError as exc:
+                    skipped.append({"id": str(cid), "barcode": c.barcode, "reason": str(exc)})
+        return Response({"done": done, "already": already, "skipped": skipped})
 
     @action(detail=True, methods=["post"])
     def restore(self, request, pk=None):

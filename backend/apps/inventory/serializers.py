@@ -226,3 +226,10 @@ class PickSerializer(serializers.Serializer):
 
     code = serializers.CharField(max_length=128)
     note = serializers.CharField(required=False, allow_blank=True, default="", max_length=200)
+
+
+class ReleaseSerializer(serializers.Serializer):
+    """Put bottles back (no longer in use by you)."""
+
+    ids = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=500)
+    note = serializers.CharField(required=False, allow_blank=True, default="", max_length=200)

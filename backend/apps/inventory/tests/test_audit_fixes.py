@@ -155,3 +155,27 @@ def test_pick_assigns_the_bottle_only_with_a_scan_of_its_label(api, chemist, gro
     assert "label scanned" in c.status_note
     # the printed short code is on the label too
     assert api.post(url, {"code": "c06-3"}, format="json").status_code == 200
+
+
+def test_put_back_releases_my_bottles_without_a_scan(api, chemist, group, compound, make_user):
+    acetone = compound("Acetone")
+    mine = Container.objects.create(compound=acetone, group=group, amount=1, unit="L")
+    services.set_status(mine, "in_use", chemist)
+    someone = make_user("someone@example.org")
+    theirs = Container.objects.create(compound=acetone, group=group, amount=1, unit="L")
+    services.set_status(theirs, "in_use", someone)
+    idle = Container.objects.create(compound=acetone, group=group, amount=1, unit="L")
+
+    res = api.post(
+        "/api/containers/release/",
+        {"ids": [str(mine.id), str(theirs.id), str(idle.id)], "note": "Put back after AB-1"},
+        format="json",
+    )
+    assert res.status_code == 200, res.json()
+    body = res.json()
+    assert body["done"] == 1 and body["already"] == 1
+    assert [s["barcode"] for s in body["skipped"]] == [theirs.barcode]
+    mine.refresh_from_db()
+    theirs.refresh_from_db()
+    assert mine.status == "available" and mine.in_use_by is None
+    assert theirs.status == "in_use" and theirs.in_use_by == someone
