@@ -9,8 +9,8 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from apps.orgs.models import ROLE_RANK, Membership, Role
-from apps.orgs.permissions import group_ids_with_role
+from apps.orgs.models import CONTRIBUTORS, Membership, Role
+from apps.orgs.permissions import member_group_ids
 
 from .models import GroupMessage
 from .services import notify
@@ -18,7 +18,7 @@ from .services import notify
 
 def _role(user, group_id) -> str | None:
     if user.is_staff:
-        return Role.ADMIN
+        return Role.PI  # staff moderate every board
     m = Membership.objects.filter(user=user, group_id=group_id).only("role").first()
     return m.role if m else None
 
@@ -115,7 +115,8 @@ class MessageViewSet(
     viewsets.GenericViewSet,
 ):
     """GET ?group=<id> the board (top-level messages, newest first; ?parent=<id> a thread);
-    ?tasks=mine open tasks for me in every group. Viewers read, members write."""
+    ?tasks=mine open tasks for me in every group. Every member reads; PIs, PostDocs, PhDs and
+    students write."""
 
     serializer_class = MessageSerializer
 
@@ -123,7 +124,7 @@ class MessageViewSet(
         u = self.request.user
         qs = GroupMessage.objects.select_related("author", "done_by").prefetch_related("mentions")
         if not u.is_staff:
-            qs = qs.filter(group__in=group_ids_with_role(u, Role.VIEWER))
+            qs = qs.filter(group__in=member_group_ids(u))
         p = self.request.query_params
         if self.action != "list":
             return qs
@@ -145,7 +146,7 @@ class MessageViewSet(
 
     def _check_member(self, group):
         r = _role(self.request.user, group.id)
-        if r is None or ROLE_RANK[Role(r)] < ROLE_RANK[Role.MEMBER]:
+        if r not in CONTRIBUTORS:
             raise PermissionDenied("Only members of this group can write here.")
 
     def perform_create(self, serializer):
@@ -168,8 +169,8 @@ class MessageViewSet(
     def perform_destroy(self, instance):
         u = self.request.user
         r = _role(u, instance.group_id)
-        if instance.author_id != u.id and r not in (Role.ADMIN, Role.PI):
-            raise PermissionDenied("Only the author or the group's PI/admin can delete it.")
+        if instance.author_id != u.id and r != Role.PI:
+            raise PermissionDenied("Only the author or the group's PI can delete it.")
         instance.delete()
 
     def _notify(self, m, only=None):
@@ -198,7 +199,7 @@ class MessageViewSet(
     @action(detail=True, methods=["post"])
     def done(self, request, pk=None):
         """Tick a task off (or undo with {"done": false}): the people it names, the author and
-        the group's PI/admin may."""
+        the group's PI may."""
         m = self.get_object()
         if not m.is_task:
             raise ValidationError("This message is not a task.")
@@ -208,7 +209,7 @@ class MessageViewSet(
             or m.everyone
             and _role(u, m.group_id) is not None
             or m.mentions.filter(id=u.id).exists()
-            or _role(u, m.group_id) in (Role.ADMIN, Role.PI)
+            or _role(u, m.group_id) == Role.PI
         )
         if not allowed:
             raise PermissionDenied("Only the people on the task can tick it off.")

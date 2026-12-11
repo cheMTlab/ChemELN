@@ -1,3 +1,5 @@
+import type { Role } from './generated'
+
 /** Minimal fetch wrapper: same-origin session cookies + Django CSRF protection. */
 
 export class ApiError extends Error {
@@ -64,7 +66,7 @@ export interface InstanceConfig {
   features?: Partial<Record<'messages' | 'lab_maps' | 'partner_network' | 'order_approval' | 'witness_required' | 'multi_group', boolean>>
 }
 
-export type Role = 'admin' | 'pi' | 'member' | 'viewer'
+export type { Role }
 
 export type Capability =
   | 'user_manager'

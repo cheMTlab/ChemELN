@@ -19,7 +19,7 @@
 What a cabinet holds comes from the inventory location linked to its storage item (and everything below it, such as its shelves); a room counts its lab's own location and every storage item drawn in that lab. Only bottles you are allowed to see are counted.
 
 ## Drawing (lab managers)
-People with the **Lab manager** permission (given under *People & permissions*; administrators have it too) draw the maps:
+People with the **Lab manager** permission (given under *People & permissions*; administrators have it too) draw the maps. A PhD or PostDoc can also be lab manager of a single lab: they manage that lab and the maps inside it.
 - **New map**: a building, a floor or a lab, its size and optionally the matching place in the inventory's location tree.
 - **Edit map** (this switches to the plan, where things are dragged), then add things with the buttons: fume hoods, benches, desks, gloveboxes, instruments, storage (cabinets, fridges, freezers), consumables, waste, safety equipment (showers, eyewash, extinguishers, first aid, spill kits), gas, doors and exits, and **rooms**.
 - Drag to move, the blue corner to resize, *Turn 90°* to rotate; positions snap to 10 cm.

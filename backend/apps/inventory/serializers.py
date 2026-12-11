@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from apps.chemistry.serializers import CompoundSummarySerializer
 from apps.locations.models import Location
-from apps.orgs.permissions import writable_group_ids
+from apps.orgs.permissions import inventory_group_ids
 
 from .models import Container, ContainerEvent, StatusOption
 from .units import Unit
@@ -138,7 +138,7 @@ class ContainerSerializer(serializers.ModelSerializer):
         return value
 
     def validate_group(self, group):
-        if group.id not in writable_group_ids(self.context["request"].user):
+        if group.id not in inventory_group_ids(self.context["request"].user):
             raise serializers.ValidationError("You are not a member of this group.")
         return group
 

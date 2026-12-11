@@ -3,12 +3,13 @@
 ## Lab books for every researcher
 Each researcher writes in their own **lab book**. Entries are numbered with the book's prefix, for example `MR-1`, `MR-2` (a book can start at another number).
 
-- **Setting up a student**: PIs, group admins and user managers choose **Lab books → New lab book / student**. One step does three things:
+- **Setting up a student**: PIs, IT technicians and user managers choose **Lab books → New lab book / student**. One step does three things:
   - creates the account, if it does not exist yet, with a temporary password that is shown once;
   - adds the person to the group with the chosen role;
   - opens their lab book.
-- **Who can write**: only the owner and the group's PIs or admins.
-- **Who can read**: the whole group, or only the owner and PIs if the book is set to *private*.
+- **Who can write**: only the owner and the group's PI.
+- **Who can read**: the group's PIs, PostDocs and PhDs, or only the owner and PIs if the book is set to *private*. Students read their own book and the entries of the projects they are assigned to.
+- **Supervised students**: on a project where the student has a supervisor, a planned experiment can be started only after the supervisor (or the PI) approves the procedure ([Project Organizer](project-organizer.md)).
 - **When a student leaves**: archive the book. It becomes read-only and stays in the institution's record.
 
 ## Cloning a reaction

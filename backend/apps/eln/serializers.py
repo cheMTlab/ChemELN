@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
-from apps.orgs.permissions import writable_group_ids
+from apps.orgs.models import Role
+from apps.orgs.permissions import contributor_group_ids
 
 from .models import (
     Attachment,
@@ -16,7 +17,7 @@ from .models import (
 
 class GroupWritableMixin:
     def validate_group(self, group):
-        if group.id not in writable_group_ids(self.context["request"].user):
+        if group.id not in contributor_group_ids(self.context["request"].user):
             raise serializers.ValidationError("You are not a member of this group.")
         return group
 
@@ -93,7 +94,7 @@ class OnboardSerializer(serializers.Serializer):
     initials = serializers.CharField(max_length=8, required=False, allow_blank=True, default="")
     start_number = serializers.IntegerField(min_value=1, required=False, default=1)
     group = serializers.UUIDField()
-    role = serializers.ChoiceField(choices=["viewer", "member", "pi", "admin"], default="member")
+    role = serializers.ChoiceField(choices=Role.choices, default=Role.STUDENT)
     notebook_title = serializers.CharField(
         max_length=200, required=False, allow_blank=True, default=""
     )
@@ -126,7 +127,7 @@ class TemplateSerializer(serializers.ModelSerializer):
             if not user.is_staff:
                 raise serializers.ValidationError("Choose the group this template is for.")
             return group  # instance-wide template
-        if group.id not in writable_group_ids(user):
+        if group.id not in contributor_group_ids(user):
             raise serializers.ValidationError("You are not a member of this group.")
         return group
 
@@ -479,8 +480,26 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
                     {"notebook": "Only the owner of this lab book (or the PI) can add entries."}
                 )
             attrs["group"] = notebook.group
+        if (
+            self.instance
+            and self.instance.status == "planned"
+            and attrs.get("status")
+            in (
+                "in_progress",
+                "completed",
+            )
+        ):
+            from apps.projects.access import needs_approval
+
+            if needs_approval(self.context["request"].user, self.instance):
+                raise serializers.ValidationError(
+                    {"status": "Your supervisor approves the procedure before you start."}
+                )
         project = attrs.get("project")
         group = attrs.get("group", getattr(self.instance, "group", None))
-        if project and group and project.group_id != group.id:
-            raise serializers.ValidationError({"project": "Belongs to another group."})
+        if project and (not self.instance or project != self.instance.project):
+            from .permissions import check_project_link
+
+            if why := check_project_link(self.context["request"].user, project, group):
+                raise serializers.ValidationError({"project": why})
         return attrs

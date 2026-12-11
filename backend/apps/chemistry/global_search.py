@@ -85,13 +85,13 @@ def _area(key: str, label: str, items: list[dict]) -> dict:
 
 def inventory(m: Matcher, user) -> dict:
     from apps.inventory.models import USABLE_STATUSES, Container
-    from apps.orgs.permissions import visible_group_ids
+    from apps.orgs.permissions import inventory_group_ids
 
     from .models import Compound
 
     bottles = Container.objects.filter(status__in=USABLE_STATUSES, trashed_at__isnull=True)
     if not user.is_staff:
-        groups = visible_group_ids(user)
+        groups = inventory_group_ids(user)
         bottles = bottles.filter(Q(group__in=groups) | Q(group__isnull=True))
     # (compounds are shared reference data; bottles are counted only where the user can see them)
     items = []
@@ -124,16 +124,10 @@ def inventory(m: Matcher, user) -> dict:
 
 
 def labbooks(m: Matcher, user) -> dict:
-    from apps.eln.models import Experiment, Notebook, ReactionComponent
-    from apps.eln.permissions import readable_notebook_filter
-    from apps.orgs.permissions import visible_group_ids
+    from apps.eln.models import Experiment, ReactionComponent
+    from apps.eln.permissions import readable_experiments
 
-    exps = Experiment.objects.all()
-    if not user.is_staff:
-        exps = exps.filter(group__in=visible_group_ids(user)).filter(
-            Q(notebook__isnull=True)
-            | Q(notebook__in=readable_notebook_filter(Notebook.objects.all(), user))
-        )
+    exps = readable_experiments(Experiment.objects.all(), user)
     exps = exps.order_by("-created_at")[:SCAN_LIMIT]
     roles: dict = {}
     for comp in (
@@ -171,12 +165,10 @@ def labbooks(m: Matcher, user) -> dict:
 
 
 def screening(m: Matcher, user) -> dict:
-    from apps.orgs.permissions import visible_group_ids
+    from apps.screening.access import readable_campaigns
     from apps.screening.models import Campaign
 
-    qs = Campaign.objects.all()
-    if not user.is_staff:
-        qs = qs.filter(group__in=visible_group_ids(user))
+    qs = readable_campaigns(Campaign.objects.all(), user)
     items = []
     for c in qs.select_related("source_experiment").order_by("-created_at")[:SCAN_LIMIT]:
         smiles = _molecules(c.reaction_smiles)
@@ -198,11 +190,11 @@ def screening(m: Matcher, user) -> dict:
 
 def plates(m: Matcher, user) -> dict:
     from apps.bio.models import Well
-    from apps.orgs.permissions import visible_group_ids
+    from apps.orgs.permissions import contributor_group_ids
 
     wells = Well.objects.filter(compound__isnull=False).select_related("plate", "compound")
     if not user.is_staff:
-        wells = wells.filter(plate__group__in=visible_group_ids(user))
+        wells = wells.filter(plate__group__in=contributor_group_ids(user))
     by_plate: dict = {}
     for w in wells.order_by("-plate__created_at")[:SCAN_LIMIT]:
         hit = m.score(w.compound.smiles)

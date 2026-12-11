@@ -8,7 +8,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
-from apps.orgs.permissions import IsContributorOrReadOnly, writable_group_ids
+from apps.orgs.permissions import IsContributorOrReadOnly, inventory_group_ids
 
 from . import pubchem, rdkit_utils, search
 from .models import Compound, SafetyDataSheet
@@ -172,7 +172,7 @@ class AnyoneAddsSds(BasePermission):
             return False
         if request.method in SAFE_METHODS or request.method == "POST":
             return True
-        return request.user.is_staff or bool(writable_group_ids(request.user))
+        return request.user.is_staff or bool(inventory_group_ids(request.user))
 
 
 class SafetyDataSheetViewSet(viewsets.ModelViewSet):

@@ -32,7 +32,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, post } from '../../api/client'
 import type { Assay, Plate, PlateAnalysis, Well, WellRole } from '../../api/modules'
 import type { Page } from '../../api/types'
-import { hasRole, useApp } from '../../components/context'
+import { canContribute, useApp } from '../../components/context'
 import { CompoundPicker, defaultGroup, fmt, fmtDate, GroupPicker, notifyError, notifyOk } from '../../components/pickers'
 
 const ROLE_COLOR: Record<WellRole, string> = {
@@ -174,7 +174,7 @@ export function PlatePage() {
   }
   const p = plate.data
   if (!p || !wells.data) return null
-  const canWrite = hasRole(me, p.group, 'member')
+  const canWrite = canContribute(me, p.group)
   return (
     <Stack>
       <div>

@@ -21,15 +21,10 @@ import { useEffect, useState } from 'react'
 import { api, del, patch, post, type Role } from '../../api/client'
 import type { Group as ResearchGroup, Member, UserAdmin } from '../../api/modules'
 import type { Page } from '../../api/types'
-import { can, hasRole, useApp } from '../../components/context'
+import { can, canManageMembers, ROLE_LABELS, useApp } from '../../components/context'
 import { fmtDateTime, notifyError, notifyOk } from '../../components/pickers'
 
-const ROLES: { value: Role; label: string }[] = [
-  { value: 'admin', label: 'Group admin' },
-  { value: 'pi', label: 'PI' },
-  { value: 'member', label: 'Member' },
-  { value: 'viewer', label: 'Viewer (read-only)' },
-]
+const ROLES: { value: Role; label: string }[] = (Object.keys(ROLE_LABELS) as Role[]).map((r) => ({ value: r, label: ROLE_LABELS[r] }))
 
 export default function Users() {
   const { me } = useApp()
@@ -38,8 +33,9 @@ export default function Users() {
     <Stack>
       <Title order={2}>People & permissions</Title>
       <Text c="dimmed" size="sm">
-        Two layers: a <b>role in each research group</b> (admin › PI › member › viewer) decides
-        what someone can do with that group's notebooks, inventory, orders and bio records.
+        Two layers: a <b>role in each research group</b> (PI, PostDoc, PhD, Student, Technician,
+        IT technician) decides what someone can do with that group's projects, notebooks,
+        inventory, orders and bio records. Instance administrators are the developers.
         <b> Instance capabilities</b> add powers across all groups (purchasing, approvals, safety).
       </Text>
       <Tabs key={String(manager)} defaultValue={manager ? 'users' : 'groups'}>
@@ -107,7 +103,7 @@ function UserList() {
                 <Group gap={4}>
                   {u.memberships.map((m) => (
                     <Badge key={m.id} variant="outline" size="sm">
-                      {m.group_name}: {m.role}
+                      {m.group_name}: {ROLE_LABELS[m.role] ?? m.role}
                     </Badge>
                   ))}
                 </Group>
@@ -264,11 +260,11 @@ function Groups() {
         onChange={setSelected}
         maw={400}
       />
-      {current && groups.data && (can(me, 'user_manager') || hasRole(me, current, 'pi')) && (
+      {current && groups.data && (can(me, 'user_manager') || canManageMembers(me, current)) && (
         <Sharing group={groups.data.results.find((g) => g.id === current)} />
       )}
       {current && (
-        <Members groupId={current} canManage={can(me, 'user_manager') || hasRole(me, current, 'pi')} />
+        <Members groupId={current} canManage={can(me, 'user_manager') || canManageMembers(me, current)} />
       )}
     </Stack>
   )
@@ -306,7 +302,7 @@ function Members({ groupId, canManage }: { groupId: string; canManage: boolean }
   const members = useQuery({ queryKey: key, queryFn: () => api<Member[] | Page<Member>>(`/api/groups/${groupId}/members/`) })
   const list = Array.isArray(members.data) ? members.data : (members.data?.results ?? [])
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<Role>('member')
+  const [role, setRole] = useState<Role>('phd')
   const refresh = () => qc.invalidateQueries({ queryKey: key })
   const add = useMutation({
     mutationFn: () => post(`/api/groups/${groupId}/members/`, { user_email: email, role }),

@@ -45,7 +45,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { api, del, patch, post } from '../../api/client'
 import type { Component, Experiment, SafetyReport } from '../../api/modules'
-import { hasRole, useApp } from '../../components/context'
+import { canContribute, useApp } from '../../components/context'
 import Hazards from '../../components/Hazards'
 import { fmt, fmtDate, fmtDateTime, notifyError, notifyOk } from '../../components/pickers'
 import AssistantCard from '../../components/AssistantCard'
@@ -125,7 +125,7 @@ export default function ExperimentPage() {
 
   const e = exp.data
   if (!e) return null
-  const canWrite = e.can_write ?? hasRole(me, e.group, 'member')
+  const canWrite = e.can_write ?? canContribute(me, e.group)
   const locked = e.is_locked
   const editable = canWrite && !locked
   const isOwner = e.owner === me?.id

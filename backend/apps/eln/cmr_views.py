@@ -10,8 +10,8 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.accounts.models import Capability
-from apps.orgs.models import Membership, Role
-from apps.orgs.permissions import group_ids_with_role
+from apps.orgs.models import Membership
+from apps.orgs.permissions import pi_group_ids
 
 from . import cmr
 
@@ -23,7 +23,7 @@ def reportable_people(user):
     People who have left (inactive accounts) stay in: the record is kept for 40 years."""
     if user.is_staff or user.has_capability(Capability.SAFETY_OFFICER):
         return User.objects.all()
-    groups = group_ids_with_role(user, Role.PI)
+    groups = pi_group_ids(user)
     ids = set(Membership.objects.filter(group__in=groups).values_list("user_id", flat=True))
     ids.add(user.id)
     return User.objects.filter(pk__in=ids)

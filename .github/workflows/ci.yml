@@ -36,6 +36,10 @@ jobs:
           DATABASE_URL: postgres://chemtlab:ci@localhost:5432/chemtlab
       - name: RDKit cartridge available
         run: docker exec db psql -U chemtlab -d chemtlab -c "SELECT mol_from_smiles('c1ccccc1O');"
+      - name: API schema is up to date (frontend/src/api/openapi.yml)
+        run: |
+          uv run python manage.py spectacular --file /tmp/openapi.yml
+          diff -u ../frontend/src/api/openapi.yml /tmp/openapi.yml
 
   frontend:
     runs-on: ubuntu-latest
@@ -48,6 +52,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - name: API types are up to date (src/api/schema.d.ts)
+        run: npm run api:types && git diff --exit-code src/api/schema.d.ts
       - run: npm run lint
       - run: npm test
       - run: npm run build

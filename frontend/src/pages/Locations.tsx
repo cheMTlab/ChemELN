@@ -10,7 +10,7 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { api, del, patch, post } from '../api/client'
 import type { Location, Page } from '../api/types'
-import { can, hasRole, isPiAnywhere, useApp } from '../components/context'
+import { can, isPi, isPiAnywhere, useApp } from '../components/context'
 import { notifyError, notifyOk } from '../components/pickers'
 import { CLASS_INFO } from './labmap/iso'
 
@@ -57,7 +57,7 @@ function LocationForm({ draft, onClose }: { draft: Draft; onClose: () => void })
   const { me } = useApp()
   const qc = useQueryClient()
   const [f, setF] = useState(draft)
-  const groups = (me?.memberships ?? []).filter((m) => hasRole(me, m.group_id, 'pi'))
+  const groups = (me?.memberships ?? []).filter((m) => isPi(me, m.group_id))
   const admin = can(me, 'inventory_manager')
   const groupData = [...(admin ? [{ value: '', label: 'Shared (managed by administrators)' }] : []), ...groups.map((g) => ({ value: g.group_id, label: g.group_name }))]
   const save = useMutation({
@@ -220,7 +220,7 @@ export default function Locations() {
           <Text size="sm" c="dimmed">Where bottles live: site › building › room › cabinet › shelf. {manager ? 'Use “Place on a map” to draw a place on its lab map.' : ''}</Text>
         </div>
         {canAdd && (
-          <Button leftSection={<IconPlus size={16} />} onClick={() => setDraft(blank({ kind: locAdmin ? 'site' : 'room', group: locAdmin ? null : (me?.memberships.find((m) => hasRole(me, m.group_id, 'pi'))?.group_id ?? null) }))}>
+          <Button leftSection={<IconPlus size={16} />} onClick={() => setDraft(blank({ kind: locAdmin ? 'site' : 'room', group: locAdmin ? null : (me?.memberships.find((m) => isPi(me, m.group_id))?.group_id ?? null) }))}>
             Add a place
           </Button>
         )}
