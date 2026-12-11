@@ -1,8 +1,8 @@
 /** Pick-up round on the phone: one card per bottle, in the order that walks least on the lab maps
- * (the table's order when the maps are not set up). Swipe right when picked (the bottle shows
- * "in use by you"), left when it is not there; the end lists what was not found, with other
- * bottles of the same compound. */
-import { ActionIcon, Alert, Anchor, Badge, Box, Breadcrumbs, Button, Card, Center, Group, Loader, Progress, Stack, Text, TextInput, Title } from '@mantine/core'
+ * (the table's order when the maps are not set up). Swipe right (or tap Picked) and scan the
+ * bottle's label: only a scan of the right label marks it picked and "in use by you". Swipe left
+ * when it is not there; the end lists what was not found, with other bottles of the same compound. */
+import { ActionIcon, Alert, Anchor, Badge, Box, Breadcrumbs, Button, Card, Center, Group, Loader, Progress, Stack, Text, Title } from '@mantine/core'
 import { useReducedMotion } from '@mantine/hooks'
 import { IconArrowBackUp, IconArrowLeft, IconBarcode, IconCheck, IconMapPin, IconQuestionMark, IconRoute, IconX } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -46,7 +46,7 @@ function MiniMap({ m, target, from }: { m: PickMap; target: string | null; from:
 }
 
 /** One bottle. Drag sideways (or use the buttons / arrow keys) to decide. */
-function SwipeCard({ s, list, index, onDecide }: { s: Stop; list: PickList; index: number; onDecide: (m: Mark) => void }) {
+function SwipeCard({ s, list, index, onDecide, onWantPick }: { s: Stop; list: PickList; index: number; onDecide: (m: Mark) => void; onWantPick: () => void }) {
   const [dx, setDx] = useState(0)
   const [leaving, setLeaving] = useState<Mark | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -60,12 +60,12 @@ function SwipeCard({ s, list, index, onDecide }: { s: Stop; list: PickList; inde
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return
-      if (e.key === 'ArrowRight') decide('picked')
+      if (e.key === 'ArrowRight') onWantPick()
       if (e.key === 'ArrowLeft') decide('missing')
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [decide])
+  }, [decide, onWantPick])
 
   const m = s.map ? list.maps[s.map] : null
   const x = leaving ? (leaving === 'picked' ? 600 : -600) : dx
@@ -86,7 +86,8 @@ function SwipeCard({ s, list, index, onDecide }: { s: Stop; list: PickList; inde
         if (!start.current) return
         start.current = null
         setDragging(false)
-        if (dx > 110) decide('picked')
+        // picked only counts with a scan of the label: the card springs back and the scanner opens
+        if (dx > 110) { setDx(0); onWantPick() }
         else if (dx < -110) decide('missing')
         else setDx(0)
       }}
@@ -99,7 +100,7 @@ function SwipeCard({ s, list, index, onDecide }: { s: Stop; list: PickList; inde
       }}>
       {/* what the swipe will do */}
       <Badge size="xl" color="teal" variant="filled" leftSection={<IconCheck size={18} />}
-        style={{ position: 'absolute', top: 16, left: 16, opacity: Math.max(0, lean), transform: 'rotate(-12deg)', zIndex: 2 }}>Picked</Badge>
+        style={{ position: 'absolute', top: 16, left: 16, opacity: Math.max(0, lean), transform: 'rotate(-12deg)', zIndex: 2 }}>Scan it</Badge>
       <Badge size="xl" color="orange" variant="filled" leftSection={<IconQuestionMark size={18} />}
         style={{ position: 'absolute', top: 16, right: 16, opacity: Math.max(0, -lean), transform: 'rotate(12deg)', zIndex: 2 }}>Not found</Badge>
 
@@ -134,7 +135,7 @@ function SwipeCard({ s, list, index, onDecide }: { s: Stop; list: PickList; inde
 
       <Group grow mt="md">
         <Button size="lg" variant="light" color="orange" leftSection={<IconX size={20} />} onClick={() => decide('missing')}>Not found</Button>
-        <Button size="lg" color="teal" leftSection={<IconCheck size={20} />} onClick={() => decide('picked')}>Picked</Button>
+        <Button size="lg" color="teal" leftSection={<IconBarcode size={20} />} onClick={onWantPick}>Picked: scan</Button>
       </Group>
     </Card>
   )
@@ -148,13 +149,22 @@ export default function PickRound() {
   const [marks, setMarks] = useState<Marks>(() => { try { return JSON.parse(localStorage.getItem(key) || '{}') } catch { return {} } })
   const [history, setHistory] = useState<string[]>([])
   const [scanning, setScanning] = useState(false)
-  const [typed, setTyped] = useState('')
   const [heard, setHeard] = useState('')
   const save = (next: Marks) => { setMarks(next); localStorage.setItem(key, JSON.stringify(next)) }
 
   const status = useMutation({
     mutationFn: ({ bottle, st, note }: { bottle: string; st: string; note: string }) => post(`/api/containers/${bottle}/status/`, { status: st, note }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['experiment', id] }),
+    onError: notifyError,
+  })
+  // a bottle is assigned to you only through a scan of its own label (checked by the server too)
+  const pick = useMutation({
+    mutationFn: ({ s, raw }: { s: Stop; raw: string }) => post(`/api/containers/${s.container.id}/pick/`, { code: raw.trim(), note: `Picked for ${code}` }),
+    onSuccess: (_, { s }) => {
+      notifyOk(`${s.name}: the right bottle, now in use by you`)
+      qc.invalidateQueries({ queryKey: ['experiment', id] })
+      decide(s, 'picked')
+    },
     onError: notifyError,
   })
 
@@ -165,7 +175,7 @@ export default function PickRound() {
     setHistory((h) => [...h, s.component])
     setHeard('')
     if (m === 'picked') {
-      status.mutate({ bottle: s.container.id, st: 'in_use', note: `Picked for ${code}` })
+      setScanning(false)
       // keep the experiment's own "Gather reagents" ticks in step
       try {
         const g = JSON.parse(localStorage.getItem(`ct-gather-${id}`) || '{}')
@@ -190,7 +200,8 @@ export default function PickRound() {
   const done = list.stops.filter((x) => marks[x.component]).length
   const onScan = (raw: string) => {
     if (!s) return
-    if (isBottle(s, raw)) { notifyOk(`${s.name}: the right bottle`); decide(s, 'picked'); return }
+    if (pick.isPending) return
+    if (isBottle(s, raw)) { pick.mutate({ s, raw }); return }
     const other = list.stops.find((x) => isBottle(x, raw))
     setHeard(other ? `That is ${other.name} (a later stop), not ${s.name}.` : `${raw.trim()} is not a bottle in this reaction.`)
   }
@@ -201,7 +212,7 @@ export default function PickRound() {
         <Anchor component={Link} to={`/eln/${id}`} size="sm"><Group gap={4}><IconArrowLeft size={14} />{code}</Group></Anchor>
         <Group gap={4}>
           <ActionIcon variant="subtle" size="lg" disabled={!history.length} onClick={undo} aria-label="Undo the last swipe"><IconArrowBackUp size={20} /></ActionIcon>
-          {s && <ActionIcon variant={scanning ? 'filled' : 'subtle'} size="lg" onClick={() => setScanning((x) => !x)} aria-label="Scan the label to confirm"><IconBarcode size={20} /></ActionIcon>}
+          {s && <ActionIcon variant={scanning ? 'filled' : 'subtle'} size="lg" onClick={() => { setScanning((x) => !x); setHeard('') }} aria-label="Scan the label to confirm"><IconBarcode size={20} /></ActionIcon>}
         </Group>
       </Group>
       <Title order={2} size="h3">Pick-up round</Title>
@@ -216,15 +227,16 @@ export default function PickRound() {
 
       {s && scanning && (
         <Card withBorder padding="xs" mb="sm">
+          <Text size="sm" fw={600} mb={4}>Scan the QR code on the {s.name || 'bottle'} label</Text>
+          <Text size="xs" c="dimmed" mb={6}>The bottle counts as picked, and is put in your name, only when its label is scanned.</Text>
           <BarcodeScanner onScan={onScan} />
-          <TextInput mt="xs" size="sm" placeholder="…or type the barcode or label code" value={typed} onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { onScan(typed); setTyped('') } }} />
+          {pick.isPending && <Group gap={6} mt={6}><Loader size="xs" /><Text size="sm">Checking…</Text></Group>}
           {heard && <Text size="sm" c="orange" mt={6}>{heard}</Text>}
         </Card>
       )}
 
-      {s && <SwipeCard key={s.component} s={s} list={list} index={i} onDecide={(m) => decide(s, m)} />}
-      {s && <Text size="xs" c="dimmed" ta="center" mt="xs">Swipe right when you have it, left when it is not there.</Text>}
+      {s && <SwipeCard key={s.component} s={s} list={list} index={i} onDecide={(m) => decide(s, m)} onWantPick={() => { setScanning(true); setHeard('') }} />}
+      {s && <Text size="xs" c="dimmed" ta="center" mt="xs">Swipe right and scan the label when you have it, left when it is not there.</Text>}
 
       {!s && list.stops.length > 0 && <Summary list={list} marks={marks} code={code}
         onMissing={(b) => status.mutate({ bottle: b, st: 'missing', note: `Not found during the pick-up round for ${code}` }, { onSuccess: () => notifyOk('Marked missing') })}
@@ -248,7 +260,7 @@ function Summary({ list, marks, code, onMissing, onRestart }: { list: PickList; 
           <IconRoute size={28} color="#12b886" />
           <Box>
             <Title order={3}>{missing.length ? `${picked} of ${list.stops.length} picked` : 'Everything picked'}</Title>
-            <Text size="sm" c="dimmed">{picked ? `The bottles you picked show "in use by you" for ${code}.` : ''}</Text>
+            <Text size="sm" c="dimmed">{picked ? `The bottles you scanned show "in use by you" for ${code}.` : ''}</Text>
           </Box>
         </Group>
       </Card>

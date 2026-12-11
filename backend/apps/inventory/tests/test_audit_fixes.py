@@ -134,3 +134,24 @@ def test_returning_stock_takes_a_finished_bottle_out_of_the_bin(chemist, group, 
     services.book(c, Decimal("-4"), "mL", chemist)
     c.refresh_from_db()
     assert c.status == "available" and c.trashed_at is None
+
+
+def test_pick_assigns_the_bottle_only_with_a_scan_of_its_label(api, chemist, group, compound):
+    c = Container.objects.create(
+        compound=compound("Acetone"), group=group, amount=1, unit="L", label_code="C06-3"
+    )
+    other = Container.objects.create(compound=compound("Ethanol"), group=group, amount=1, unit="L")
+    url = f"/api/containers/{c.id}/pick/"
+    assert api.post(url, {}, format="json").status_code == 400  # no scan, no pick
+    res = api.post(url, {"code": other.barcode}, format="json")  # the wrong bottle
+    assert res.status_code == 400 and "not the label" in str(res.json()["code"])
+    c.refresh_from_db()
+    assert c.status == "available" and c.in_use_by is None
+
+    res = api.post(url, {"code": c.barcode.lower(), "note": "Picked for AB-0042"}, format="json")
+    assert res.status_code == 200, res.json()
+    c.refresh_from_db()
+    assert c.status == "in_use" and c.in_use_by == chemist
+    assert "label scanned" in c.status_note
+    # the printed short code is on the label too
+    assert api.post(url, {"code": "c06-3"}, format="json").status_code == 200

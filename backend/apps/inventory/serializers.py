@@ -219,3 +219,10 @@ class StatusOptionSerializer(serializers.ModelSerializer):
             "counts_as_stock",
         ]
         read_only_fields = ["is_system"]
+
+
+class PickSerializer(serializers.Serializer):
+    """Pick-up round: what the scanner read from the bottle's label."""
+
+    code = serializers.CharField(max_length=128)
+    note = serializers.CharField(required=False, allow_blank=True, default="", max_length=200)

@@ -70,5 +70,5 @@ export function cameFrom(list: PickList, i: number): [number, number] | null {
 /** Does a scanned code belong to this bottle (barcode, or the short label code in any case)? */
 export const isBottle = (s: Stop, code: string) => {
   const c = code.trim()
-  return !!c && (s.container.barcode === c || (!!s.container.label_code && s.container.label_code.toUpperCase() === c.toUpperCase()))
+  return !!c && (s.container.barcode.toUpperCase() === c.toUpperCase() || (!!s.container.label_code && s.container.label_code.toUpperCase() === c.toUpperCase()))
 }

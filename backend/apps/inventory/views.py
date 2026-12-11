@@ -18,13 +18,14 @@ from apps.orgs.models import ResearchGroup
 from apps.orgs.permissions import IsStaffOrReadOnly, writable_group_ids
 
 from . import importer, labels, services
-from .models import Container, ContainerEvent, EventKind, StatusOption
+from .models import Container, ContainerEvent, ContainerStatus, EventKind, StatusOption
 from .serializers import (
     AdjustSerializer,
     BulkSerializer,
     ContainerEventSerializer,
     ContainerSerializer,
     MoveSerializer,
+    PickSerializer,
     StatusOptionSerializer,
     StatusSerializer,
     UseSerializer,
@@ -212,6 +213,30 @@ class ContainerViewSet(viewsets.ModelViewSet):
                 ser.validated_data["status"],
                 request.user,
                 ser.validated_data.get("note", ""),
+            )
+        except services.InventoryError as exc:
+            raise ValidationError({"detail": str(exc)}) from exc
+        return Response(ContainerSerializer(container, context={"request": request}).data)
+
+    @extend_schema(request=PickSerializer, responses=ContainerSerializer)
+    @action(detail=True, methods=["post"])
+    def pick(self, request, pk=None):
+        """Pick-up round: the bottle becomes "in use by you" only when its own label was scanned.
+        Body: {"code": "<what the scanner read>", "note": "Picked for AB-0042"}"""
+        container = self.get_object()
+        ser = PickSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        code = ser.validated_data["code"].strip().upper()
+        if code not in {container.barcode.upper(), (container.label_code or "").upper()} - {""}:
+            raise ValidationError(
+                {"code": f"{code} is not the label of this bottle ({container.barcode})."}
+            )
+        try:
+            container = services.set_status(
+                container,
+                ContainerStatus.IN_USE,
+                request.user,
+                (ser.validated_data.get("note", "") + " (label scanned)").strip(),
             )
         except services.InventoryError as exc:
             raise ValidationError({"detail": str(exc)}) from exc
