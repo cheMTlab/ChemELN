@@ -9,32 +9,80 @@ from apps.accounts.models import Capability, User
 from apps.inventory.params import uuid_param
 from apps.notifications.services import notify
 
-from .models import SEAT_KINDS, ItemStatus, LabMap, LabTool, MapItem, Seat
+from .models import SEAT_KINDS, ItemStatus, LabManagerAssignment, LabMap, LabTool, MapItem, Seat
+
+WRITE_ACTIONS = ("create", "update", "partial_update", "destroy")
 
 
-def is_manager(user) -> bool:
-    return user.has_capability(Capability.LAB_MANAGER)
+def _chain(lab_map):
+    """The map and every map above it (floor, building, site)."""
+    seen = []
+    while lab_map is not None and lab_map not in seen:
+        seen.append(lab_map)
+        lab_map = lab_map.parent
+    return seen
 
 
-def managers():
-    return [
+def is_manager(user, lab_map=None) -> bool:
+    """Instance-wide lab managers (capability) manage every map. A PhD/PostDoc assigned to a
+    lab manages that lab and the maps inside it."""
+    if user.has_capability(Capability.LAB_MANAGER):
+        return True
+    if lab_map is None or not user.is_authenticated:
+        return False
+    return LabManagerAssignment.objects.filter(
+        user=user, lab__in=[m.pk for m in _chain(lab_map)]
+    ).exists()
+
+
+def manages_any_lab(user) -> bool:
+    return is_manager(user) or (
+        user.is_authenticated and LabManagerAssignment.objects.filter(user=user).exists()
+    )
+
+
+def managers(lab_map=None):
+    everyone = [
         u
         for u in User.objects.filter(is_active=True)
         if u.is_staff or Capability.LAB_MANAGER in (u.capabilities or [])
     ]
+    if lab_map is not None:
+        assigned = User.objects.filter(
+            is_active=True, managed_labs__lab__in=[m.pk for m in _chain(lab_map)]
+        ).distinct()
+        everyone += [u for u in assigned if u not in everyone]
+    return everyone
 
 
 class ManagerWrites:
+    """Writes need a lab manager of the map concerned (the map itself, or the item's map)."""
+
+    def _map_of(self, obj):
+        return obj if isinstance(obj, LabMap) else obj.map
+
     def check_permissions(self, request):
         super().check_permissions(request)
-        if request.method not in ("GET", "HEAD", "OPTIONS") and self.action in (
-            "create",
-            "update",
-            "partial_update",
-            "destroy",
-        ):
-            if not is_manager(request.user):
-                raise PermissionDenied("Only lab managers can change the maps.")
+        if self.action in WRITE_ACTIONS and not manages_any_lab(request.user):
+            raise PermissionDenied("Only lab managers can change the maps.")
+
+    def check_object_permissions(self, request, obj):
+        super().check_object_permissions(request, obj)
+        if self.action in WRITE_ACTIONS and not is_manager(request.user, self._map_of(obj)):
+            raise PermissionDenied("You do not manage this lab.")
+
+    def perform_create(self, serializer):
+        target = serializer.validated_data.get("map") or serializer.validated_data.get("parent")
+        if not is_manager(self.request.user, target):
+            raise PermissionDenied("You do not manage this lab.")
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        d = serializer.validated_data
+        target = d.get("map") or d.get("parent")
+        if target is not None and not is_manager(self.request.user, target):
+            raise PermissionDenied("You do not manage that lab.")
+        super().perform_update(serializer)
 
 
 class MapItemSerializer(serializers.ModelSerializer):
@@ -244,18 +292,18 @@ class MapItemViewSet(ManagerWrites, viewsets.ModelViewSet):
         status = request.data.get("status", ItemStatus.ATTENTION)
         if status not in ItemStatus.values:
             raise ValidationError({"status": "Unknown status."})
-        if status == ItemStatus.OK and not is_manager(request.user):
+        if status == ItemStatus.OK and not is_manager(request.user, it.map):
             raise PermissionDenied("Only lab managers clear a report.")
         it.status = status
         it.status_note = str(request.data.get("note", ""))[:300]
-        if request.data.get("inspected") and is_manager(request.user):
+        if request.data.get("inspected") and is_manager(request.user, it.map):
             from datetime import date
 
             it.inspected_on = date.today()
         it.save()
         if status != ItemStatus.OK:
             notify(
-                [u for u in managers() if u.id != request.user.id],
+                [u for u in managers(it.map) if u.id != request.user.id],
                 "lab_report",
                 f"{it} in {it.map}: {it.get_status_display().lower()}",
                 f"{request.user.display_name}: {it.status_note}".strip(": "),
@@ -312,16 +360,28 @@ class SeatViewSet(viewsets.ModelViewSet):
 
     def check_permissions(self, request):
         super().check_permissions(request)
-        if self.action in ("create", "update", "partial_update", "destroy") and not is_manager(
-            request.user
-        ):
+        if self.action in WRITE_ACTIONS and not manages_any_lab(request.user):
             raise PermissionDenied("Only lab managers move people.")
 
+    def check_object_permissions(self, request, obj):
+        super().check_object_permissions(request, obj)
+        if self.action in WRITE_ACTIONS and not is_manager(request.user, obj.map):
+            raise PermissionDenied("You do not manage this lab.")
+
+    def _check_target(self, serializer):
+        target = serializer.validated_data.get("map")
+        if target is None and serializer.validated_data.get("item") is not None:
+            target = serializer.validated_data["item"].map
+        if not is_manager(self.request.user, target):
+            raise PermissionDenied("You do not manage that lab.")
+
     def perform_create(self, serializer):
+        self._check_target(serializer)
         _check_room(serializer.validated_data.get("item"), serializer.validated_data["user"], True)
         serializer.save(assigned_by=self.request.user)
 
     def perform_update(self, serializer):
+        self._check_target(serializer)
         serializer.save(assigned_by=self.request.user)
 
     @action(detail=False, methods=["get", "post"])
@@ -332,22 +392,26 @@ class SeatViewSet(viewsets.ModelViewSet):
                 {
                     "seat": SeatSerializer(seat).data if seat else None,
                     "maps_exist": LabMap.objects.filter(kind="lab").exists(),
-                    "can_change": seat is None or is_manager(request.user),
+                    "can_change": seat is None or is_manager(request.user, seat.map),
                 }
             )
-        if seat is not None and not is_manager(request.user):
+        if seat is not None and not is_manager(request.user, seat.map):
             raise PermissionDenied("You already have a place: ask a lab manager to move you.")
         data = {k: request.data.get(k) or None for k in ("map", "item")}
         s = SeatSerializer(seat, data={**data, "user": request.user.id})
         s.is_valid(raise_exception=True)
-        _check_room(s.validated_data.get("item"), request.user, is_manager(request.user))
+        _check_room(
+            s.validated_data.get("item"),
+            request.user,
+            is_manager(request.user, s.validated_data.get("map")),
+        )
         s.save(assigned_by=request.user)
         return Response(s.data, status=201 if seat is None else 200)
 
     @action(detail=False, methods=["get"])
     def unplaced(self, request):
         """People with no place yet (for lab managers)."""
-        if not is_manager(request.user):
+        if not manages_any_lab(request.user):
             raise PermissionDenied("Only lab managers.")
         people = User.objects.filter(is_active=True, lab_seat__isnull=True)
         return Response(
@@ -435,3 +499,55 @@ class LabToolViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+
+# --- lab managers of single labs ------------------------------------------------------------
+
+
+class LabManagerAssignmentSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source="user.display_name", read_only=True)
+    lab_name = serializers.CharField(source="lab.name", read_only=True)
+
+    class Meta:
+        model = LabManagerAssignment
+        fields = ["id", "user", "user_name", "lab", "lab_name", "created_at"]
+
+    def validate_lab(self, lab):
+        if lab.kind != "lab":
+            raise ValidationError("Choose a lab, not a site, building or floor.")
+        return lab
+
+    def validate_user(self, user):
+        from apps.orgs.models import Role
+
+        if not user.memberships.filter(role__in=[Role.PHD, Role.POSTDOC]).exists():
+            raise ValidationError("A lab manager must be a PhD or PostDoc of a group.")
+        return user
+
+
+class LabManagerAssignmentViewSet(viewsets.ModelViewSet):
+    """Who manages which lab. Everyone reads; instance-wide lab managers and user managers
+    assign."""
+
+    serializer_class = LabManagerAssignmentSerializer
+    pagination_class = None
+    http_method_names = ["get", "post", "delete", "head", "options"]
+
+    def get_queryset(self):
+        qs = LabManagerAssignment.objects.select_related("user", "lab")
+        if lab := uuid_param(self.request.query_params, "lab"):
+            qs = qs.filter(lab=lab)
+        if user := uuid_param(self.request.query_params, "user"):
+            qs = qs.filter(user=user)
+        return qs
+
+    def check_permissions(self, request):
+        super().check_permissions(request)
+        u = request.user
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not (
+            is_manager(u) or u.has_capability(Capability.USER_MANAGER)
+        ):
+            raise PermissionDenied("Only instance lab managers and user managers assign labs.")
+
+    def perform_create(self, serializer):
+        serializer.save(assigned_by=self.request.user)

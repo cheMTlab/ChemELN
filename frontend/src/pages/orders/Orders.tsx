@@ -30,7 +30,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, del, patch, post } from '../../api/client'
 import type { CostCentre, Order, OrderEvent, Supplier } from '../../api/modules'
 import { type Container, type Page, UNITS } from '../../api/types'
-import { can, hasRole, isPiAnywhere, useApp, writableGroups } from '../../components/context'
+import { can, isPi, isPiAnywhere, useApp, writableGroups } from '../../components/context'
 import {
   CompoundPicker,
   defaultGroup,
@@ -497,7 +497,7 @@ function OrderDetail({ id }: { id: string }) {
         </Group>
       )}
       <Divider label="Next step" />
-      {(o.status === 'draft' || o.status === 'rejected') && (o.requested_by_name === me?.display_name || hasRole(me, o.group, 'pi')) && (
+      {(o.status === 'draft' || o.status === 'rejected') && (o.requested_by_name === me?.display_name || isPi(me, o.group)) && (
         <Button variant="default" onClick={() => setEditing(true)}>Edit order</Button>
       )}
       {a.some((x) => ['approve', 'reject', 'cancel', 'submit'].includes(x)) && (
@@ -640,7 +640,7 @@ function Suppliers() {
   const save = useMutation({ mutationFn: ({ id, ...body }: Partial<Supplier> & { id: string }) => patch(`/api/suppliers/${id}/`, body), onSuccess: refresh, onError: notifyError })
   const remove = useMutation({ mutationFn: (id: string) => del(`/api/suppliers/${id}/`), onSuccess: refresh, onError: notifyError })
   // whoever can edit the inventory maintains the supplier list
-  const canEdit = can(me, 'purchasing') || can(me, 'inventory_manager') || (me?.memberships ?? []).some((m) => m.role !== 'viewer')
+  const canEdit = can(me, 'purchasing') || can(me, 'inventory_manager') || writableGroups(me).length > 0
   const rows = (list.data?.results ?? []).filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase()))
   return (
     <Stack>

@@ -12,12 +12,11 @@ from apps.inventory.models import Container
 from apps.inventory.params import uuid_param
 from apps.inventory.serializers import ContainerSerializer
 from apps.locations.models import Location
-from apps.orgs.models import Role
 from apps.orgs.permissions import (
-    group_ids_with_role,
-    has_group_role,
-    visible_group_ids,
-    writable_group_ids,
+    can_use_inventory,
+    inventory_group_ids,
+    is_pi,
+    pi_group_ids,
 )
 
 from . import prices, services
@@ -44,7 +43,7 @@ class PurchasingOrReadOnly(permissions.BasePermission):
         if request.method in permissions.SAFE_METHODS:
             return True
         return request.user.has_capability(Capability.PURCHASING) or bool(
-            group_ids_with_role(request.user, Role.PI)
+            pi_group_ids(request.user)
         )
 
 
@@ -61,7 +60,7 @@ class InventoryEditorOrReadOnly(permissions.BasePermission):
         return (
             u.has_capability(Capability.PURCHASING)
             or u.has_capability(Capability.INVENTORY_MANAGER)
-            or bool(writable_group_ids(u))
+            or bool(inventory_group_ids(u))
         )
 
 
@@ -134,14 +133,14 @@ class CostCentreViewSet(viewsets.ModelViewSet):
         qs = CostCentre.objects.select_related("group")
         user = self.request.user
         if not sees_all_orders(user):
-            qs = qs.filter(group__in=visible_group_ids(user))
+            qs = qs.filter(group__in=inventory_group_ids(user))
         if group := uuid_param(self.request.query_params, "group"):
             qs = qs.filter(group=group)
         return qs
 
     def _check(self, group):
-        if not has_group_role(self.request.user, group, Role.PI):
-            raise PermissionDenied("Only the group's PI or admin can manage its budgets.")
+        if not is_pi(self.request.user, group):
+            raise PermissionDenied("Only the group's PI can manage its budgets.")
 
     def perform_create(self, serializer):
         self._check(serializer.validated_data["group"])
@@ -185,7 +184,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             "compound", "group", "requested_by", "decided_by", "supplier", "cost_centre"
         ).prefetch_related("containers")
         if not sees_all_orders(user):
-            qs = qs.filter(group__in=visible_group_ids(user))
+            qs = qs.filter(group__in=inventory_group_ids(user))
         if self.action != "list":
             return qs
         p = self.request.query_params
@@ -198,7 +197,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         if p.get("to_approve") in ("1", "true"):
             qs = qs.filter(status=OrderStatus.SUBMITTED)
             if not user.has_capability(Capability.ORDER_APPROVER):
-                qs = qs.filter(group__in=group_ids_with_role(user, Role.PI))
+                qs = qs.filter(group__in=pi_group_ids(user))
         if q := p.get("q"):
             qs = qs.filter(
                 Q(number__icontains=q)
@@ -299,7 +298,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         order = serializer.instance
         user = self.request.user
         if order.status in (OrderStatus.DRAFT, OrderStatus.REJECTED):
-            if order.requested_by_id != user.id and not has_group_role(user, order.group, Role.PI):
+            if order.requested_by_id != user.id and not is_pi(user, order.group):
                 raise PermissionDenied("Only the requester or the PI can edit this order.")
         elif not services.can_receive(user, order):
             raise PermissionDenied("You cannot change this order.")
@@ -370,7 +369,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         counts = dict(qs.values_list("status").annotate(n=Count("id")))
         to_approve = self.get_queryset().filter(status=OrderStatus.SUBMITTED)
         if not request.user.has_capability(Capability.ORDER_APPROVER):
-            to_approve = to_approve.filter(group__in=group_ids_with_role(request.user, Role.PI))
+            to_approve = to_approve.filter(group__in=pi_group_ids(request.user))
         open_spend = qs.filter(
             status__in=[OrderStatus.APPROVED, OrderStatus.ORDERED, OrderStatus.PARTIAL]
         ).aggregate(s=Sum(F("unit_price") * F("quantity")))["s"]
@@ -391,7 +390,7 @@ class OrderViewSet(viewsets.ModelViewSet):
 def reorder_container(request, pk):
     """Draft a new order from an existing container (same product, supplier, size)."""
     container = get_object_or_404(Container, pk=pk)
-    if not has_group_role(request.user, container.group, Role.MEMBER):
+    if not can_use_inventory(request.user, container.group):
         raise PermissionDenied("Only members of the owning group can re-order.")
     order = services.reorder_from_container(container, request.user)
     return Response(OrderSerializer(order, context={"request": request}).data, status=201)

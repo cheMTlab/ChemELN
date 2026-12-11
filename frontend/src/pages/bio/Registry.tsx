@@ -31,7 +31,7 @@ import { useSearchParams } from 'react-router-dom'
 import { api, patch, post } from '../../api/client'
 import type { BioSample, Feature, Oligo, Plasmid, Strain } from '../../api/modules'
 import type { Page } from '../../api/types'
-import { hasRole, useApp } from '../../components/context'
+import { canContribute, useApp } from '../../components/context'
 import { defaultGroup, Field, fmt, GroupPicker, LocationPicker, notifyError, notifyOk } from '../../components/pickers'
 import { BioOverview, BoxMap, Enzymes, PlasmidTrackingView } from './BioExtras'
 import { Antibodies, CellCulture, Proteins, Recipes } from './LabRegisters'
@@ -261,7 +261,7 @@ function PlasmidEditor({ id, onCreated }: { id: string | null; onCreated: (id: s
   const [group, setGroup] = useState<string | null>(defaultGroup(me))
   const [v, setV] = useState<typeof EMPTY_PLASMID | null>(id ? null : EMPTY_PLASMID)
   const form = v ?? (p ? { ...EMPTY_PLASMID, ...p, sequence: p.sequence ?? '', features: p.features ?? [] } as typeof EMPTY_PLASMID : null)
-  const editable = !id || (p && hasRole(me, p.group, 'member'))
+  const editable = !id || (p && canContribute(me, p.group))
   const save = useMutation({
     mutationFn: () => (id ? patch<Plasmid>(`/api/plasmids/${id}/`, form) : post<Plasmid>('/api/plasmids/', { ...form, group })),
     onSuccess: (saved) => {

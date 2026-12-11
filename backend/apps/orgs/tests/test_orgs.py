@@ -50,20 +50,29 @@ def test_member_cannot_add_members_but_pi_can(api, make_user, member_of, group):
     assert api.post(url, {"user_email": "new@example.org"}).status_code == 403
 
     api.force_authenticate(pi)
-    res = api.post(url, {"user_email": "new@example.org", "role": "member"})
+    res = api.post(url, {"user_email": "new@example.org", "role": "phd"})
     assert res.status_code == 201
     assert res.json()["user"]["email"] == "new@example.org"
 
 
-def test_pi_cannot_grant_admin(api, make_user, member_of, group):
+def test_it_technician_cannot_grant_pi(api, make_user, member_of, group):
+    it = make_user("it@example.org")
+    make_user("new@example.org")
+    member_of(it, "it")
+    api.force_authenticate(it)
+    url = f"/api/groups/{group.id}/members/"
+    assert api.post(url, {"user_email": "new@example.org", "role": "pi"}).status_code == 403
+    assert api.post(url, {"user_email": "new@example.org", "role": "phd"}).status_code == 201
+
+
+def test_old_roles_are_gone(api, make_user, member_of, group):
     pi = make_user("pi@example.org")
     make_user("new@example.org")
     member_of(pi, "pi")
     api.force_authenticate(pi)
-    res = api.post(
-        f"/api/groups/{group.id}/members/", {"user_email": "new@example.org", "role": "admin"}
-    )
-    assert res.status_code == 403
+    url = f"/api/groups/{group.id}/members/"
+    for old in ("admin", "member", "viewer"):
+        assert api.post(url, {"user_email": "new@example.org", "role": old}).status_code == 400
 
 
 def test_institutions_read_only_for_non_staff(api, make_user, group):

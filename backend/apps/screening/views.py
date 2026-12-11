@@ -14,9 +14,10 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response as R
 
 from apps.inventory import booking
-from apps.orgs.permissions import GroupScopedPermission, visible_group_ids, writable_group_ids
+from apps.orgs.permissions import GroupScopedPermission
 
 from . import analysis, checks, design, relationships
+from .access import can_write_campaign, readable_campaigns
 from .models import Campaign, Response, Run, RunStatus, Variable
 from .serializers import (
     CampaignSerializer,
@@ -99,8 +100,7 @@ class CampaignViewSet(viewsets.ModelViewSet):
                 done_count=Count("runs", filter=Q(runs__status=RunStatus.DONE), distinct=True),
             )
         )
-        if not self.request.user.is_staff:
-            qs = qs.filter(group__in=visible_group_ids(self.request.user))
+        qs = readable_campaigns(qs, self.request.user)
         for f in ("group", "status", "project", "equipment", "notebook", "source_experiment"):
             if v := self.request.query_params.get(f):
                 qs = qs.filter(**{f: v})
@@ -111,7 +111,7 @@ class CampaignViewSet(viewsets.ModelViewSet):
 
     def _writable(self):
         c = self.get_object()
-        if c.group_id not in writable_group_ids(self.request.user):
+        if not can_write_campaign(self.request.user, c):
             raise PermissionDenied("You cannot change this campaign.")
         return c
 
@@ -238,7 +238,7 @@ class CampaignViewSet(viewsets.ModelViewSet):
             f = analysis.complete_factors(vars_, sug["factors"])
             sug["near_failure"] = analysis.failed_runs_near(vars_, runs, f) if f else []
         if request.data.get("add"):
-            if c.group_id not in writable_group_ids(request.user):
+            if not can_write_campaign(request.user, c):
                 raise PermissionDenied("You cannot change this campaign.")
             start = (c.runs.aggregate(m=Max("index"))["m"] or 0) + 1
             wells = _free_wells(c, len(out["suggestions"]))
@@ -489,14 +489,13 @@ class _ChildViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = self.model.objects.select_related("campaign")
-        if not self.request.user.is_staff:
-            qs = qs.filter(campaign__group__in=visible_group_ids(self.request.user))
+        qs = qs.filter(campaign__in=readable_campaigns(Campaign.objects.all(), self.request.user))
         if c := self.request.query_params.get("campaign"):
             qs = qs.filter(campaign=c)
         return qs
 
     def _check(self, campaign):
-        if campaign.group_id not in writable_group_ids(self.request.user):
+        if not can_write_campaign(self.request.user, campaign):
             raise PermissionDenied("You cannot change this campaign.")
 
     def perform_create(self, serializer):

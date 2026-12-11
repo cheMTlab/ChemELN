@@ -14,7 +14,7 @@ from django.conf import settings
 
 from apps.inventory.models import USABLE_STATUSES, Container
 from apps.inventory.units import IncompatibleUnits, convert, dimension
-from apps.orgs.permissions import visible_group_ids
+from apps.orgs.permissions import inventory_group_ids
 
 from .models import Order, OrderStatus, Supplier, SupplierOffer
 
@@ -211,7 +211,7 @@ def compare(compound, user) -> dict:
             )
         )
     # What was actually paid (only groups the user can see; central purchasing sees all).
-    groups = visible_group_ids(user)
+    groups = inventory_group_ids(user)
     orders = Order.objects.filter(
         compound=compound, status__in=OrderStatus.COMMITTED, unit_price__isnull=False
     ).select_related("supplier")

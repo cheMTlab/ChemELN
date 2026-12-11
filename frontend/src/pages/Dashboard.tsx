@@ -18,11 +18,12 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { api } from '../api/client'
 import type { AlertKey, Alerts } from '../api/types'
-import { useApp } from '../components/context'
+import { hasResearchAccess, useApp } from '../components/context'
 import { fmtDateTime, StatusBadge } from '../components/pickers'
 import { ReactionScheme } from '../components/SmilesImage'
 import { CampaignPreview, ExperimentPreview } from '../components/Previews'
 import { MyTasks } from './Messages'
+import { homeKind, RoleHome } from './projects/RoleHome'
 
 type Brief = { id: string; code: string; title: string; status: string; owner: string; updated_at: string; reaction_smiles: string }
 type Dash = {
@@ -48,6 +49,7 @@ function greeting() {
 
 export default function Dashboard() {
   const { me } = useApp()
+  const kind = homeKind(me)
   const navigate = useNavigate()
   const d = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dash>('/api/dashboard/') })
   const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => api<Alerts>('/api/containers/alerts/') })
@@ -64,14 +66,16 @@ export default function Dashboard() {
       </div>
 
       <SimpleGrid cols={{ base: 2, sm: 4, lg: 7 }} spacing="md">
-        <Quick icon={<IconNotebook />} label="New experiment" color="apple" onClick={() => navigate('/eln?new=1')} />
+        {kind !== 'pi' && <Quick icon={<IconNotebook />} label="New experiment" color="apple" onClick={() => navigate('/eln?new=1')} />}
         <Quick icon={<IconBarcode />} label="Scan a label" color="dark" onClick={() => navigate('/stocktake')} />
         <Quick icon={<IconFlask />} label="Add a bottle" color="teal" onClick={() => navigate('/inventory/new')} />
         <Quick icon={<IconShoppingCart />} label="Order reagents" color="orange" onClick={() => navigate('/orders?new=1')} />
-        <Quick icon={<IconChartDots3 />} label="Screening campaign" color="grape" onClick={() => navigate('/screening?new=1')} />
-        <Quick icon={<IconInbox />} label="Instrument inbox" color="cyan" onClick={() => navigate('/instruments')} />
-        <Quick icon={<IconAtom2 />} label="Comp-chem studio" color="indigo" onClick={() => navigate('/studio')} />
+        {kind !== 'pi' && kind !== 'student' && <Quick icon={<IconChartDots3 />} label="Screening campaign" color="grape" onClick={() => navigate('/screening?new=1')} />}
+        {kind !== 'student' && <Quick icon={<IconInbox />} label="Instrument inbox" color="cyan" onClick={() => navigate('/instruments')} />}
+        {kind !== 'pi' && kind !== 'student' && <Quick icon={<IconAtom2 />} label="Comp-chem studio" color="indigo" onClick={() => navigate('/studio')} />}
       </SimpleGrid>
+
+      {hasResearchAccess(me) && <RoleHome />}
 
       <MyTasks limit={5} />
 

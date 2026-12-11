@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.orgs.permissions import writable_group_ids
+from apps.orgs.permissions import contributor_group_ids
 
 from .design import GENERATORS
 from .models import Campaign, Response, Run, Variable
@@ -150,7 +150,7 @@ class CampaignSerializer(serializers.ModelSerializer):
         read_only_fields = ["owner"]
 
     def validate_group(self, group):
-        if group.id not in writable_group_ids(self.context["request"].user):
+        if group.id not in contributor_group_ids(self.context["request"].user):
             raise serializers.ValidationError("You are not a member of this group.")
         return group
 
@@ -163,14 +163,9 @@ class CampaignSerializer(serializers.ModelSerializer):
         """A screen is always of a reaction in a lab book: any entry the user can read."""
         if exp is None:
             return exp
-        from apps.eln.permissions import can_read_notebook
-        from apps.orgs.permissions import visible_group_ids
+        from apps.eln.permissions import can_read_experiment
 
-        user = self.context["request"].user
-        ok = user.is_staff or (
-            exp.group_id in visible_group_ids(user)
-            and (exp.notebook_id is None or can_read_notebook(user, exp.notebook))
-        )
+        ok = can_read_experiment(self.context["request"].user, exp)
         if not ok:
             raise serializers.ValidationError("You cannot read this lab-book entry.")
         return exp
