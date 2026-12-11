@@ -1315,6 +1315,9 @@ def status(finder: str, user) -> dict:
         "rotation": rotation,
         "caution": _inversion_caution(jobs),
         "request": original_request(jobs),
+        # stopped by the user: nothing runs any more, and at least one calculation was stopped
+        "stopped": any(j.error == compute.STOPPED for j in jobs)
+        and not any(j.status in ("queued", "waiting", "running") for j in jobs),
         "check": _check_summary(ts),
         "rc_fix": (ts.results or {}).get("rc_fix") if ts else None,
         "next_step": _next_step(

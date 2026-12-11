@@ -258,6 +258,8 @@ Results are vertical (at the GFN2-xTB geometry) and S₁ is not spin-purified (�
 
 **Not happy with the complex or the product?** Open its full-page viewer, move the molecules, close it and press *Optimise this complex/product again*: only that optimisation runs again (and, for the product, its separate molecules), and the same profile is updated. *Undo the edit* restores the computed structure.
 
+You can also **put one of your calculations in its place**: under each of the two, *Or use one of your calculations* lists your finished minima (opt + freq, optimisations, single points, the IRC ends of this search) with the same atoms in the same order, so the picked bonds still point at the right atoms. An opt + freq at the same level (method, solvent, charge, spin, state) with no imaginary frequency is used as it is; anything else is optimised first. The profile follows either way. This works once the search has finished (or was stopped), for searches that start from a scan.
+
 ### Any kind of reaction: what to tap
 An atom may be in more than one bond, which is what carbenes, nitrenes and other one-atom partners need. The placement of the two reactants follows the bonds you tap: one bond between A and B gives a head-on approach, two bonds sharing an atom an apex approach, two separate bonds a face-to-face approach. Bonds inside one partner (a breaking C–X, a migrating H) are scanned but do not change the placement.
 
@@ -454,6 +456,13 @@ The expand button on any 3D view opens a full-page viewer. A reaction complex op
 
 ## Excited states: which orbitals
 Under the S₁ character, the main S₀→S₁ excitations (sTDA weights) are drawn as pairs of orbitals at the S₀ geometry: the orbital the electron leaves (for example the HOMO, n or π) and the one it goes to (the LUMO, π*). They sit next to the T₁ spin density. Charge transfer shows as lobes on different parts of the molecule.
+
+## Stopping a calculation
+Anything still queued, waiting or running can be stopped:
+- in **Your calculations**, the red stop button on a card (tap it, then confirm with the second tap). It stops the card's running and queued calculations, and the later steps of a workflow that wait for them;
+- on a reaction card from the TS finder, and on the search itself (**Stop this search**), it stops the whole search: every calculation of it still queued or running, and nothing more starts (no retry, no next stage).
+
+The program is ended at once (g-xTB with its WSL process too), and the calculation is marked "Stopped by you." What had finished is kept. A stopped TS search can be started again with Edit and re-run.
 
 ## Weekly clean-up of Your calculations
 Calculations finished more than 7 days ago go to the bin by themselves. The clean-up runs every few hours and treats a workflow or reaction as one unit. They stay in the bin for 7 days, against 48 hours for ones you delete yourself, and can be restored. Never moved:

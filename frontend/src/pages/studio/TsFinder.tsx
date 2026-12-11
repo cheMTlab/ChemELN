@@ -2,7 +2,7 @@
  * tap the atoms → find it. The server scans, optimises and verifies the TS, follows it down to
  * the reaction complex and the product (quasi-IRC) and draws the profile. */
 import { Accordion, Alert, Badge, Box, Button, Card, Collapse, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Slider, Stack, Stepper, Switch, Text, ThemeIcon, UnstyledButton } from '@mantine/core'
-import { IconArrowsJoin, IconAtom2, IconBolt, IconBox, IconEdit, IconFlask, IconLink, IconMathFunction, IconPyramid, IconRefresh, IconRotate360, IconTarget } from '@tabler/icons-react'
+import { IconArrowsJoin, IconAtom2, IconBolt, IconBox, IconEdit, IconFlask, IconLink, IconMathFunction, IconPlayerStop, IconPyramid, IconRefresh, IconRotate360, IconTarget } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 
@@ -440,11 +440,13 @@ type PairState = { atoms: number[]; change: string; distance: number }
 type Check = { rc_bonded: PairState[]; rc_bonded_before: PairState[]; intermediate: PairState[]; extra_rc: { atoms: number[]; change: string }[]; extra_pc: { atoms: number[]; change: string }[]; pc_fragments: number | null }
 type Ends = { rc_job: string | null; pc_job: string | null; rc_note: string; pc_note: string; rc_edited: boolean; pc_edited: boolean; running: boolean; from: string | null }
 type Status = {
-  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string; irc_rc?: string; irc_pc?: string; products?: string[] }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null; pc_from?: string | null; one_molecule?: boolean
+  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string; irc_rc?: string; irc_pc?: string; products?: string[] }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null; pc_from?: string | null; one_molecule?: boolean; stopped?: boolean
   rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null
   ends?: Ends | null; irc?: { agrees: boolean; note: string } | null; rotation?: Rotation | null; caution?: string
   check?: Check | null; rc_fix?: { status: 'running' | 'done' | 'failed'; note?: string; auto?: boolean } | null; next_step?: NextStep | null
 }
+
+const END_ROLE: Record<string, string> = { irc_plus: 'IRC end', irc_minus: 'IRC end', rc_opt: 'complex / start', rc_held: 'complex (held apart)', pc_opt: 'product', pc_frag: 'product molecule', reactant: 'reactant' }
 
 /** The reaction complex or the product (an end of the scan, optimised): edit it in the
  * full-page viewer and optimise it again; the profile follows. */
@@ -455,6 +457,20 @@ function EndCard({ finder, which, label, xyz, name, note, edited, canEdit }: { f
   const run = useMutation({
     mutationFn: () => post<{ job: string }>(`/api/chem/ts-finder/${finder}/reoptimise/`, { which, xyz: draft }),
     onSuccess: () => { notifyOk(which === 'rc' ? 'Optimising the edited complex…' : 'Optimising the edited product…'); setDraft(null); qc.invalidateQueries({ queryKey: ['finder', finder] }) },
+    onError: notifyError,
+  })
+  // or put one of your calculations in its place: the same atoms in the same order
+  const jobsQ = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), enabled: canEdit })
+  const atoms = (x?: string) => (x ? parseXyzMol(x).sym.join(',') : '')
+  const mine = useMemo(() => {
+    const here = atoms(xyz)
+    // minima (an IRC end of this search too), not scans or TSs
+    return (jobsQ.data?.results ?? []).filter((j) => j.status === 'done' && ['xtb_hess', 'xtb_opt', 'xtb_sp'].includes(j.kind) && !j.results?.imaginary
+      && (j.result_xyz || j.input_xyz) !== xyz && atoms(j.result_xyz || j.input_xyz) === here)
+  }, [jobsQ.data, xyz])
+  const replace = useMutation({
+    mutationFn: (job: string) => post<{ job: string; note?: string }>(`/api/chem/ts-finder/${finder}/reoptimise/`, { which, job }),
+    onSuccess: (r) => { notifyOk(r.note || 'Replaced'); setDraft(null); qc.invalidateQueries({ queryKey: ['finder', finder] }) },
     onError: notifyError,
   })
   return (
@@ -471,6 +487,13 @@ function EndCard({ finder, which, label, xyz, name, note, edited, canEdit }: { f
           <Button size="xs" variant="default" onClick={() => setDraft(null)}>Undo the edit</Button>
         </Group>
       ) : canEdit && xyz ? <Text size="xs" c="dimmed" mt={4}>Not right? Open the full-page viewer, move the molecules, close it, then optimise again.</Text> : null}
+      {canEdit && xyz && !draft && (
+        <Select size="xs" mt={6} searchable clearable={false} value={null} disabled={replace.isPending}
+          label={`Or use one of your calculations as the ${which === 'rc' ? 'complex' : 'product'}`}
+          placeholder={mine.length ? 'tap to choose (same atoms, same order)' : 'none with the same atoms in the same order'}
+          data={mine.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${END_ROLE[String(j.options?.role ?? '')] ?? j.kind.replace('xtb_', '')}` }))}
+          onChange={(v) => { if (v) replace.mutate(v) }} />
+      )}
     </Card>
   )
 }
@@ -481,11 +504,16 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const qc = useQueryClient()
   const q = useQuery({
     queryKey: ['finder', finder], queryFn: () => api<Status>(`/api/chem/ts-finder/${finder}/`),
-    refetchInterval: (qq) => { const d = qq.state.data as Status | undefined; return d?.complete && d.rc_fix?.status !== 'running' && !d.ends?.running && !d.rotation?.studies?.some((w) => !w.done) ? false : 5000 },
+    refetchInterval: (qq) => { const d = qq.state.data as Status | undefined; return d?.stopped ? false : d?.complete && d.rc_fix?.status !== 'running' && !d.ends?.running && !d.rotation?.studies?.some((w) => !w.done) ? false : 5000 },
   })
   const keep = useMutation({
     mutationFn: () => post<{ job: string }>(`/api/chem/ts-finder/${finder}/keep-complex/`, {}),
     onSuccess: () => { notifyOk('Holding the complex apart…'); qc.invalidateQueries({ queryKey: ['finder', finder] }) },
+    onError: notifyError,
+  })
+  const stop = useMutation({
+    mutationFn: () => post<{ stopped: number }>(`/api/chem/ts-finder/${finder}/stop/`, {}),
+    onSuccess: () => { notifyOk('Search stopped'); qc.invalidateQueries({ queryKey: ['finder', finder] }); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
   const [next, setNext] = useState<NextStep | null>(null)
@@ -510,6 +538,8 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const req = q.data?.request
   const scanDone = [...(s.scan ?? [])].reverse().find((b) => b.status === 'done')
   const tsFailed = !!q.data?.complete && !q.data?.ts_ok
+  // something of this search still runs (or waits its turn): it can be stopped
+  const busy = !q.data?.stopped && Object.values(s).some((b) => b?.some((x) => ['queued', 'waiting', 'running'].includes(x.status)))
   const check = q.data?.check
   const fix = q.data?.rc_fix
   const nextStep = q.data?.next_step
@@ -524,7 +554,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const startName = inv ? 'Pyramid' : q.data?.one_molecule ? 'Starting structure' : 'Reaction complex'
   const rcLabel = placed ? `${startName} (as placed, not optimised)` : `${startName}${FROM[q.data?.rc_from ?? ''] ?? ''}`
   const pcLabel = `${inv ? 'Inverted pyramid' : products.length ? 'Product complex' : 'Product'}${q.data?.pc_from === 'scan' ? ' (lowest scan point, not optimised)' : q.data?.pc_from === 'irc' ? ' (from the IRC)' : ''}`
-  const canEdit = !!ends && !ends.running && !!q.data?.complete && !!onRerun
+  const canEdit = !!ends && !ends.running && (!!q.data?.complete || !!q.data?.stopped) && !!onRerun
   const tsLabel = tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : 'Transition state'
   const atomsOf = (xyz?: string) => (xyz ? parseXyzMol(xyz).sym : [])
   const symTs = atomsOf(q.data?.geometries.ts ?? req?.complex_xyz)
@@ -533,12 +563,15 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   return (
     <Stack gap="md" mt="md">
       <Group gap="xs">
+        {busy && <Button size="xs" color="red" variant="light" leftSection={<IconPlayerStop size={14} />} loading={stop.isPending}
+          onClick={() => { if (window.confirm('Stop this search? The running calculations end now and nothing more starts.')) stop.mutate() }}>Stop this search</Button>}
         {steps.filter(([k, , b]) => b?.length || k === 'ts' || k === 'irc').map(([k, l, b]) => (
           <Badge key={k} size="xl" radius="md" variant="light" color={colour(b)} style={{ textTransform: 'none' }}>
             {l}{b?.length ? (b.every((x) => x.status === 'done') ? ' ✓' : b.some((x) => x.status === 'failed') ? ' ✗' : ' …') : ''}
           </Badge>
         ))}
       </Group>
+      {q.data?.stopped && <Alert color="gray" radius="lg" title="Stopped">You stopped this search: what had finished is kept below. Edit and re-run starts it again.</Alert>}
       {(rejected.length > 0 || !!rescue?.attempts) && (
         <Text size="sm" c="dimmed">
           {rejected.length > 0 && `${rejected.length} candidate${rejected.length === 1 ? '' : 's'} rejected (${rejected[rejected.length - 1].note.split('.')[0]}). `}
@@ -641,7 +674,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
           <Text size="xs" c="dimmed" mt={4}>Saved in Mechanisms. GFN2-xTB energies: refine the three structures with DFT for publication numbers.</Text>
         </Card>
       )}
-      {!q.data?.complete && <Text size="sm" c="dimmed">Working: each step starts by itself when the previous one is done. You can leave this page; everything stays in Your calculations.</Text>}
+      {!q.data?.complete && !q.data?.stopped && <Text size="sm" c="dimmed">Working: each step starts by itself when the previous one is done. You can leave this page; everything stays in Your calculations.</Text>}
       <Group>
         {req && onRerun && <Button variant={editing ? 'filled' : 'light'} size="md" leftSection={<IconEdit size={16} />} onClick={() => { if (next) { setNext(null); setEditing(true) } else setEditing((e) => !e) }}>Edit and re-run</Button>}
         {onNew && <Button variant="default" size="md" onClick={onNew}>Find another TS</Button>}

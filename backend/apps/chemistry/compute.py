@@ -13,6 +13,7 @@ import shutil
 import subprocess  # noqa: S404 - fixed argument lists, no shell
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from django.conf import settings
@@ -28,6 +29,107 @@ SCF_NOTE = "the SCF did not converge: run again with Fermi smearing"
 # a job on the first excited singlet (options["state"] == "S1"): every xtb call of the job's thread
 # runs as excited-state g-xTB ΔSCF instead (see excited_s1)
 _S1 = threading.local()
+
+# --- stopping a running calculation ---------------------------------------------------------
+# A job is stopped by marking it failed with STOPPED (stop_jobs). The worker running it sees
+# that while it waits for its program (each second in this process, every few seconds in the
+# database for other workers), kills the program with its children, and ends the job without
+# starting the next steps.
+STOPPED = "Stopped by you."
+_job = threading.local()  # the job this worker thread is running
+_procs: dict[str, set] = {}
+_procs_lock = threading.Lock()
+_stopped: set[str] = set()
+_REAL_RUN = subprocess.run  # replaced in tests that fake the programs
+
+
+class JobStopped(Exception):  # noqa: N818 - a stop, not an error
+    pass
+
+
+def stop_requested(job_id) -> bool:
+    from .models import ComputeJob
+
+    if str(job_id) in _stopped:
+        return True
+    return ComputeJob.objects.filter(pk=job_id, status="failed", error=STOPPED).exists()
+
+
+def _kill(p: subprocess.Popen) -> None:
+    if p.poll() is not None:
+        return
+    try:
+        if os.name == "nt":  # the whole tree: a .cmd launcher runs WSL, which runs the program
+            subprocess.run(  # noqa: S603 - fixed argument list
+                ["taskkill", "/T", "/F", "/PID", str(p.pid)],  # noqa: S607 - a Windows tool
+                capture_output=True,
+                check=False,
+            )
+        else:
+            os.killpg(p.pid, 9)
+    except (OSError, ProcessLookupError):
+        pass
+    if p.poll() is None:
+        p.kill()
+
+
+def stop_jobs(jobs) -> int:
+    """Stop these jobs (queued, waiting or running): mark them stopped and kill what runs."""
+    from .models import ComputeJob
+
+    ids = [str(j.id) for j in jobs if j.status in ("queued", "waiting", "running")]
+    if not ids:
+        return 0
+    ComputeJob.objects.filter(id__in=ids).update(
+        status="failed", error=STOPPED, finished_at=timezone.now()
+    )
+    _stopped.update(ids)
+    with _procs_lock:
+        procs = [p for i in ids for p in _procs.get(i, ())]
+    for p in procs:
+        _kill(p)
+    return len(ids)
+
+
+def spawn(args, **kw) -> subprocess.CompletedProcess:
+    """subprocess.run for a job's program, which a stop can end (see stop_jobs)."""
+    job_id = getattr(_job, "id", None)
+    if job_id is None or subprocess.run is not _REAL_RUN:
+        return subprocess.run(args, **kw)  # noqa: S603 - callers pass fixed argument lists
+    if stop_requested(job_id):
+        raise JobStopped
+    timeout = kw.pop("timeout", None)
+    kw.pop("check", None)
+    if kw.pop("capture_output", False):
+        kw["stdout"] = kw["stderr"] = subprocess.PIPE
+    if os.name != "nt":
+        kw.setdefault("start_new_session", True)
+    p = subprocess.Popen(args, **kw)  # noqa: S603 - callers pass fixed argument lists
+    with _procs_lock:
+        _procs.setdefault(job_id, set()).add(p)
+    deadline = time.monotonic() + timeout if timeout else None
+    tick = 0
+    try:
+        while True:
+            try:
+                out, err = p.communicate(timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                tick += 1
+                if job_id in _stopped or (tick % 5 == 0 and stop_requested(job_id)):
+                    _kill(p)
+                    p.communicate()
+                    raise JobStopped from None
+                if deadline and time.monotonic() > deadline:
+                    _kill(p)
+                    p.communicate()
+                    raise subprocess.TimeoutExpired(args, timeout) from None
+    finally:
+        with _procs_lock:
+            _procs.get(job_id, set()).discard(p)
+    if job_id in _stopped:
+        raise JobStopped
+    return subprocess.CompletedProcess(args, p.returncode, out, err)
 
 
 def _run_low(args, **kw):
@@ -46,12 +148,12 @@ def _run_low(args, **kw):
         kw.setdefault("creationflags", 0x00004000)  # BELOW_NORMAL_PRIORITY_CLASS
     else:
         kw.setdefault("preexec_fn", lambda: os.nice(10))  # noqa: PLW1509
-    proc = subprocess.run(args, **kw)  # noqa: S603 - callers pass fixed argument lists
+    proc = spawn(args, **kw)
     out = proc.stdout if isinstance(proc.stdout, str) else ""
     is_xtb = bool(args) and Path(str(args[0])).stem.lower() == "xtb"
     failed_scf = any(m in out for m in SCF_FAILED)
     if proc.returncode != 0 and is_xtb and failed_scf and "--etemp" not in args:
-        again = subprocess.run([*args, *SCF_RESCUE], **kw)  # noqa: S603
+        again = spawn([*args, *SCF_RESCUE], **kw)
         note = f"\n--- {SCF_NOTE} ({' '.join(SCF_RESCUE)}) ---\n"
         if isinstance(again.stdout, str):
             again.stdout = out[-3000:] + note + again.stdout
@@ -1179,6 +1281,7 @@ def run_job(job_id) -> None:
     job.status, job.started_at = "running", timezone.now()
     job.save(update_fields=["status", "started_at"])
     _S1.on = (job.options or {}).get("state") == "S1"
+    _job.id = str(job.id)
     work = Path(tempfile.mkdtemp(prefix=f"chemtlab-{job.kind}-"))
     try:
         (work / "input.xyz").write_text(job.input_xyz, encoding="utf-8")
@@ -1275,12 +1378,20 @@ def run_job(job_id) -> None:
                 if ens and ens[0]["energy_eh"] is not None:
                     job.energy_eh = ens[0]["energy_eh"]
             _stereo_check(job)
+    except JobStopped:
+        pass
     except subprocess.TimeoutExpired:
         job.status, job.error = "failed", "time limit reached"
     except Exception as e:  # noqa: BLE001
         job.status, job.error = "failed", str(e)[:500]
     finally:
         _S1.on = False
+        _job.id = None
+        stopped = stop_requested(job.id)
+        _stopped.discard(str(job.id))
+        _procs.pop(str(job.id), None)
+        if stopped:  # whatever the program left, the job ends as stopped
+            job.status, job.error = "failed", STOPPED
         job.finished_at = timezone.now()
         job.save()
         try:
@@ -1299,16 +1410,21 @@ def run_job(job_id) -> None:
             pass
         shutil.rmtree(work, ignore_errors=True)
         try:
-            advance(job)
+            if stopped:  # the steps waiting for it stop too
+                for child in job.children.filter(status="waiting"):
+                    _fail_chain(child, STOPPED)
+            else:
+                advance(job)
         except Exception:  # noqa: BLE001, S110 - a broken chain must not kill the worker
             pass
         try:
             from .finder import on_finished
 
-            on_finished(job)
+            if not stopped:  # no retry, no next stage after a stop
+                on_finished(job)
         except Exception:  # noqa: BLE001, S110 - a finder step must not kill the worker
             pass
-        if job.kind == "xtb_scan" and (job.options or {}).get("auto_profile"):
+        if not stopped and job.kind == "xtb_scan" and (job.options or {}).get("auto_profile"):
             try:
                 from .studio_views import continue_profile
 

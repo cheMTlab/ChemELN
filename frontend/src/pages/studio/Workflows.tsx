@@ -1,6 +1,6 @@
 /** xtb/CREST workflows: build a chain of steps, follow it, and take any geometry further. */
 import { ActionIcon, Alert, Badge, Box, Button, Card, Code, Drawer, Group, Loader, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
-import { IconArrowDown, IconArrowRight, IconArrowUp, IconDownload, IconFileExport, IconPin, IconPinFilled, IconPlayerPlay, IconPlus, IconRoute, IconTrash, IconX } from '@tabler/icons-react'
+import { IconArrowDown, IconArrowRight, IconArrowUp, IconDownload, IconFileExport, IconPin, IconPinFilled, IconPlayerPlay, IconPlayerStop, IconPlus, IconRoute, IconTrash, IconX } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
 
@@ -208,6 +208,19 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
     queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'),
     refetchInterval: whileBusy(5000),
   })
+  // stop what still runs: a TS search as a whole, else each queued or running calculation
+  // (the steps waiting for one stop with it)
+  const stop = useMutation({
+    mutationFn: async ({ jobs: list, finder }: { jobs: ComputeJob[]; finder?: string }) => {
+      if (finder) return post(`/api/chem/ts-finder/${finder}/stop/`, {})
+      for (const j of list.filter((x) => x.status === 'running' || x.status === 'queued')) {
+        await post(`/api/compute-jobs/${j.id}/stop/`, {}).catch(() => null)
+      }
+      return null
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['compute-jobs'] }); notifyOk('Stopped') },
+    onError: notifyError,
+  })
   const remove = useMutation({
     mutationFn: (id: string) => del(`/api/compute-jobs/${id}/`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['compute-jobs'] }); notifyOk('Moved to the bin: it stays there 48 hours') },
@@ -244,6 +257,7 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
           return <ReactionCard key={key} id={key.slice(4)} jobs={list} onOpen={setOpenId}
             onProfile={(kind, m, t) => setPanel({ kind, wf: m, title: t })}
             onKeep={(on) => keep.mutate({ id: list[0].id, on })}
+            onStop={() => stop.mutate({ jobs: list, finder: list.map((j) => j.options?.finder).find(Boolean) as string | undefined })}
             onDelete={() => list.filter((j) => j.status !== 'running').forEach((j) => remove.mutate(j.id))} />
         }
         const sorted = [...list].sort((a, b) => a.step - b.step)
@@ -260,6 +274,7 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
               <Group gap={4} wrap="nowrap">
                 <Text size="xs" c="dimmed" className="ct-nowrap">{fmtDateTime(first.created_at)}</Text>
                 <KeepButton kept={sorted.some((j) => j.options?.keep)} onChange={(on) => keep.mutate({ id: first.id, on })} />
+                {sorted.some((j) => ACTIVE.includes(j.status)) && <StopButton onStop={() => stop.mutate({ jobs: sorted })} />}
                 {!sorted.some((j) => j.status === 'running') && <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => remove.mutate(first.id)} aria-label="Delete"><IconTrash size={13} /></ActionIcon>}
               </Group>
             </Group>
@@ -359,11 +374,22 @@ function FullJob({ job, children }: { job: ComputeJob; children: (j: ComputeJob)
   return <>{children({ ...q.data, experiment: job.experiment, experiment_code: job.experiment_code, experiment_title: job.experiment_title })}</>
 }
 
+const ACTIVE = ['running', 'queued', 'waiting']
+
+/** Stop what still runs in a card: two taps (the first asks), so a stray tap stops nothing. */
+function StopButton({ onStop, label = 'Stop' }: { onStop: () => void; label?: string }) {
+  const [armed, setArmed] = useState(false)
+  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 4000); return () => clearTimeout(t) }, [armed])
+  return armed
+    ? <Button size="compact-xs" color="red" leftSection={<IconPlayerStop size={12} />} onClick={() => { setArmed(false); onStop() }}>{label}?</Button>
+    : <Tooltip label={`${label}: the running calculation ends now and what waits for it does not start`}><ActionIcon size="sm" variant="subtle" color="red" onClick={() => setArmed(true)} aria-label={label}><IconPlayerStop size={13} /></ActionIcon></Tooltip>
+}
+
 /** Every calculation of one reaction in one card, ordered along the profile and colour-coded by
  * what it is (separated reactant → scan → reaction complex → TS → product). */
-function ReactionCard({ id, jobs, onOpen, onProfile, onDelete, onKeep }: {
+function ReactionCard({ id, jobs, onOpen, onProfile, onDelete, onKeep, onStop }: {
   id: string; jobs: ComputeJob[]; onOpen: (id: string) => void
-  onProfile: (kind: 'profile' | 'finder', id: string, title: string) => void; onDelete: () => void; onKeep: (on: boolean) => void
+  onProfile: (kind: 'profile' | 'finder', id: string, title: string) => void; onDelete: () => void; onKeep: (on: boolean) => void; onStop: () => void
 }) {
   const sorted = withIrcSides(jobs).sort(byProfile)
   const color = reactionColor(id)
@@ -383,6 +409,7 @@ function ReactionCard({ id, jobs, onOpen, onProfile, onDelete, onKeep }: {
         <Group gap={4} wrap="nowrap">
           <Text size="xs" c="dimmed" className="ct-nowrap">{fmtDateTime(sorted[0].created_at)}</Text>
           <KeepButton kept={sorted.some((j) => j.options?.keep)} onChange={onKeep} />
+          {busy && <StopButton onStop={onStop} label={finder ? 'Stop this search' : 'Stop'} />}
           {!sorted.some((j) => j.status === 'running') && <ActionIcon size="sm" variant="subtle" color="gray" onClick={onDelete} aria-label="Delete this reaction's calculations"><IconTrash size={13} /></ActionIcon>}
         </Group>
       </Group>

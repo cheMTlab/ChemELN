@@ -26,6 +26,7 @@ urlpatterns = [
     path("chem/structure-search/", studio_views.structure_search, name="structure-search"),
     path("chem/ts-finder/", studio_views.start_finder, name="ts-finder"),
     path("chem/ts-finder/<uuid:finder>/", studio_views.finder_status, name="ts-finder-status"),
+    path("chem/ts-finder/<uuid:finder>/stop/", studio_views.finder_stop, name="ts-finder-stop"),
     path(
         "chem/ts-finder/<uuid:finder>/keep-complex/",
         studio_views.finder_keep_complex,

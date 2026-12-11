@@ -88,7 +88,9 @@ class Runner:
         self.log: list[str] = []
 
     def _run(self, geom: str, extra: list[str]) -> subprocess.CompletedProcess:
-        return subprocess.run([self.exe, geom, *extra, *self.base], **self.kw)  # noqa: S603
+        from .compute import spawn
+
+        return spawn([self.exe, geom, *extra, *self.base], **self.kw)
 
     def s0(self, geom: str) -> float:
         (self.cwd / "xtbrestart").unlink(missing_ok=True)  # never start from S1 orbitals

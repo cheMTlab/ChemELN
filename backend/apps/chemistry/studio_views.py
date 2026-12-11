@@ -6,7 +6,7 @@ from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from . import compchem, compute, finder_rotation, gxtb, torsion
+from . import compchem, compute, finder_rotation, gxtb, reactpath, torsion
 from .models import ComputeJob, Mechanism
 from .rdkit_utils import InvalidStructure
 
@@ -1400,6 +1400,22 @@ class ComputeJobViewSet(
         return Response({"restored": n})
 
     @action(detail=True, methods=["post"])
+    def stop(self, request, pk=None):
+        """Stop a queued or running calculation, and the later steps of its workflow that
+        wait for it."""
+        job = self.get_object()
+        if job.status not in ("queued", "waiting", "running"):
+            raise ValidationError("This calculation is not running.")
+        jobs = [job]
+        if job.workflow:
+            jobs += list(
+                ComputeJob.objects.filter(
+                    user=job.user, workflow=job.workflow, step__gt=job.step, status="waiting"
+                )
+            )
+        return Response({"stopped": compute.stop_jobs(jobs)})
+
+    @action(detail=True, methods=["post"])
     def keep(self, request, pk=None):
         """Keep (or stop keeping, {"keep": false}) a workflow or reaction out of the weekly
         auto-clean."""
@@ -2057,6 +2073,17 @@ def finder_status(request, finder):
 
 
 @api_view(["POST"])
+def finder_stop(request, finder):
+    """Stop a TS search: every calculation of it still queued, waiting or running."""
+    jobs = ComputeJob.objects.filter(
+        options__finder=str(finder),
+        user=request.user,
+        status__in=["queued", "waiting", "running"],
+    )
+    return Response({"stopped": compute.stop_jobs(list(jobs))})
+
+
+@api_view(["POST"])
 def finder_keep_complex(request, finder):
     """The reaction complex of a search formed a bond it should not have: re-optimise it with
     that bond held apart, then released (kept held if it bonds again)."""
@@ -2081,13 +2108,17 @@ def finder_keep_complex(request, finder):
 
 class ReoptimiseSerializer(serializers.Serializer):
     which = serializers.ChoiceField(choices=["rc", "pc"])
-    xyz = serializers.CharField()
+    # an edited geometry, or one of your calculations to put in its place
+    xyz = serializers.CharField(required=False, allow_blank=True, default="")
+    job = serializers.UUIDField(required=False, allow_null=True)
 
 
 @api_view(["POST"])
 def finder_reoptimise(request, finder):
     """Optimise the reaction complex or the product complex again from a geometry the user
-    edited; the profile follows (the product's molecules are optimised again too)."""
+    edited, or replace it with one of the user's calculations (an opt + freq at the same level
+    is used as it is, anything else is optimised first); the profile follows (the product's
+    molecules are optimised again too)."""
     from . import finder as f
     from . import finder_ends
 
@@ -2101,15 +2132,50 @@ def finder_reoptimise(request, finder):
     ends_jobs = [j for j in (e["rc"], e["rc_held"], e["pc"], *e["frags"]) if j]
     if any(j.status not in ("done", "failed") for j in ends_jobs):
         raise ValidationError("The complex or the product is still being optimised.")
+    src = None
+    if d.get("job"):
+        src = ComputeJob.objects.filter(id=d["job"], user=request.user).first()
+        if src is None or not (src.result_xyz or src.input_xyz):
+            raise ValidationError({"job": "No such calculation with a structure."})
+        d["xyz"] = src.result_xyz or src.input_xyz
+    if not d["xyz"].strip():
+        raise ValidationError({"xyz": "Give an edited structure or pick a calculation."})
     try:
-        n = int(d["xyz"].strip().splitlines()[0])
-        n_old = int((old.result_xyz or old.input_xyz).strip().splitlines()[0])
+        sym, _pos = reactpath.parse_xyz(d["xyz"])
+        sym_old, _p = reactpath.parse_xyz(old.result_xyz or old.input_xyz)
     except (ValueError, IndexError) as exc:
         raise ValidationError({"xyz": "Not an XYZ structure."}) from exc
-    if n != n_old:
-        raise ValidationError({"xyz": "The edited structure has another number of atoms."})
+    if len(sym) != len(sym_old):
+        raise ValidationError({"xyz": "The structure has another number of atoms."})
+    if src is not None and sym != sym_old:
+        raise ValidationError(
+            {
+                "job": "That calculation has the same atoms in another order: the bonds of the "
+                "search would point at other atoms."
+            }  # fmt: skip
+        )
     o = old.options or {}
     base = {**f._base(o), "finder": str(finder)}
+    role = "rc_opt" if d["which"] == "rc" else "pc_opt"
+    if src is not None:
+        copy, why = finder_ends.reuse_start(
+            src.id,
+            d["xyz"],
+            {**base, "bonds": o.get("bonds") or []},
+            request.user,
+            role=role,
+            extra={"end_of": o.get("end_of", ""), "edited": True, "title_from": src.title},
+        )
+        if copy is not None:
+            copy.title = old.title
+            copy.save(update_fields=["title"])
+            f.on_finished(copy)  # as if it had just been optimised: the profile follows
+            return Response(
+                {"job": str(copy.id), "note": "Your calculation, used as it is."}, status=201
+            )
+        note = f"Optimising your calculation first: {why}."
+    else:
+        note = ""
     job = finder_ends.start_end(
         request.user,
         old.title,
@@ -2120,7 +2186,7 @@ def finder_reoptimise(request, finder):
         o.get("end_of", ""),
         edited=True,
     )
-    return Response({"job": str(job.id)}, status=201)
+    return Response({"job": str(job.id), "note": note}, status=201)
 
 
 @api_view(["GET", "POST"])
