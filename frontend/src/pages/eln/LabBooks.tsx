@@ -29,10 +29,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
-import { api, patch, post } from '../../api/client'
+import { api, patch, post, type Role } from '../../api/client'
 import type { Campaign, Experiment, ExperimentSummary, Notebook } from '../../api/modules'
 import type { Page } from '../../api/types'
-import { can, hasRole, isPiAnywhere, useApp } from '../../components/context'
+import { can, canManageMembers, contributorGroups, isPi, isPiAnywhere, ROLE_LABELS, useApp } from '../../components/context'
 import { fmt, fmtDate, fmtDateTime, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
 import { CampaignPreview, ExperimentPreview } from '../../components/Previews'
 
@@ -124,7 +124,7 @@ export default function LabBooks() {
 function ImportBook({ opened, onClose, onDone }: { opened: boolean; onClose: () => void; onDone: (id: string) => void }) {
   const { me } = useApp()
   const qc = useQueryClient()
-  const groups = (me?.memberships ?? []).filter((m) => m.role !== 'viewer')
+  const groups = contributorGroups(me)
   const [file, setFile] = useState<File | null>(null)
   const [group, setGroup] = useState<string | null>(groups[0]?.group_id ?? null)
   const [prefix, setPrefix] = useState('')
@@ -155,8 +155,8 @@ function ImportBook({ opened, onClose, onDone }: { opened: boolean; onClose: () 
 function Onboard({ opened, onClose, onDone }: { opened: boolean; onClose: () => void; onDone: (id: string) => void }) {
   const { me } = useApp()
   const qc = useQueryClient()
-  const groups = (me?.memberships ?? []).filter((m) => me?.is_staff || can(me, 'user_manager') || m.role === 'pi' || m.role === 'admin')
-  const [v, setV] = useState<{ email: string; first_name: string; last_name: string; initials: string; group: string | null; role: string; notebook_title: string; start_number: number }>({ email: '', first_name: '', last_name: '', initials: '', group: groups[0]?.group_id ?? null, role: 'member', notebook_title: '', start_number: 1 })
+  const groups = (me?.memberships ?? []).filter((m) => can(me, 'user_manager') || canManageMembers(me, m.group_id))
+  const [v, setV] = useState<{ email: string; first_name: string; last_name: string; initials: string; group: string | null; role: string; notebook_title: string; start_number: number }>({ email: '', first_name: '', last_name: '', initials: '', group: groups[0]?.group_id ?? null, role: 'student', notebook_title: '', start_number: 1 })
   // initials must be unique: checked while typing
   const check = useQuery({
     queryKey: ['check-prefix', v.initials],
@@ -212,7 +212,7 @@ function Onboard({ opened, onClose, onDone }: { opened: boolean; onClose: () => 
           </Group>
           <Group grow>
             <Select label="Group" data={groups.map((g) => ({ value: g.group_id, label: g.group_name }))} value={v.group} onChange={(g) => setV({ ...v, group: g })} />
-            <Select label="Role in the group" data={[{ value: 'member', label: 'Member (student, postdoc)' }, { value: 'viewer', label: 'Viewer' }, { value: 'pi', label: 'PI' }, { value: 'admin', label: 'Group admin' }]} value={v.role} onChange={(r) => r && setV({ ...v, role: r })} />
+            <Select label="Role in the group" data={(Object.keys(ROLE_LABELS) as Role[]).map((r) => ({ value: r, label: ROLE_LABELS[r] }))} value={v.role} onChange={(r) => r && setV({ ...v, role: r })} />
           </Group>
           <Group grow>
             <TextInput label="Lab book title" placeholder="e.g. PhD 2026–2029, Mario Rossi" value={v.notebook_title} onChange={(e) => setV({ ...v, notebook_title: e.target.value })} />
@@ -252,8 +252,8 @@ export function LabBookPage() {
   const b = nb.data
   if (!b) return null
   const isOwner = b.owner === me?.id
-  const manager = hasRole(me, b.group, 'pi') || can(me, 'user_manager')
-  const canWrite = b.can_write ?? ((isOwner || hasRole(me, b.group, 'pi')) && b.is_active)
+  const manager = isPi(me, b.group) || can(me, 'user_manager')
+  const canWrite = b.can_write ?? ((isOwner || isPi(me, b.group)) && b.is_active)
   const list = exps.data?.results ?? []
   const signed = list.filter((e) => e.is_locked).length
   return (

@@ -1,7 +1,7 @@
 """Institution → Department → Research group, with per-group roles.
 
 Instance administrators are Django staff users. Everything else is decided by the user's
-role in a research group (admin > pi > member > viewer).
+role in a research group: pi, postdoc, phd, student, technician or it.
 """
 
 from django.conf import settings
@@ -69,13 +69,28 @@ class ResearchGroup(BaseModel):
 
 
 class Role(models.TextChoices):
-    ADMIN = "admin", "Group admin"
-    PI = "pi", "Principal investigator"
-    MEMBER = "member", "Member"
-    VIEWER = "viewer", "Viewer"
+    """What a person is in a research group. The permission each role gives is decided by the
+    named predicates in `apps.orgs.permissions` (never by comparing roles), see
+    docs/project-organizer.md §1. Instance administrators (developers) are Django staff, not
+    a group role."""
+
+    PI = "pi", "PI"
+    POSTDOC = "postdoc", "PostDoc"
+    PHD = "phd", "PhD student"
+    STUDENT = "student", "Student"
+    TECHNICIAN = "technician", "Technician"
+    IT = "it", "IT technician"
 
 
-ROLE_RANK = {Role.VIEWER: 0, Role.MEMBER: 1, Role.PI: 2, Role.ADMIN: 3}
+# Read every research record of the group (lab books, campaigns, bio, calculations).
+RESEARCH_READERS = frozenset({Role.PI, Role.POSTDOC, Role.PHD})
+# Create their own records in the group (experiments, bio records, use of the inventory).
+# Students are further limited to their own projects.
+CONTRIBUTORS = frozenset({Role.PI, Role.POSTDOC, Role.PHD, Role.STUDENT})
+# See and use the group's chemicals and orders.
+INVENTORY_USERS = frozenset(CONTRIBUTORS | {Role.TECHNICIAN})
+# Add, change and remove the group's members.
+MEMBER_MANAGERS = frozenset({Role.PI, Role.IT})
 
 
 class Membership(BaseModel):
@@ -83,7 +98,7 @@ class Membership(BaseModel):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="memberships"
     )
     group = models.ForeignKey(ResearchGroup, on_delete=models.CASCADE, related_name="memberships")
-    role = models.CharField(max_length=10, choices=Role.choices, default=Role.MEMBER)
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.PHD)
 
     class Meta:
         ordering = ["group__name", "user__email"]

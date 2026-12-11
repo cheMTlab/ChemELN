@@ -8,7 +8,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.locations.models import Location
-from apps.orgs.permissions import writable_group_ids
+from apps.orgs.permissions import inventory_group_ids
 
 from . import services
 from .models import Container, ContainerStatus
@@ -102,7 +102,7 @@ def stocktake(request):
     applied = {"moved": 0, "marked_missing": 0, "restored": 0}
     skipped: list[dict] = []
     if d["apply"]:
-        writable = writable_group_ids(request.user)
+        writable = inventory_group_ids(request.user)
         staff = request.user.is_staff
         with transaction.atomic():
             for c in misplaced:

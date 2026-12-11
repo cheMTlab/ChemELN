@@ -218,7 +218,7 @@ export default function Messages() {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const role = groups.find((g) => g.group_id === group)?.role
-  const canWrite = me?.is_staff || (role && role !== 'viewer')
+  const canWrite = me?.is_staff || (!!role && ['pi', 'postdoc', 'phd', 'student'].includes(role))
   const board = useQuery({
     queryKey: ['messages', 'board', group, filter, q],
     queryFn: () => api<Page>(`/api/messages/?group=${group}${filter === 'tasks' ? '&open_tasks=1' : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
@@ -253,7 +253,7 @@ export default function Messages() {
       {canWrite ? <Card withBorder padding="sm"><Composer group={group} /></Card> : <Text size="sm" c="dimmed">You can read this board (viewer role) but not write.</Text>}
       <Stack gap="sm">
         {board.data?.results.map((m) => (
-          <MessageCard key={m.id} m={m} meId={me?.id} canModerate={role === 'pi' || role === 'admin'} open={!!open[m.id]} onToggle={() => setOpen((o) => ({ ...o, [m.id]: !o[m.id] }))} />
+          <MessageCard key={m.id} m={m} meId={me?.id} canModerate={!!me?.is_staff || role === 'pi'} open={!!open[m.id]} onToggle={() => setOpen((o) => ({ ...o, [m.id]: !o[m.id] }))} />
         ))}
         {board.data && !board.data.results.length && <Text c="dimmed" size="sm">No messages yet{filter === 'tasks' ? ' (no open tasks)' : ''}.</Text>}
       </Stack>

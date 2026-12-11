@@ -15,7 +15,7 @@ def test_pis_manage_their_places_and_delete_only_empty_ones(
     pi = make_user("pi@example.org")
     member_of(pi, "pi")
     student = make_user("st@example.org")
-    member_of(student, "member")
+    member_of(student, "phd")
     other = ResearchGroup.objects.create(department=group.department, name="Other lab")
     their_room = lab["building"].children.create(name="Lab 202", kind="room", group=other)
 

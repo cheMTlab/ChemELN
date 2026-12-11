@@ -196,17 +196,10 @@ def run_tool(name: str, args: dict, user) -> dict:
 
 
 def _experiments(user):
-    from apps.eln.models import Experiment, Notebook
-    from apps.eln.permissions import readable_notebook_filter
-    from apps.orgs.permissions import visible_group_ids
+    from apps.eln.models import Experiment
+    from apps.eln.permissions import readable_experiments
 
-    qs = Experiment.objects.select_related("owner")
-    if not user.is_staff:
-        qs = qs.filter(group__in=visible_group_ids(user)).filter(
-            Q(notebook__isnull=True)
-            | Q(notebook__in=readable_notebook_filter(Notebook.objects.all(), user))
-        )
-    return qs
+    return readable_experiments(Experiment.objects.select_related("owner"), user)
 
 
 def t_search_experiments(a, user):
@@ -325,10 +318,10 @@ def t_compound_info(a, user):
 
 def t_list_orders(a, user):
     from apps.orders.models import Order, OrderStatus
-    from apps.orgs.permissions import visible_group_ids
+    from apps.orgs.permissions import inventory_group_ids
 
     qs = (
-        Order.objects.filter(group__in=visible_group_ids(user))
+        Order.objects.filter(group__in=inventory_group_ids(user))
         if not user.is_staff
         else Order.objects.all()
     )
@@ -349,14 +342,12 @@ def t_list_orders(a, user):
 
 
 def t_screening_summary(a, user):
-    from apps.orgs.permissions import visible_group_ids
     from apps.screening import analysis
+    from apps.screening.access import readable_campaigns
     from apps.screening.models import Campaign
     from apps.screening.views import _resps, _runs, _vars
 
-    qs = Campaign.objects.filter(title__icontains=a.get("title", ""))
-    if not user.is_staff:
-        qs = qs.filter(group__in=visible_group_ids(user))
+    qs = readable_campaigns(Campaign.objects.filter(title__icontains=a.get("title", "")), user)
     c = qs.first()
     if not c:
         return {"error": "No such campaign."}

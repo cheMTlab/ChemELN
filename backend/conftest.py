@@ -66,7 +66,7 @@ def lab(db, group):
 
 @pytest.fixture
 def member_of(group):
-    def _add(user, role="member", grp=None):
+    def _add(user, role="phd", grp=None):
         return Membership.objects.create(user=user, group=grp or group, role=role)
 
     return _add

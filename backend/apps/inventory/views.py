@@ -15,7 +15,7 @@ from apps.chemistry.views import SEARCH_PARAMS, apply_structure_search
 from apps.inventory.params import uuid_param
 from apps.locations.models import Location
 from apps.orgs.models import ResearchGroup
-from apps.orgs.permissions import IsStaffOrReadOnly, writable_group_ids
+from apps.orgs.permissions import IsStaffOrReadOnly, inventory_group_ids
 
 from . import importer, labels, services
 from .models import Container, ContainerEvent, EventKind, StatusOption
@@ -118,7 +118,7 @@ class ContainerViewSet(viewsets.ModelViewSet):
         return Response({"count": len(data), "next": None, "previous": None, "results": data})
 
     def _check_write(self, container: Container):
-        if container.group_id not in writable_group_ids(self.request.user):
+        if container.group_id not in inventory_group_ids(self.request.user):
             raise PermissionDenied("Only members of the owning group can change this container.")
 
     def perform_create(self, serializer):
@@ -228,7 +228,7 @@ class ContainerViewSet(viewsets.ModelViewSet):
         d = ser.validated_data
         ids = list(dict.fromkeys(d["ids"]))
         found = {c.id: c for c in visible_containers(request.user).filter(id__in=ids)}
-        writable = writable_group_ids(request.user)
+        writable = inventory_group_ids(request.user)
         note = d.get("note", "")
         done, skipped = 0, []
         for cid in ids:
@@ -322,7 +322,7 @@ def import_containers(request):
     ser = ImportUpload(data=request.data)
     ser.is_valid(raise_exception=True)
     group = ser.validated_data["group"]
-    if group.id not in writable_group_ids(request.user):
+    if group.id not in inventory_group_ids(request.user):
         raise PermissionDenied("You are not a member of this group.")
     upload = ser.validated_data["file"]
     if upload.size > 20 * 1024 * 1024:

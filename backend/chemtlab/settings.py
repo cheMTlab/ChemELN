@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.inventory",
     "apps.orders",
     "apps.eln",
+    "apps.projects",
     "apps.screening",
     "apps.bio",
     "apps.instruments",
@@ -139,6 +140,13 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    # stable names for enums shared by several serializers (frontend types use them)
+    "ENUM_NAME_OVERRIDES": {
+        "GroupRoleEnum": "apps.orgs.models.Role",
+        "IdeaStatusEnum": "apps.projects.models.IdeaStatus",
+        "ProjectStatusEnum": "apps.eln.models.ProjectStatus",
+        "ExperimentStatusEnum": "apps.eln.models.ExperimentStatus",
+    },
 }
 
 # --- Authentication (django-allauth, headless for the React SPA) ---
@@ -210,6 +218,7 @@ CELERY_BEAT_SCHEDULE = {
     "watched-folders": {"task": "core.scan_folders", "schedule": 60},
     "backups": {"task": "core.backup_if_due", "schedule": 60 * 60},
     "calculations-autoclean": {"task": "chemistry.autoclean", "schedule": 60 * 60 * 6},
+    "project-progress": {"task": "projects.snapshot_progress", "schedule": 60 * 60 * 24},
 }
 # Lab-book and inventory backups (frequency chosen in Settings) and instrument folders
 CHEMTLAB_BACKUP_DIR = env.path("CHEMTLAB_BACKUP_DIR", default=BASE_DIR / "backups")

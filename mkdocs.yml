@@ -11,6 +11,7 @@ nav:
   - "Set-ups: single user to large company": deployment.md
   - Lab books, cloning & screening a reaction: labbooks.md
   - Lab notebook (ELN): eln.md
+  - Project Organizer: project-organizer.md
   - Reaction screening: screening.md
   - Biology, plates & assays: bio.md
   - Instruments & spectra: instruments.md
@@ -28,6 +29,7 @@ nav:
   - Roadmap:
       - "Public roadmap": roadmap.md
       - "M4 Screening & optimization": roadmap/m4-optimization.md
+      - "Project Organizer: design": roadmap/project-organizer-design.md
 markdown_extensions:
   - admonition
   - tables

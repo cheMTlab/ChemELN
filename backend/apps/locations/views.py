@@ -5,8 +5,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.accounts.models import Capability
 from apps.inventory.params import uuid_param
-from apps.orgs.models import Role
-from apps.orgs.permissions import has_group_role
+from apps.orgs.permissions import is_pi
 
 from .models import PATH_SEPARATOR, Location
 from .serializers import LocationSerializer
@@ -24,7 +23,7 @@ def can_manage(user, group) -> bool:
     """Shared locations: location admins only. Group locations: that group's PI/admin too."""
     if is_location_admin(user):
         return True
-    return group is not None and has_group_role(user, group, Role.PI)
+    return group is not None and is_pi(user, group)
 
 
 @extend_schema(

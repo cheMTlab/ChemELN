@@ -11,7 +11,7 @@ from rest_framework.response import Response
 
 from apps.accounts.models import Capability
 from apps.chemistry.models import Compound
-from apps.orgs.permissions import GroupScopedPermission, visible_group_ids, writable_group_ids
+from apps.orgs.permissions import GroupScopedPermission, contributor_group_ids
 
 from . import plates, sequence
 from .models import Assay, BioSample, Oligo, Plasmid, Plate, Strain, Well
@@ -30,7 +30,7 @@ from .serializers import (
 def _visible(qs, user, biosafety=False):
     if user.is_staff or (biosafety and user.has_capability(Capability.BIOSAFETY_OFFICER)):
         return qs
-    return qs.filter(group__in=visible_group_ids(user))
+    return qs.filter(group__in=contributor_group_ids(user))
 
 
 class BioGroupPermission(GroupScopedPermission):
@@ -201,7 +201,7 @@ class PlateViewSet(_GroupViewSet):
 
     def _writable(self):
         plate = self.get_object()
-        if plate.group_id not in writable_group_ids(self.request.user):
+        if plate.group_id not in contributor_group_ids(self.request.user):
             raise PermissionDenied("You cannot change this plate.")
         return plate
 
@@ -351,7 +351,7 @@ class WellViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = Well.objects.select_related("plate", "compound", "strain", "plasmid")
         if not self.request.user.is_staff:
-            qs = qs.filter(plate__group__in=visible_group_ids(self.request.user))
+            qs = qs.filter(plate__group__in=contributor_group_ids(self.request.user))
         if p := self.request.query_params.get("plate"):
             qs = qs.filter(plate=p)
         return qs

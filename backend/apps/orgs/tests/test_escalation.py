@@ -1,4 +1,4 @@
-"""Privilege boundaries: user managers vs administrators, PIs vs group admins."""
+"""Privilege boundaries: user managers vs administrators, IT technicians vs PIs."""
 
 import pytest
 
@@ -24,25 +24,25 @@ def test_user_manager_cannot_take_over_an_administrator(api, make_user):
     assert api.patch(f"/api/users/{admin.id}/", {"job_title": "IT"}).status_code == 200
 
 
-def test_pi_cannot_demote_or_remove_group_admin(api, make_user, member_of, group):
-    pi = make_user("pi@example.org")
+def test_it_technician_cannot_demote_or_remove_pi(api, make_user, member_of, group):
+    it = make_user("it@example.org")
     boss = make_user("boss@example.org")
-    member_of(pi, "pi")
-    admin_m = member_of(boss, "admin")
+    member_of(it, "it")
+    pi_m = member_of(boss, "pi")
     url = f"/api/groups/{group.id}/members/"
-    api.force_authenticate(pi)
-    assert api.patch(f"{url}{admin_m.id}/", {"role": "member"}).status_code == 403
-    assert api.delete(f"{url}{admin_m.id}/").status_code == 403
+    api.force_authenticate(it)
+    assert api.patch(f"{url}{pi_m.id}/", {"role": "phd"}).status_code == 403
+    assert api.delete(f"{url}{pi_m.id}/").status_code == 403
     # re-adding by email would also change the role
-    r = api.post(url, {"user_email": "boss@example.org", "role": "viewer"})
+    r = api.post(url, {"user_email": "boss@example.org", "role": "student"})
     assert r.status_code == 403
-    admin_m.refresh_from_db()
-    assert admin_m.role == "admin"
-    # the PI still manages ordinary members
+    pi_m.refresh_from_db()
+    assert pi_m.role == "pi"
+    # the IT technician still manages ordinary members
     make_user("new@example.org")
-    assert api.post(url, {"user_email": "new@example.org", "role": "member"}).status_code == 201
-    # a group admin can change another admin
+    assert api.post(url, {"user_email": "new@example.org", "role": "phd"}).status_code == 201
+    # a PI can change another PI
     api.force_authenticate(boss)
     other = make_user("other@example.org")
-    m2 = member_of(other, "admin")
-    assert api.patch(f"{url}{m2.id}/", {"role": "pi"}).status_code == 200
+    m2 = member_of(other, "pi")
+    assert api.patch(f"{url}{m2.id}/", {"role": "postdoc"}).status_code == 200
