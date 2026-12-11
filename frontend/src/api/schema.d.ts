@@ -1088,9 +1088,28 @@ export interface paths {
         put?: never;
         /**
          * @description Optimise the reaction complex or the product complex again from a geometry the user
-         *     edited; the profile follows (the product's molecules are optimised again too).
+         *     edited, or replace it with one of the user's calculations (an opt + freq at the same level
+         *     is used as it is, anything else is optimised first); the profile follows (the product's
+         *     molecules are optimised again too).
          */
         post: operations["chem_ts_finder_reoptimise_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/ts-finder/{finder}/stop/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stop a TS search: every calculation of it still queued, waiting or running. */
+        post: operations["chem_ts_finder_stop_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1362,6 +1381,26 @@ export interface paths {
         put?: never;
         /** @description Out of the bin (with its workflow). */
         post: operations["compute_jobs_restore_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute-jobs/{id}/stop/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Stop a queued or running calculation, and the later steps of its workflow that
+         *     wait for it.
+         */
+        post: operations["compute_jobs_stop_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14623,6 +14662,26 @@ export interface operations {
             };
         };
     };
+    chem_ts_finder_stop_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_workflows_create: {
         parameters: {
             query?: never;
@@ -15196,6 +15255,33 @@ export interface operations {
         };
     };
     compute_jobs_restore_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputeJobRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ComputeJobRequest"];
+                "multipart/form-data": components["schemas"]["ComputeJobRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeJob"];
+                };
+            };
+        };
+    };
+    compute_jobs_stop_create: {
         parameters: {
             query?: never;
             header?: never;
