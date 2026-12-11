@@ -12,6 +12,7 @@ import type { Page } from '../../api/types'
 import { whileBusy } from './polling'
 import { useApp } from '../../components/context'
 import { notifyError, notifyOk } from '../../components/pickers'
+import EnergyScheme from './EnergyScheme'
 import ReactionProfile from './ReactionProfile'
 import { type Reactant, ReactantCard, useGeometry } from './ReactionBuilder'
 import { type Mol, type Move, NO_MOVE, parseXyzMol, pairChanges, type Pair, placeBeside, placeForPairs, RADII, moveFragments, splitPieces, toXyz, type Vec } from './rxngeom'
@@ -81,6 +82,9 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const [hand, setHand] = useState<Vec[] | null>(null)
   const [frag, setFrag] = useState('0')
   const [highSpin, setHighSpin] = useState(false)
+  // the first excited singlet instead of the ground state (excited-state g-xTB, ΔSCF)
+  const [excited, setExcited] = useState(false)
+  const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ gxtb?: boolean }>('/api/chem/compute/availability/') })
   const [taps, setTaps] = useState<number[]>([])
   const [d0, setD0] = useState(3.2)
   const [deg, setDeg] = useState(0)
@@ -182,6 +186,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   // radicals that meet pair their electrons when the bond forms: low spin unless asked
   const unpaired = partners.reduce((m, g) => m + g.mult - 1, 0)
   const mult = highSpin ? unpaired + 1 : (unpaired % 2) + 1
+  const s1Possible = mult === 1 && start !== 'pair'
+  const s1 = excited && s1Possible
   const nudge = (k: keyof Move, v: number) => setMoves((ms) => pieces.map((_, i) => { const m = ms[i] ?? NO_MOVE; return i === Number(frag) ? { ...m, [k]: m[k] + v } : m }))
   const label = (i: number) => (structure ? `${structure.sym[i]}${i + 1}` : '')
   const ready = !!xyz && taps.length >= minTaps && (isPairs ? taps.length % 2 === 0 : taps.length === 4)
@@ -200,7 +206,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
         : `Scan ${pairs.length > 1 ? 'together: ' : ''}${pairs.map((_, k) => describe(k)).join('; ')}. Then optimise the TS at the top, check it, and follow it down to the reaction complex and the product.`
 
   const run = useMutation({
-    mutationFn: () => post<{ finder: string }>('/api/chem/ts-finder/', {
+    mutationFn: () => post<{ finder: string; note?: string }>('/api/chem/ts-finder/', {
       title: title || (start === 'pair' ? `${ga.label} + ${gb.label}` : ga.label || 'Reaction'),
       complex_xyz: xyz,
       reactants: start === 'pair' ? partners.map((g) => ({ xyz: g.xyz, charge: g.charge, multiplicity: g.mult, label: g.label, smiles: g.smiles, keep_conformations: g.keep })) : [],
@@ -214,12 +220,14 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       // an inversion: an odd number of points, so the planar one is among them
       steps: approach === 'dihedral' ? pointsFor(Number(rotStep)) : inversion ? 21 : 20,
       ...(approach === 'dihedral' ? { direction: rotDir } : {}),
-      charge, multiplicity: mult, solvent: solvent ?? '',
+      charge, multiplicity: mult, solvent: solvent ?? '', ...(s1 ? { state: 'S1' } : {}),
       ...(grid ? { grid } : {}),
       depth: prefs.depth, on_bonded: prefs.on_bonded,
       follow_atoms: follow,
+      // the calculation the structure came from: an optimisation at this level is not repeated
+      ...((start === 'single' || start === 'complex') && ra.source === 'job' && ra.jobId ? { start_job: ra.jobId } : {}),
     }),
-    onSuccess: (r) => { setFinder(r.finder); setActive(3); notifyOk('Looking for the TS…'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
+    onSuccess: (r) => { setFinder(r.finder); setActive(3); notifyOk(r.note ? `Looking for the TS… ${r.note}` : 'Looking for the TS…'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
 
@@ -373,6 +381,13 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
               )}
               {gridOk && <GridOption on={useGrid} setOn={setUseGrid} n={gridN} setN={setGridN} />}
               <Text size="sm" c="dimmed">Charge {charge}, multiplicity {mult}{mult > 1 ? ' (open shell, spin-polarised)' : ''}{unpaired >= 2 && !highSpin ? `: the ${unpaired} unpaired electrons pair up as the bond forms (two radicals coupling give a singlet)` : ''}</Text>
+              {s1Possible && (
+                <Switch size="sm" checked={s1} disabled={!avail.data?.gxtb} onChange={(e) => setExcited(e.currentTarget.checked)}
+                  label="Search on the first excited singlet, S₁ (photochemistry from S₁, e.g. when the T₁ biradical is unstable)"
+                  description={avail.data?.gxtb
+                    ? 'Every calculation runs on S₁ (HOMO→LUMO, ΔSCF with excited-state g-xTB). Frequencies come from a numerical S₁ Hessian: allow several minutes per structure.'
+                    : 'Needs excited-state g-xTB (xtb_ST-gxtb), which is not installed on this server.'} />
+              )}
               {unpaired >= 2 && <Switch size="sm" checked={highSpin} onChange={(e) => setHighSpin(e.currentTarget.checked)} label={`Keep all ${unpaired} unpaired electrons parallel (multiplicity ${unpaired + 1}, e.g. triplet O₂ or a triplet carbene)`} />}
             </Stack>
           </SimpleGrid>
@@ -405,6 +420,12 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
           ) : <FinderProgress finder={finder} onRerun={setFinder} onNew={() => { setFinder(null); setActive(0); setTaps([]); setEnds({}); setFollow([]); setPickFollow(false) }} />}
         </Stepper.Step>
       </Stepper>
+      <Accordion variant="contained" radius="lg">
+        <Accordion.Item value="scheme">
+          <Accordion.Control icon={<IconMathFunction size={18} />}>Energy scheme from your calculations</Accordion.Control>
+          <Accordion.Panel><EnergyScheme jobs={jobs} /></Accordion.Panel>
+        </Accordion.Item>
+      </Accordion>
     </Stack>
   )
 }
@@ -415,7 +436,7 @@ type PairState = { atoms: number[]; change: string; distance: number }
 type Check = { rc_bonded: PairState[]; rc_bonded_before: PairState[]; intermediate: PairState[]; extra_rc: { atoms: number[]; change: string }[]; extra_pc: { atoms: number[]; change: string }[]; pc_fragments: number | null }
 type Ends = { rc_job: string | null; pc_job: string | null; rc_note: string; pc_note: string; rc_edited: boolean; pc_edited: boolean; running: boolean; from: string | null }
 type Status = {
-  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string; irc_rc?: string; irc_pc?: string; products?: string[] }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null; pc_from?: string | null
+  stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string; irc_rc?: string; irc_pc?: string; products?: string[] }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null; pc_from?: string | null; one_molecule?: boolean
   rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null
   ends?: Ends | null; irc?: { agrees: boolean; note: string } | null; rotation?: Rotation | null; caution?: string
   check?: Check | null; rc_fix?: { status: 'running' | 'done' | 'failed'; note?: string; auto?: boolean } | null; next_step?: NextStep | null
@@ -494,9 +515,10 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const tsBad = !!geo.ts && !!q.data?.complete && !q.data?.ts_ok
   const ends = q.data?.ends
   const products = q.data?.geometries.products ?? []
-  const FROM: Record<string, string> = { held: ' (held apart)', scan: ' (start of the scan, not optimised)', irc: ' (from the IRC)' }
+  const FROM: Record<string, string> = { held: ' (held apart)', scan: ' (start of the scan, not optimised)', irc: ' (from the IRC)', reused: ' (your optimisation, used as it is)' }
   const inv = req?.approach === 'inversion'
-  const rcLabel = placed ? `${inv ? 'Pyramid' : 'Reaction complex'} (as placed, not optimised)` : `${inv ? 'Pyramid' : 'Reaction complex'}${FROM[q.data?.rc_from ?? ''] ?? ''}`
+  const startName = inv ? 'Pyramid' : q.data?.one_molecule ? 'Starting structure' : 'Reaction complex'
+  const rcLabel = placed ? `${startName} (as placed, not optimised)` : `${startName}${FROM[q.data?.rc_from ?? ''] ?? ''}`
   const pcLabel = `${inv ? 'Inverted pyramid' : products.length ? 'Product complex' : 'Product'}${q.data?.pc_from === 'scan' ? ' (lowest scan point, not optimised)' : q.data?.pc_from === 'irc' ? ' (from the IRC)' : ''}`
   const canEdit = !!ends && !ends.running && !!q.data?.complete && !!onRerun
   const tsLabel = tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : 'Transition state'
@@ -527,6 +549,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
           {tsB.imaginary === 1 && !tsB.note ? `Transition state found: one imaginary mode at ${Math.abs(tsB.imaginary_freqs[0] ?? 0).toFixed(0)}i cm⁻¹.` : tsB.note || 'The TS search did not give a clean saddle point.'}
         </Alert>
       )}
+      {req?.state === 'S1' && <Alert color="grape" radius="lg" title="On the first excited singlet, S₁">Every structure, the scan and the TS are on S₁ (HOMO→LUMO, ΔSCF with excited-state g-xTB), and the energies in the profile are S₁ energies. A calculation that fell back to S₀ stops with that message: near a conical intersection S₁ has no separate minimum at this level.</Alert>}
       {q.data?.caution && tsB?.status === 'done' && <Alert color="yellow" radius="lg" title="How far to trust this barrier">{q.data.caution}</Alert>}
       {rotation && (
         <RotationResult rot={rotation} tsXyz={geo.ts} g98={ts.data?.files?.['normal-modes.g98.out']} tsFreq={tsB?.imaginary_freqs[0]} tsOk={!!q.data?.ts_ok}
@@ -621,7 +644,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       </Group>
       {req && onRerun && (
         <Collapse in={editing}>
-          <RerunForm key={next ? `next-${next.job}` : scanPoint?.xyz ?? 'plain'} finder={finder} req={req} geometries={q.data?.geometries ?? {}} scanPoint={next ? null : scanPoint} next={next}
+          <RerunForm key={next ? `next-${next.job}` : scanPoint?.xyz ?? 'plain'} finder={finder} req={req} geometries={q.data?.geometries ?? {}} scanPoint={next ? null : scanPoint} next={next} oneMolecule={!!q.data?.one_molecule}
             onStarted={(f) => { setEditing(false); setNext(null); onRerun(f) }} />
         </Collapse>
       )}

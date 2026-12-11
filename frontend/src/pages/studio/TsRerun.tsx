@@ -23,6 +23,8 @@ export type FinderRequest = {
   bonds: number[][]; reactants: { xyz: string; charge: number; multiplicity: number; label: string; smiles: string; status: string }[]
   approach: Approach; atoms: number[]; pairs?: ScanPair[]; scan_start?: number | null; scan_end?: number | null; steps?: number; direction?: Direction
   grid?: number | null; depth?: Depth; on_bonded?: OnBonded; follow_atoms?: number[]
+  // '' the ground state of the multiplicity, 'S1' the first excited singlet
+  state?: '' | 'S1'
 }
 export type Geometries = { ts?: string; rc?: string; pc?: string }
 export const SOLVENTS = ['acetonitrile', 'water', 'methanol', 'dmso', 'dmf', 'ch2cl2', 'chcl3', 'thf', 'toluene', 'benzene', 'hexane']
@@ -55,6 +57,7 @@ function directBody(req: FinderRequest, xyz: string, title: string, pairs: Pair[
     reference_xyz: req.complex_xyz,
     ...(req.depth ? { depth: req.depth } : {}), ...(req.on_bonded ? { on_bonded: req.on_bonded } : {}),
     follow_atoms: req.follow_atoms ?? [],
+    ...(req.state === 'S1' ? { state: 'S1' } : {}),
     ...extra,
   }
 }
@@ -265,7 +268,7 @@ export function SearchSettings({ prefs, setPrefs, nAtoms, grid, direct }: { pref
  * 3D and can be edited as when the search was set up: tap the bonds that form or break, move a
  * piece by hand, bring two pieces to a distance. Finished reactants are reused when nothing that
  * changes them was touched. */
-export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted }: { finder: string; req: FinderRequest; geometries: Geometries; scanPoint?: { xyz: string; label: string } | null; next?: NextStep | null; onStarted: (finder: string) => void }) {
+export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecule, onStarted }: { finder: string; req: FinderRequest; geometries: Geometries; scanPoint?: { xyz: string; label: string } | null; next?: NextStep | null; oneMolecule?: boolean; onStarted: (finder: string) => void }) {
   const qc = useQueryClient()
   const [title, setTitle] = useState(next ? `${req.title} (next step)` : `${req.title} (re-run)`)
   const [method, setMethod] = useState<'gfn2' | 'gfn1'>(req.method)
@@ -289,9 +292,16 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
   // where the pieces were left in the full-page viewer (the buttons' moves come on top)
   const [hand, setHand] = useState<Vec[] | null>(null)
   const [piece, setPiece] = useState(0)
-  const [mode, setMode] = useState<'move' | 'bonds' | 'follow'>('move')
+  // the next step starts by picking its bonds (moving pieces comes second)
+  const [mode, setMode] = useState<'move' | 'bonds' | 'follow'>(next ? 'bonds' : 'move')
   const [follow, setFollow] = useState<number[]>(() => (next ? [] : req.follow_atoms ?? []))
   const [taps, setTaps] = useState<number[]>(() => (next ? next.pairs.flat() : four ? req.atoms.slice(0, 4) : requestPairs(req).flat()))
+  // the product chosen by hand as the start of a new step: its bonds are new ones, to tap
+  const [lastFrom, setLastFrom] = useState(from)
+  if (from !== lastFrom) {
+    setLastFrom(from)
+    if (from === 'pc' && !next) { setTaps([]); setMode('bonds') }
+  }
   const [ranges, setRanges] = useState<Record<number, { start?: number | ''; end?: number | '' }>>(() => (next ? {} :
     Object.fromEntries((req.pairs?.length ? req.pairs : [{ atoms: req.atoms, start: req.scan_start, end: req.scan_end }]).map((p, k) => [k, { start: p.start ?? '', end: p.end ?? '' }]))))
   const [useGrid, setUseGrid] = useState(!!req.grid && !next)
@@ -345,6 +355,8 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
         reuse_from: reuse && canReuse ? finder : null,
         depth: prefs.depth, on_bonded: prefs.on_bonded,
         follow_atoms: follow,
+        // the same electronic state (S1 stays S1; the next step from a product too)
+        ...(req.state === 'S1' && mult === 1 ? { state: 'S1' } : {}),
         // a guess from this search keeps its scan and ends, unless the level changed
         ...(direct ? { rerun_of: levelChanged ? null : finder } : {}),
       }
@@ -375,7 +387,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
           onChange={(v) => setFrom(v as From)}
           data={[
             { value: 'original', label: 'Original geometry' },
-            { value: 'rc', label: req.approach === 'inversion' ? 'Pyramid found' : 'Reaction complex found', disabled: !geometries.rc },
+            { value: 'rc', label: req.approach === 'inversion' ? 'Pyramid found' : oneMolecule ? 'Starting structure (optimised)' : 'Reaction complex found', disabled: !geometries.rc },
             { value: 'ts', label: 'TS found (refine it)', disabled: !geometries.ts },
             ...(geometries.pc && req.approach !== 'inversion' ? [{ value: 'pc', label: next?.intermediate ? 'Intermediate found (next step)' : 'Product found (next step)' }] : []),
             ...(scanPoint ? [{ value: 'scan', label: `The ${scanPoint.label}` }] : []),
@@ -478,8 +490,8 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, onStarted 
             label={canReuse ? 'Reuse the finished reactant calculations (faster)' : 'Reactants are recalculated (level, solvent, charge or spin changed)'} />
         )}
         <Group justify="space-between">
-          <Text size="xs" c="dimmed">{edited ? 'Geometry edited.' : ''}{bondsChanged ? ' Bonds changed.' : ''}</Text>
-          <Button loading={run.isPending} disabled={!ready} leftSection={<IconRefresh size={16} />} onClick={() => run.mutate()}>Re-run the search</Button>
+          <Text size="xs" c="dimmed">{edited ? 'Geometry edited.' : ''}{bondsChanged && !onward ? ' Bonds changed.' : ''}{onward && !ready ? 'Tap two atoms for each bond that forms or breaks in the next step.' : ''}</Text>
+          <Button loading={run.isPending} disabled={!ready} leftSection={<IconRefresh size={16} />} onClick={() => run.mutate()}>{onward ? 'Start the next search' : 'Re-run the search'}</Button>
         </Group>
       </Stack>
     </Card>

@@ -47,6 +47,82 @@ def _formed(sym, pos, a: int, b: int) -> bool:
 # --- starting the two ends ------------------------------------------------------------------
 
 
+LEVEL_KEYS = ("method", "solvent", "charge", "multiplicity", "state")
+
+
+def one_molecule(xyz: str) -> bool:
+    """A single molecule (one connected piece): its reaction starts from the molecule itself,
+    not from a complex of two partners."""
+    try:
+        sym, pos = reactpath.parse_xyz(xyz)
+    except (ValueError, IndexError):
+        return False
+    return len(sym) > 0 and len(reactpath.fragments(sym, pos)) == 1
+
+
+def rc_label(job: ComputeJob | None, inversion: bool = False) -> str:
+    if inversion:
+        return "pyramid"
+    xyz = (job.result_xyz or job.input_xyz) if job else ""
+    if xyz and one_molecule(xyz):
+        return "starting structure"
+    held = bool(job) and (job.options or {}).get("role") == "rc_held"
+    return "reaction complex" + (" (held apart)" if held else "")
+
+
+def _same_geometry(a: str, b: str, tol: float = 0.02) -> bool:
+    try:
+        sa, pa = reactpath.parse_xyz(a)
+        sb, pb = reactpath.parse_xyz(b)
+    except (ValueError, IndexError):
+        return False
+    return sa == sb and all(math.dist(p, q) < tol for p, q in zip(pa, pb, strict=True))
+
+
+def reuse_start(job_id, xyz: str, base: dict, user) -> tuple[ComputeJob | None, str]:
+    """The structure a search starts from, already optimised with frequencies at the same level
+    (an earlier calculation): copied as the search's starting structure, not recomputed.
+    Returns (the copy, "") or (None, why it cannot be reused)."""
+    import uuid
+
+    src = ComputeJob.objects.filter(id=job_id, user=user).first()
+    if src is None or src.status != "done" or src.kind != "xtb_hess" or not src.result_xyz:
+        return None, "not a finished optimisation with frequencies"
+    if (src.results or {}).get("imaginary"):
+        return None, "it has an imaginary frequency (not a minimum)"
+    so = src.options or {}
+
+    def norm(o, k):
+        v = o.get(k)
+        if k in ("charge",):
+            return int(v or 0)
+        if k == "multiplicity":
+            return int(v or 1)
+        if k == "method":
+            return v or "gfn2"
+        return v or ""
+
+    if any(norm(so, k) != norm(base, k) for k in LEVEL_KEYS):
+        return None, "it was computed at another level (method, solvent, charge, spin or state)"
+    if not _same_geometry(src.result_xyz, xyz):
+        return None, "the structure was changed after it was optimised"
+    src.pk = None
+    src.id = uuid.uuid4()
+    src.workflow = uuid.uuid4()
+    src.parent = None
+    src.step = 0
+    src.options = {
+        **so,
+        **{k: v for k, v in base.items() if k not in LEVEL_KEYS},
+        "role": "rc_opt",
+        "independent": True,
+        "bonds": base.get("bonds") or [],
+        "reused_start": str(job_id),
+    }
+    src.save(force_insert=True)
+    return src, ""
+
+
 def start_ends(scan: ComputeJob) -> None:
     """Optimise the first point of the scan as the complex and its product point as the
     product complex (each once per scan)."""
@@ -70,10 +146,20 @@ def start_ends(scan: ComputeJob) -> None:
             frames[0]["xyz"], atoms, int(o.get("charge", 0))
         ):
             pc_xyz, pc_extra = fi.mirror(frames[0]["xyz"], atoms), {"mirror": True}
+    # one molecule: its starting structure is the molecule as given, optimised (opt + freq), not
+    # the first scan point; a structure already optimised at this level is not recomputed
+    rc_xyz = frames[0]["xyz"]
+    if not o.get("inversion") and scan.input_xyz and one_molecule(scan.input_xyz):
+        rc_xyz = scan.input_xyz
+    have_rc = ComputeJob.objects.filter(
+        options__finder=o.get("finder"), options__role="rc_opt", user=scan.user
+    ).exists()
     for role, xyz, extra in (
-        ("rc_opt", frames[0]["xyz"], None),
+        ("rc_opt", rc_xyz, None),
         ("pc_opt", pc_xyz, pc_extra),
     ):
+        if role == "rc_opt" and have_rc:
+            continue
         start_end(scan.user, scan.title, _base(o), role, xyz, bonds, str(scan.id), extra=extra)
     scan.options = {**o, "_ends_started": True}
     scan.save(update_fields=["options"])
@@ -346,13 +432,10 @@ def build_profile(finder: str, user) -> Mechanism | None:
         )
     inversion = bool(((rc or pc).options or {}).get("inversion"))
     if rc is not None:
-        held = (rc.options or {}).get("role") == "rc_held"
         species.append(
             {
                 "id": "rc",
-                "label": "pyramid"
-                if inversion
-                else "reaction complex" + (" (held apart)" if held else ""),
+                "label": rc_label(rc, inversion),
                 "kind": "int",
                 "terms": [{"job": str(rc.id), "coef": 1}],
             }
