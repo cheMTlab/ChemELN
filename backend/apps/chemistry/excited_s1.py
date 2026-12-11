@@ -29,6 +29,7 @@ from . import gxtb
 
 OCC_S1 = gxtb.occupations("S1", "HL")  # HOMO → LUMO, broken-symmetry open-shell singlet
 STEP = 0.005  # Å: finite-difference displacement for the Hessian
+SCF_FAIL = "SCF not converged"
 BOHR = 0.529177210903
 AU_TO_CM = 5140.4871  # sqrt(Eh / (bohr² amu)) in cm⁻¹
 COLLAPSED_EV = gxtb.COLLAPSED_EV
@@ -100,7 +101,21 @@ class Runner:
     def s1(self, geom: str, extra: list[str]) -> subprocess.CompletedProcess:
         self.s0(geom)
         (self.cwd / ".OCC").write_text(OCC_S1, encoding="utf-8")
-        return self._run(geom, [*extra, "--mom", ".OCC"])
+        p = self._run(geom, [*extra, "--mom", ".OCC"])
+        # an optimisation whose S1 SCF stopped converging on the way (the ΔSCF orbitals
+        # drifted): start again from its last geometry, with fresh S0 → S1 orbitals there
+        last = self.cwd / "xtblast.xyz"
+        for _retry in range(2):
+            if not (p.returncode and "--opt" in extra and SCF_FAIL in (p.stdout or "")):
+                break
+            if not last.exists():
+                break
+            (self.cwd / geom).write_text(last.read_text(encoding="utf-8"), encoding="utf-8")
+            last.unlink()
+            self.s0(geom)
+            (self.cwd / ".OCC").write_text(OCC_S1, encoding="utf-8")
+            p = self._run(geom, [*extra, "--mom", ".OCC"])
+        return p
 
     def check(self, geom: str, e_s1: float | None) -> str:
         """S0 at the final geometry: an S1 this close has fallen back to the ground state."""

@@ -157,3 +157,27 @@ def test_numerical_frequencies_of_a_diatomic():
     assert len(nonzero) == 1
     assert nonzero[0] == pytest.approx(np.sqrt(k / 0.504) * excited_s1.AU_TO_CM, rel=1e-3)
     assert abs(modes[0, -1]) == pytest.approx(abs(modes[3, -1]))
+
+
+def test_an_s1_optimisation_that_loses_its_scf_starts_again_from_its_last_geometry(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(gxtb, "binary", lambda: "/opt/gxtb")
+    monkeypatch.setattr(gxtb, "param", lambda: "/opt/gxtb.toml")
+    (tmp_path / "input.xyz").write_text("1\nstart\nH 0 0 0\n")
+    opts = []
+
+    def fake(cmd, **kw):
+        if "--mom" not in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "  | TOTAL ENERGY  -114.510000 Eh |\n", "")
+        opts.append((tmp_path / "input.xyz").read_text())
+        if len(opts) == 1:  # the first try stops half way
+            (tmp_path / "xtblast.xyz").write_text("1\nhalf way\nH 0 0 0.5\n")
+            return subprocess.CompletedProcess(cmd, 128, "SCF not converged in 250 cycles\n", "")
+        (tmp_path / "xtbopt.xyz").write_text("1\ndone\nH 0 0 0.6\n")
+        return subprocess.CompletedProcess(cmd, 0, "  | TOTAL ENERGY  -114.380000 Eh |\n", "")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    p = excited_s1.run(["/opt/xtb", "input.xyz", "--opt", "normal"], {"cwd": tmp_path})
+    assert p.returncode == 0 and len(opts) == 2
+    assert "half way" in opts[1]  # the second try starts where the first one stopped
