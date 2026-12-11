@@ -118,3 +118,41 @@ def test_a_rerun_uses_the_ends_of_its_search(make_user):
     )  # fmt: skip
     e = finder_ends.ends("f-b", u)
     assert e["rc"] == rc and e["from"] == "parent"
+
+
+def test_an_end_can_be_replaced_by_one_of_your_calculations(api, make_user, monkeypatch):
+    user = make_user()
+    api.force_authenticate(user)
+    fid, scan = start(api, monkeypatch, depth="quick")
+    finish_scan(scan)
+    finish(ComputeJob.objects.get(options__finder=fid, options__role="ts"),
+           energy_eh=-9.98, result_xyz=xyz(-2.4), results={"imaginary": 1})  # fmt: skip
+    finish_ends(fid)
+    st = api.get(f"/api/chem/ts-finder/{fid}/").json()
+    mech_id = st["mechanism"]
+    o = ComputeJob.objects.get(id=st["ends"]["pc_job"]).options
+    level = {k: o[k] for k in ("method", "charge", "multiplicity") if k in o}
+    mine = ComputeJob.objects.create(
+        user=user, kind="xtb_hess", status="done", title="my product", input_xyz=xyz(-1.8),
+        result_xyz=xyz(-1.8), energy_eh=-10.5, results={"imaginary": 0}, options=level,
+    )  # fmt: skip
+    r = api.post(f"/api/chem/ts-finder/{fid}/reoptimise/",
+                 {"which": "pc", "job": str(mine.id)}, format="json")  # fmt: skip
+    assert r.status_code == 201 and "used as it is" in r.json()["note"]
+    copy = ComputeJob.objects.get(id=r.json()["job"])
+    assert copy.status == "done" and copy.options["role"] == "pc_opt" and copy.id != mine.id
+    st = api.get(f"/api/chem/ts-finder/{fid}/").json()
+    assert st["ends"]["pc_job"] == str(copy.id) and st["geometries"]["pc"] == xyz(-1.8)
+    mech = Mechanism.objects.get(id=mech_id)
+    pc_term = next(x for x in mech.data["species"] if x["id"] == "pc")["terms"][0]["job"]
+    assert pc_term == str(copy.id)
+    # another level: optimised first
+    other = ComputeJob.objects.create(
+        user=user, kind="xtb_opt", status="done", input_xyz=xyz(-1.9), result_xyz=xyz(-1.9),
+        energy_eh=-10.4, options={**level, "solvent": "water"},
+    )  # fmt: skip
+    r = api.post(f"/api/chem/ts-finder/{fid}/reoptimise/",
+                 {"which": "rc", "job": str(other.id)}, format="json")  # fmt: skip
+    assert r.status_code == 201 and "Optimising your calculation first" in r.json()["note"]
+    job = ComputeJob.objects.get(id=r.json()["job"])
+    assert job.status != "done" and job.input_xyz == xyz(-1.9) and job.options["role"] == "rc_opt"

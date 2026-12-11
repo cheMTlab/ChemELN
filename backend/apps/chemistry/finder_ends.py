@@ -79,7 +79,9 @@ def _same_geometry(a: str, b: str, tol: float = 0.02) -> bool:
     return sa == sb and all(math.dist(p, q) < tol for p, q in zip(pa, pb, strict=True))
 
 
-def reuse_start(job_id, xyz: str, base: dict, user) -> tuple[ComputeJob | None, str]:
+def reuse_start(
+    job_id, xyz: str, base: dict, user, role: str = "rc_opt", extra: dict | None = None
+) -> tuple[ComputeJob | None, str]:
     """The structure a search starts from, already optimised with frequencies at the same level
     (an earlier calculation): copied as the search's starting structure, not recomputed.
     Returns (the copy, "") or (None, why it cannot be reused)."""
@@ -114,10 +116,11 @@ def reuse_start(job_id, xyz: str, base: dict, user) -> tuple[ComputeJob | None, 
     src.options = {
         **so,
         **{k: v for k, v in base.items() if k not in LEVEL_KEYS},
-        "role": "rc_opt",
+        "role": role,
         "independent": True,
         "bonds": base.get("bonds") or [],
         "reused_start": str(job_id),
+        **(extra or {}),
     }
     src.save(force_insert=True)
     return src, ""
