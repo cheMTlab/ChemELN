@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 
 from django.conf import settings
-from django.db import close_old_connections, transaction
+from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
 
 SCF_RESCUE = ["--etemp", "2000", "--iterations", "1000"]
@@ -1169,10 +1169,18 @@ def _stereo_check(job) -> None:
         job.results["stereo_check"] = res
 
 
+def _fresh_connections() -> None:
+    """Drop stale database connections in a worker or thread. Not inside a transaction: there
+    (tests running jobs inline) closing would end the transaction itself, and PostgreSQL then
+    reports "the connection is closed"."""
+    if not connection.in_atomic_block:
+        close_old_connections()
+
+
 def run_job(job_id) -> None:
     from .models import ComputeJob
 
-    close_old_connections()
+    _fresh_connections()
     job = ComputeJob.objects.get(pk=job_id)
     if job.status != "queued":
         return
@@ -1315,7 +1323,7 @@ def run_job(job_id) -> None:
                 continue_profile(job)
             except Exception:  # noqa: BLE001, S110
                 pass
-        close_old_connections()
+        _fresh_connections()
 
 
 MAX_PARALLEL = int(os.environ.get("CHEMTLAB_MAX_PARALLEL_JOBS", "2"))
