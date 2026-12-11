@@ -14,6 +14,9 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    env:
+      # throwaway value for the test run only; real instances set their own in .env
+      DJANGO_SECRET_KEY: ci-not-a-secret
     steps:
       - uses: actions/checkout@v4
       - name: Build and start PostgreSQL + RDKit
