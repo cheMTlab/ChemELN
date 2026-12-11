@@ -21,6 +21,8 @@ import type { Locked } from './locked'
 import { type Approach, type FinderRequest, GridOption, type NextStep, RerunForm, ScanProfile, SearchSettings, SOLVENTS, useSearchPrefs } from './TsRerun'
 import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
 import { dihedralDeg, type Direction, pointsFor, type Rotation, RotationOptions, RotationResult } from './RotationScan'
+import { Refs } from './Refs'
+import { GXTB_REFS, TS_REFS, xtbRefs } from './refsFor'
 
 type Start = 'pair' | 'single' | 'complex' | 'guess'
 const MAX_PAIRS = 4
@@ -388,6 +390,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                     ? 'Every calculation runs on S₁ (HOMO→LUMO, ΔSCF with excited-state g-xTB). Frequencies come from a numerical S₁ Hessian: allow several minutes per structure.'
                     : 'Needs excited-state g-xTB (xtb_ST-gxtb), which is not installed on this server.'} />
               )}
+              {s1Possible && <Refs label="S₁ method" ids={GXTB_REFS} />}
               {unpaired >= 2 && <Switch size="sm" checked={highSpin} onChange={(e) => setHighSpin(e.currentTarget.checked)} label={`Keep all ${unpaired} unpaired electrons parallel (multiplicity ${unpaired + 1}, e.g. triplet O₂ or a triplet carbene)`} />}
             </Stack>
           </SimpleGrid>
@@ -412,6 +415,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 <Select size="md" label="Solvent" placeholder="gas phase" clearable data={SOLVENTS} value={solvent} onChange={setSolvent} />
                 <Select size="md" label="Name" searchable placeholder={start === 'pair' ? `${ga.label} + ${gb.label}` : 'my reaction'} data={title ? [title] : []} value={title || null} onSearchChange={setTitle} />
               </SimpleGrid>
+              <Refs ids={[...xtbRefs('gfn2', solvent), ...TS_REFS, s1 && 'mom']} />
               <Group justify="space-between">
                 <Button size="md" variant="default" onClick={() => setActive(2)}>Back</Button>
                 <Button size="lg" radius="xl" leftSection={<IconTarget size={20} />} disabled={!ready} loading={run.isPending} onClick={() => run.mutate()}>Find the TS</Button>

@@ -10,6 +10,7 @@ import { notifyError, notifyOk } from '../../components/pickers'
 import { responsiveSvg } from '../../components/svg'
 import type { Locked } from './locked'
 import { type Direction, type Pt, pointsFor, RotationSettings, SweepCurve, type Sweeps, sweepRanges, unwrap, xyzDihedral } from './rotationView'
+import { Refs } from './Refs'
 
 type Dihedral = { atoms: number[]; bond: number[]; label: string; kind: string }
 
@@ -122,6 +123,7 @@ export function ScanSummary({ r }: { r: ScanResult }) {
         Minima at {r.minima.join('°, ')}°. Electronic energy used as ΔG‡ in the Eyring equation (no entropy, no solvent).
         {r.method !== 'GFN2-xTB' && ' MMFF94 tends to overestimate hindered biaryls and underestimate amides: confirm with xtb or DFT.'}
       </Text>
+      <Refs ids={[...(r.method === 'GFN2-xTB' ? ['xtb', 'gfn2'] as const : ['etkdg', 'mmff'] as const), 'eyring', 'atropClass', 'coalescence']} />
     </Stack>
   )
 }

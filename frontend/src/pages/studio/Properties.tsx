@@ -11,6 +11,8 @@ import { PhotoredoxResults, PhotoredoxStart } from './Photoredox'
 import Viewer3D from './Viewer3D'
 import { NoResultYet, untilComplete } from './resultState'
 import { type Locked, lockedBody } from './locked'
+import { Refs } from './Refs'
+import { GXTB_REFS, xtbRefs } from './refsFor'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const SOLVENTS = ['acetonitrile', 'water', 'methanol', 'dmso', 'dmf', 'ch2cl2', 'thf', 'toluene', 'benzene', 'hexane']
@@ -99,6 +101,7 @@ function BdePanel({ molfile, xyz, locked }: { molfile?: string; xyz?: string; lo
           </Group>
           <Select size="xs" label="Solvent (ALPB)" placeholder="gas phase (usual for BDEs)" clearable data={SOLVENTS} value={solvent} onChange={setSolvent} />
           <Button size="xs" leftSection={<IconPlayerPlay size={14} />} disabled={!bonds.length || !molfile} loading={run.isPending} onClick={() => run.mutate()}>Compute {bonds.length || ''} BDE{bonds.length === 1 ? '' : 's'}</Button>
+          <Refs ids={xtbRefs('gfn2', solvent)} />
           {wf && <BdeResults workflow={wf} />}
         </Stack>
       </SimpleGrid>
@@ -133,6 +136,7 @@ function GxtbCard({ g }: { g: NonNullable<Excited['gxtb']> }) {
         <Text fw={600} size="sm">S<sub>1</sub> and T<sub>1</sub> by excited-state g-xTB (ΔSCF)</Text>
         {kind && <Badge color={kind.c} variant="light" style={{ textTransform: 'none' }}>{kind.t}</Badge>}
       </Group>
+      <Refs ids={GXTB_REFS} mt={-2} />
       <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
         <Value label={<>E(S<sub>1</sub>), vertical</>} ev={g.s1_ev} extra={g.s1_config ? CONFIG_LABEL[g.s1_config] : ''} />
         <Value label={<>E(T<sub>1</sub>), vertical</>} ev={g.t1_ev} extra={g.t1_config ? CONFIG_LABEL[g.t1_config] : ''} />
@@ -315,7 +319,9 @@ export function ExcitedResults({ workflow }: { workflow: string }) {
       {!d.complete && <Alert color="gray" p="xs">Running: <St s="S" n={0} /> and <St s="T" n={1} /> optimisations with frequencies, then the vertical single points{d.stda_available ? ' and the sTDA-xTB spectra' : ''}.</Alert>}
       {d.absorption && d.absorption.length > 0 && <Spectrum lines={d.absorption} emission={d.fluorescence_nm} />}
       {d.gxtb_available === false && <Text size="xs" c="dimmed">S<sub>1</sub>–T<sub>1</sub> gaps for OLED emitters (TADF, inverted gaps) need excited-state g-xTB (xtb_ST-gxtb) on the server: your administrator can add it.</Text>}
+      {d.gxtb_available === false && <Refs label="About it" ids={GXTB_REFS} />}
       {!d.stda_available && <Text size="xs" c="dimmed">UV-Vis, S<sub>1</sub> and fluorescence need sTDA-xTB (stda + xtb4stda) on the server; the triplet energy and phosphorescence come from xtb alone.</Text>}
+      {!d.stda_available && <Refs label="About it" ids={['stda', 'stdaXtb']} />}
       {d.states.filter((s) => s.status === 'failed').map((s) => <Alert key={s.role} color="red" p="xs">{s.role}: {s.error}</Alert>)}
       <Text size="10px" c="dimmed">ΔSCF with spin-polarised GFN2-xTB for T<sub>1</sub>; S<sub>1</sub> from sTDA-xTB (vertical). Phosphorescence = vertical T<sub>1</sub>→S<sub>0</sub> gap at the T<sub>1</sub> geometry; the fluorescence estimate uses the T<sub>1</sub> geometry as a stand-in for the relaxed S<sub>1</sub>. Good for ranking and screening; refine with TD-DFT (DFT input from any geometry).</Text>
     </Stack>

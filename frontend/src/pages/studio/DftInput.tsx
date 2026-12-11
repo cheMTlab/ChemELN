@@ -5,6 +5,8 @@ import { useState } from 'react'
 
 import { BASES, COMPOSITE, type DftOptions, dftInput, dftWarnings, dispersionFor, METHODS, type Program, type Task, TASKS } from './dft'
 import { download } from './xyz'
+import { Refs } from './Refs'
+import { dftRefs } from './refsFor'
 
 const SOLVENTS = ['', 'water', 'methanol', 'ethanol', 'acetonitrile', 'dmso', 'dmf', 'thf', 'dichloromethane', 'chloroform', 'toluene', 'benzene', 'acetone', 'hexane']
 // xtb / ALPB names → the DFT programs' names
@@ -46,6 +48,7 @@ export default function DftInput({ xyz, charge, mult, title, task = 'optfreq', s
         {disp && <Switch size="xs" label={`Dispersion (${disp.replace('EmpiricalDispersion=', '')})`} checked={o.dispersion} onChange={(e) => set({ dispersion: e.currentTarget.checked })} />}
         {m > 1 && <Text size="xs" c="grape">Open shell: unrestricted ({o.program === 'orca' ? (o.method.startsWith('DLPNO') ? 'UHF' : 'UKS') : 'U' + o.method}); check ⟨S²⟩ for spin contamination.</Text>}
       </Group>
+      <Refs ids={dftRefs(o)} />
       {warnings.length > 0 && (
         <Alert color="orange" radius="md" p="xs" title="Check before running">
           <Stack gap={2}>{warnings.map((w) => <Text key={w} size="xs">{w}</Text>)}</Stack>

@@ -8,6 +8,8 @@ import { api, post } from '../../api/client'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { type Locked, lockedBody } from './locked'
 import { NoResultYet, untilComplete } from './resultState'
+import { Refs } from './Refs'
+import { QH_REFS, xtbRefs } from './refsFor'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const SOLVENTS = ['acetonitrile', 'dmf', 'dmso', 'ch2cl2', 'methanol', 'water', 'thf', 'acetone', 'toluene', 'benzene']
@@ -35,6 +37,7 @@ export function PhotoredoxStart({ molfile, charge, mult, locked, onStarted }: { 
         <Select size="xs" label="Solvent (ALPB)" data={SOLVENTS} value={v.solvent} onChange={(x) => setV({ ...v, solvent: x ?? 'acetonitrile' })} allowDeselect={false} />
         <Select size="xs" label="Method" data={[{ value: 'gfn2', label: 'GFN2-xTB' }, { value: 'gfn1', label: 'GFN1-xTB' }]} value={v.method} onChange={(x) => setV({ ...v, method: x ?? 'gfn2' })} allowDeselect={false} />
       </SimpleGrid>
+      <Refs ids={[...xtbRefs(v.method, v.solvent), ...QH_REFS, 'she', 'rehmWeller']} />
       <Group justify="flex-end"><Button size="sm" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} disabled={!molfile} onClick={() => run.mutate()}>Run profile</Button></Group>
     </Stack>
   )
