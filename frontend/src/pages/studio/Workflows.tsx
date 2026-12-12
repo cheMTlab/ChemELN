@@ -29,9 +29,9 @@ const KCAL = 627.5095
 
 export const KIND_LABEL: Record<string, string> = {
   xtb_sp: 'Single point', xtb_opt: 'Optimisation', xtb_hess: 'Opt + frequencies', xtb_freq: 'Frequencies (TS check)', xtb_scan: 'Scan', crest: 'CREST conformers', xtb_confs: 'Conformer search',
-  xtb_ts: 'TS optimisation', xtb_fukui: 'Fukui indices', xtb_ipea: 'IP / EA', uvvis: 'UV-Vis (sTDA)',
+  xtb_ts: 'TS optimisation', xtb_fukui: 'Fukui indices', xtb_ipea: 'IP / EA', uvvis: 'UV-Vis (sTDA)', gxtb_st: 'S₁/T₁ (g-xTB)', mlp: 'OMNI-P3x (ML)',
 }
-const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' | 'stda' }[] = [
+const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' | 'stda' | 'mlp' }[] = [
   { value: 'xtb_opt', label: 'Optimisation', prog: 'xtb' },
   { value: 'xtb_hess', label: 'Opt + frequencies', prog: 'xtb' },
   { value: 'xtb_freq', label: 'Frequencies at this geometry (TS check)', prog: 'xtb' },
@@ -41,6 +41,7 @@ const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' | 'stda' }[]
   { value: 'xtb_fukui', label: 'Fukui indices (radical / nucleophilic / electrophilic sites)', prog: 'xtb' },
   { value: 'xtb_ipea', label: 'Vertical IP / EA (redox, electrophilicity)', prog: 'xtb' },
   { value: 'uvvis', label: 'UV-Vis spectrum (sTDA-xTB)', prog: 'stda' },
+  { value: 'mlp', label: 'OMNI-P3x machine-learning potential: optimise S₀ + 10 singlet excited states (closed shell)', prog: 'mlp' },
   { value: 'xtb_confs', label: 'Conformer search: RDKit sampling + xtb optimisation', prog: 'xtb' },
   { value: 'crest', label: 'CREST conformer search', prog: 'crest' },
 ]
@@ -53,19 +54,20 @@ const SOLVENTS = ['water', 'methanol', 'ethanol', 'acetonitrile', 'dmso', 'dmf',
 const STATUS_COLOR: Record<string, string> = { done: 'teal', failed: 'red', running: 'apple', queued: 'gray', waiting: 'gray' }
 
 type Step = { kind: JobKind; start_from: string; options: Record<string, unknown> }
-const TEMPLATES: { label: string; help: string; steps: Step[]; needs?: 'crest' }[] = [
+const TEMPLATES: { label: string; help: string; steps: Step[]; needs?: 'crest' | 'mlp' }[] = [
   { label: 'Opt → Freq', help: 'minimum with thermochemistry', steps: [{ kind: 'xtb_hess', start_from: 'best', options: {} }] },
   { label: 'Conformer search (xtb) → Opt → Freq', help: 'global minimum, no CREST needed', steps: [{ kind: 'xtb_confs', start_from: 'best', options: { n_confs: 20, ewin: 6 } }, { kind: 'xtb_hess', start_from: 'best', options: { level: 'vtight' } }] },
   { label: 'CREST conformers → Opt → Freq', help: 'global minimum, metadynamics', needs: 'crest', steps: [{ kind: 'crest', start_from: 'best', options: { ewin: 6 } }, { kind: 'xtb_opt', start_from: 'best', options: { level: 'vtight' } }, { kind: 'xtb_freq', start_from: 'best', options: {} }] },
   { label: 'Scan → TS check', help: 'rotation barrier, then frequencies at the maximum', steps: [{ kind: 'xtb_scan', start_from: 'best', options: { dihedral: '', scan_steps: 37 } }, { kind: 'xtb_freq', start_from: 'max', options: {} }] },
   { label: 'Bond scan → TS → Freq', help: 'forming/breaking bond: scan, then a P-RFO TS from the maximum', steps: [{ kind: 'xtb_scan', start_from: 'best', options: { atoms: '', scan_type: 'distance', scan_start: 3.0, scan_end: 1.6, scan_steps: 15 } }, { kind: 'xtb_ts', start_from: 'max', options: {} }] },
   { label: 'Opt → Fukui + IP/EA', help: 'reactive sites and redox descriptors', steps: [{ kind: 'xtb_opt', start_from: 'best', options: {} }, { kind: 'xtb_fukui', start_from: 'best', options: {} }, { kind: 'xtb_ipea', start_from: 'step:0', options: {} }] },
+  { label: 'OMNI-P3x: Opt → singlets (ML, DFT quality)', help: 'S₀ at ωB97M level, UV-Vis at TDA-ωB97X-D level, in seconds', needs: 'mlp', steps: [{ kind: 'mlp', start_from: 'best', options: { task: 'opt', nstates: 10 } }] },
   { label: 'Opt → Single point (GFN1)', help: 'cross-check with another method', steps: [{ kind: 'xtb_opt', start_from: 'best', options: {} }, { kind: 'xtb_sp', start_from: 'best', options: { method: 'gfn1' } }] },
 ]
 
 export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mult, avail, locked }: {
   molfile?: string; xyz?: string; start: { xyz: string; label: string } | null; onClearStart: () => void
-  charge: number; mult: number; avail: { xtb: boolean; crest: boolean; stda?: boolean }; locked?: Locked | null
+  charge: number; mult: number; avail: { xtb: boolean; crest: boolean; stda?: boolean; mlp?: boolean }; locked?: Locked | null
 }) {
   const qc = useQueryClient()
   // Find conformations: start with the conformer search (no CREST needed)
@@ -122,7 +124,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
     onSuccess: (jobs) => { notifyOk(`Workflow started: ${jobs.length} step${jobs.length > 1 ? 's' : ''}`); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
-  const missing = steps.some((s) => (s.kind === 'crest' ? !avail.crest : s.kind === 'uvvis' ? !avail.stda : !avail.xtb))
+  const missing = steps.some((s) => (s.kind === 'crest' ? !avail.crest : s.kind === 'uvvis' ? !avail.stda : s.kind === 'mlp' ? !avail.mlp : !avail.xtb))
   return (
     <Stack gap="xs">
       <Group justify="space-between">
@@ -131,8 +133,8 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
           <Menu.Target><Button size="compact-xs" variant="light">Templates</Button></Menu.Target>
           <Menu.Dropdown>
             {TEMPLATES.map((t) => (
-              <Menu.Item key={t.label} disabled={t.needs === 'crest' && !avail.crest} onClick={() => setSteps(t.steps.map((s) => ({ ...s, options: { ...s.options } })))}>
-                <Text size="sm">{t.label}</Text><Text size="xs" c="dimmed">{t.help}{t.needs === 'crest' && !avail.crest ? ' (needs CREST)' : ''}</Text>
+              <Menu.Item key={t.label} disabled={!!t.needs && !avail[t.needs]} onClick={() => setSteps(t.steps.map((s) => ({ ...s, options: { ...s.options } })))}>
+                <Text size="sm">{t.label}</Text><Text size="xs" c="dimmed">{t.help}{t.needs && !avail[t.needs] ? ` (needs ${t.needs === 'crest' ? 'CREST' : 'OMNI-P3x'})` : ''}</Text>
               </Menu.Item>
             ))}
           </Menu.Dropdown>
@@ -158,7 +160,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
           <Card key={i} withBorder padding="xs">
             <Group gap="xs" wrap="nowrap" align="end">
               <Badge variant="filled" color="dark" circle>{i + 1}</Badge>
-              <Select size="xs" style={{ flex: 1 }} data={KINDS.map((k) => ({ value: k.value, label: k.label, disabled: (k.prog === 'crest' && !avail.crest) || (k.prog === 'stda' && !avail.stda) }))} value={s.kind} onChange={(x) => x && setStep(i, { kind: x as JobKind })} allowDeselect={false} />
+              <Select size="xs" style={{ flex: 1 }} data={KINDS.map((k) => ({ value: k.value, label: k.label, disabled: (k.prog === 'crest' && !avail.crest) || (k.prog === 'stda' && !avail.stda) || (k.prog === 'mlp' && !avail.mlp) }))} value={s.kind} onChange={(x) => x && setStep(i, x === 'mlp' ? { kind: 'mlp', options: { task: 'opt', nstates: 10 } } : { kind: x as JobKind })} allowDeselect={false} />
               <ActionIcon size="sm" variant="subtle" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up"><IconArrowUp size={14} /></ActionIcon>
               <ActionIcon size="sm" variant="subtle" disabled={i === steps.length - 1} onClick={() => move(i, 1)} aria-label="Move down"><IconArrowDown size={14} /></ActionIcon>
               <ActionIcon size="sm" variant="subtle" color="red" disabled={steps.length === 1} onClick={() => setSteps(steps.filter((_, k) => k !== i))} aria-label="Remove step"><IconTrash size={14} /></ActionIcon>

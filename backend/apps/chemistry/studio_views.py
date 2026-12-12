@@ -6,7 +6,7 @@ from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from . import compchem, compute, finder_rotation, gxtb, reactpath, torsion
+from . import compchem, compute, finder_rotation, gxtb, mlp, reactpath, torsion
 from .models import ComputeJob, Mechanism
 from .rdkit_utils import InvalidStructure
 
@@ -47,7 +47,7 @@ def _locked(d: dict, structure_key: str = "structure") -> tuple[str, str, list]:
 class StudioSerializer(serializers.Serializer):
     structure = serializers.CharField(trim_whitespace=False)  # molfile headers are positional
     format = serializers.ChoiceField(
-        choices=["auto", "smiles", "mol", "sdf", "cdxml", "inchi"], default="auto"
+        choices=["auto", "smiles", "mol", "sdf", "cdxml", "inchi", "xyz"], default="auto"
     )
     outputs = serializers.ListField(
         child=serializers.ChoiceField(choices=sorted(OUTPUTS)), default=["ids"]
@@ -869,6 +869,15 @@ def start_excited(request):
     if gxtb.available():
         # S1, T1 and the gap by ΔSCF at the S0 geometry (OLED emitters: TADF, inverted gaps)
         specs.append({"kind": "gxtb_st", "start_from": "step:0", "options": {"role": "gxtb"}})
+    if mlp.available():
+        # the singlets again from OMNI-P3x (ML potential at TDA-ωB97X-D quality), same geometry
+        specs.append(
+            {
+                "kind": "mlp",
+                "start_from": "step:0",
+                "options": {"role": "omnip3x", "multiplicity": 1, "nstates": 10},
+            }
+        )
     wf, jobs = _chain(request.user, specs, d["title"] or smiles or "excited states", smiles, base)
     return Response(
         {"workflow": str(wf), "jobs": [str(j.id) for j in jobs], "stda": stda}, status=201
@@ -928,6 +937,9 @@ def excited_results(request, workflow):
         out["lambda_max_nm"] = max(window, key=lambda x: x["f"])["nm"]
     out["stda_available"] = bool(compute.binary("stda") and compute.binary("xtb4stda"))
     out["gxtb_available"] = gxtb.available()
+    out["mlp_available"] = mlp.available()
+    if (j := jobs.get("omnip3x")) and j.status == "done":
+        out["omnip3x"] = {k: v for k, v in (j.results or {}).items() if k != "s0_eh"}
     if (j := jobs.get("gxtb")) and j.status == "done":
         out["gxtb"] = {k: v for k, v in (j.results or {}).items() if k != "s0_eh"}
     # S1: the first singlet excitation (vertical, sTDA at the S0 geometry) and the singlet-
@@ -1051,7 +1063,7 @@ class WorkflowSerializer(serializers.Serializer):
             raise serializers.ValidationError("A workflow has 1 to 6 steps.")
         for st in steps:
             if not compute.binary(compute.program(st["kind"])):
-                name = "xtb" if compute.program(st["kind"]) == "xtb" else "CREST"
+                name = compute.PROGRAM_NAME.get(compute.program(st["kind"]), "CREST")
                 raise serializers.ValidationError(f"{name} is not installed on this server.")
             rule = st["start_from"]
             if not (rule in ("best", "max") or rule.startswith(("frame:", "step:"))):
@@ -1204,7 +1216,7 @@ class ComputeJobSerializer(serializers.ModelSerializer):
         prog = compute.program(kind)
         if not compute.binary(prog):
             raise ValidationError(
-                {"kind": f"{'xtb' if prog == 'xtb' else 'CREST'} is not installed on this server."}
+                {"kind": f"{compute.PROGRAM_NAME.get(prog, prog)} is not installed on this server."}
             )
         structure = attrs.pop("structure", "")
         opts = attrs.get("options") or {}

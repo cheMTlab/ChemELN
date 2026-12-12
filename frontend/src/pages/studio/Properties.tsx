@@ -1,12 +1,14 @@
-/** One-click molecular properties: bond dissociation energies, excited states (triplet energy,
- * phosphorescence, UV-Vis and fluorescence with sTDA-xTB), redox potentials. */
+/** Find a property: a guided list. Instant descriptors (drug-likeness, logP, solubility), logP and
+ * pKa with xtb, bond dissociation energies, excited states (triplet energy, phosphorescence,
+ * UV-Vis and fluorescence with sTDA-xTB, singlets with OMNI-P3x), redox potentials. */
 import { Accordion, Alert, Badge, Box, Button, Card, Group, Loader, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text } from '@mantine/core'
-import { IconBolt, IconPlayerPlay, IconScissors, IconSun } from '@tabler/icons-react'
+import { IconBolt, IconDroplet, IconFlask, IconListDetails, IconPlayerPlay, IconScissors, IconSun } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 
 import { api, post } from '../../api/client'
 import { notifyError, notifyOk } from '../../components/pickers'
+import { DescriptorsCard, LogpCard, PkaCard } from './FindProperty'
 import { PhotoredoxResults, PhotoredoxStart } from './Photoredox'
 import Viewer3D from './Viewer3D'
 import { NoResultYet, untilComplete } from './resultState'
@@ -120,6 +122,8 @@ type Excited = {
   t1_analysis?: { character?: string; somo_low?: { type: string; atoms: string[] }; somo_high?: { type: string; atoms: string[] } }
   t1_job?: string | null; s0_job?: string | null
   gxtb_available?: boolean
+  mlp_available?: boolean
+  omnip3x?: { excitations: { state: string; ev: number; nm: number | null; f: number; spread_ev?: number }[]; s1_ev?: number; s1_nm?: number; lambda_max_nm?: number; dipole_debye?: number; uncertain?: boolean }
   gxtb?: { s1_ev?: number; t1_ev?: number; delta_est_ev?: number; s1_config?: string; t1_config?: string; s1_s2?: number
     runs: { state: string; config: string; ev?: number; s2?: number; ok: boolean; collapsed: boolean }[] }
 }
@@ -157,6 +161,35 @@ function GxtbCard({ g }: { g: NonNullable<Excited['gxtb']> }) {
         </Accordion.Item>
       </Accordion>
       <Text size="10px" c="dimmed" mt={4}>At the GFN2-xTB S<sub>0</sub> geometry. Each state is the lowest of four maximum-overlap SCF solutions (HOMO, HOMO−1 to LUMO, LUMO+1) that converged and did not collapse to S<sub>0</sub>; S<sub>1</sub> is the broken-symmetry open-shell singlet (⟨S²⟩ ≈ 1), not spin-purified. Unlike sTDA, ΔSCF can give the inverted singlet–triplet gaps of INVEST emitters. Method: Grimme group, ChemRxiv 2026 (doi 10.26434/chemrxiv.15013339).</Text>
+    </Card>
+  )
+}
+
+/** The singlets again from the OMNI-P3x machine-learning potential (TDA-ωB97X-D quality, seconds),
+ * next to sTDA-xTB's: two independent estimates; trust them where they agree. */
+function OmniCard({ o, stdaS1 }: { o: NonNullable<Excited['omnip3x']>; stdaS1?: number }) {
+  const bright = o.excitations.filter((x) => (x.nm ?? 0) >= 200)
+  return (
+    <Card withBorder padding="sm">
+      <Group gap={6} mb={4} wrap="wrap">
+        <Text fw={600} size="sm">Singlets by OMNI-P3x (machine-learning potential)</Text>
+        {o.uncertain && <Badge color="orange" variant="light" style={{ textTransform: 'none' }}>uncertain: the four networks disagree (unusual molecule for the model)</Badge>}
+      </Group>
+      <Refs ids={['omnip3x', 'omnip2x']} mt={-2} />
+      <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
+        <Value label={<>E(S<sub>1</sub>), vertical</>} ev={o.s1_ev} extra={o.s1_nm ? `${o.s1_nm.toFixed(0)} nm` : ''} />
+        {stdaS1 != null && o.s1_ev != null && <Value label={<>vs sTDA-xTB S<sub>1</sub></>} ev={stdaS1} extra={`differ by ${Math.abs(o.s1_ev - stdaS1).toFixed(2)} eV`} />}
+        {o.lambda_max_nm != null && <Value label="λmax (strongest above 200 nm)" ev={1239.84 / o.lambda_max_nm} extra={`${o.lambda_max_nm.toFixed(0)} nm`} />}
+      </SimpleGrid>
+      <Stack gap={0} mt={6}>
+        {o.excitations.map((x) => (
+          <Text key={x.state} size="xs" ff={MONO} c={(x.nm ?? 0) < 200 ? 'dimmed' : undefined}>
+            {x.state}: {x.ev.toFixed(2)} eV{x.nm ? ` · ${x.nm.toFixed(0)} nm` : ''} · f {x.f.toFixed(3)}{x.spread_ev != null ? ` · ±${x.spread_ev.toFixed(2)} eV` : ''}
+          </Text>
+        ))}
+      </Stack>
+      {bright.length > 0 && <Spectrum lines={bright} />}
+      <Text size="10px" c="dimmed" mt={4}>At the GFN2-xTB S<sub>0</sub> geometry. A neural-network ensemble trained on TDA-ωB97X-D/def2-SVP singlets of closed-shell organic molecules (H, B, C, N, O, F, Si, P, S, Cl, Br, I); ± is the spread of the four networks. No triplets.</Text>
     </Card>
   )
 }
@@ -316,6 +349,7 @@ export function ExcitedResults({ workflow }: { workflow: string }) {
         </Card>
       )}
       {d.gxtb && <GxtbCard g={d.gxtb} />}
+      {d.omnip3x && <OmniCard o={d.omnip3x} stdaS1={d.s1_vertical_ev} />}
       {!d.complete && <Alert color="gray" p="xs">Running: <St s="S" n={0} /> and <St s="T" n={1} /> optimisations with frequencies, then the vertical single points{d.stda_available ? ' and the sTDA-xTB spectra' : ''}.</Alert>}
       {d.absorption && d.absorption.length > 0 && <Spectrum lines={d.absorption} emission={d.fluorescence_nm} />}
       {d.gxtb_available === false && <Text size="xs" c="dimmed">S<sub>1</sub>–T<sub>1</sub> gaps for OLED emitters (TADF, inverted gaps) need excited-state g-xTB (xtb_ST-gxtb) on the server: your administrator can add it.</Text>}
@@ -353,17 +387,36 @@ function ExcitedPanel({ molfile, charge, mult, locked }: { molfile?: string; cha
 
 export default function PropertiesPanel({ molfile, xyz, charge, mult, locked }: { molfile?: string; xyz?: string; charge: number; mult: number; locked?: Locked | null }) {
   const [redox, setRedox] = useState<string | null>(null)
+  const [open, setOpen] = useState<string[]>(['descriptors'])
+  // what each property needs and how long it takes, so the list can be worked through top-down
+  const item = (value: string, icon: ReactNode, title: string, what: string, time: string, body: ReactNode) => (
+    <Accordion.Item value={value} key={value}>
+      <Accordion.Control icon={icon}>
+        <Group gap={8} wrap="wrap">
+          <Text fw={600} size="sm">{title}</Text>
+          <Badge size="xs" variant="light" color={time === 'instant' ? 'teal' : 'gray'} style={{ textTransform: 'none' }}>{time}</Badge>
+        </Group>
+        <Text size="xs" c="dimmed">{what}</Text>
+      </Accordion.Control>
+      <Accordion.Panel>{open.includes(value) ? body : null}</Accordion.Panel>
+    </Accordion.Item>
+  )
   return (
-    <Stack gap="md">
-      <BdePanel molfile={molfile} xyz={xyz} locked={locked} />
-      <ExcitedPanel key={`ex-${charge}-${mult}`} molfile={molfile} charge={charge} mult={mult} locked={locked} />
-      <Card withBorder>
-        <Group gap={6} mb={4}><IconBolt size={16} /><Text fw={600}>Redox potentials (and excited-state potentials)</Text></Group>
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
-          <PhotoredoxStart key={`pr-${charge}-${mult}`} molfile={molfile} charge={charge} mult={mult} locked={locked} onStarted={setRedox} />
-          <Box>{redox ? <PhotoredoxResults workflow={redox} /> : <Text size="sm" c="dimmed">E(ox), E(red) vs SCE, triplet energy and the excited-state potentials appear here.</Text>}</Box>
-        </SimpleGrid>
-      </Card>
+    <Stack gap="xs">
+      <Text size="sm" c="dimmed">Open the property you need. Instant ones come from the structure; the others start calculations that keep running (and are kept in Your calculations) when you move on.</Text>
+      <Accordion multiple value={open} onChange={setOpen} variant="separated" chevronPosition="right">
+        {item('descriptors', <IconListDetails size={18} />, 'Drug-likeness and descriptors', 'logP, TPSA, solubility (ESOL), QED, rule of five, H-bond donors/acceptors, synthetic accessibility', 'instant', <DescriptorsCard molfile={molfile} />)}
+        {item('logp', <IconDroplet size={18} />, 'Lipophilicity: logP from physics', 'The molecule in water and in octanol (GFN2-xTB, ALPB)', '1–2 min', <LogpCard molfile={molfile} charge={charge} mult={mult} locked={locked} />)}
+        {item('pka', <IconFlask size={18} />, 'Acidity and basicity: pKa', 'Acidic protons and basic atoms found for you; isodesmic against a matched reference', 'a few minutes', <PkaCard molfile={molfile} charge={charge} mult={mult} locked={locked} />)}
+        {item('bde', <IconScissors size={18} />, 'Bond dissociation energies', 'Pick bonds on the 3D model; homolytic BDEs (ΔH298)', 'minutes', <BdePanel molfile={molfile} xyz={xyz} locked={locked} />)}
+        {item('excited', <IconSun size={18} />, 'Excited states and UV-Vis', 'Triplet energy, phosphorescence, UV-Vis and fluorescence (sTDA-xTB), singlets by OMNI-P3x, S₁–T₁ gap', 'minutes', <ExcitedPanel key={`ex-${charge}-${mult}`} molfile={molfile} charge={charge} mult={mult} locked={locked} />)}
+        {item('redox', <IconBolt size={18} />, 'Redox potentials', 'E(ox), E(red) vs SCE and the excited-state potentials for photocatalysis', 'minutes', (
+          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
+            <PhotoredoxStart key={`pr-${charge}-${mult}`} molfile={molfile} charge={charge} mult={mult} locked={locked} onStarted={setRedox} />
+            <Box>{redox ? <PhotoredoxResults workflow={redox} /> : <Text size="sm" c="dimmed">E(ox), E(red) vs SCE, triplet energy and the excited-state potentials appear here.</Text>}</Box>
+          </SimpleGrid>
+        ))}
+      </Accordion>
     </Stack>
   )
 }

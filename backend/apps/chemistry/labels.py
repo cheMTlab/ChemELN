@@ -39,6 +39,13 @@ ROLE_NAME = {
     "uv_s0": "UV-Vis (S₀ geometry)",
     "uv_t1": "UV-Vis (T₁ geometry)",
     "gxtb": "S₁/T₁ (g-xTB)",
+    "omnip3x": "Singlets (OMNI-P3x)",
+    "logp_water": "logP: in water",
+    "logp_octanol": "logP: in octanol",
+    "pka_hx": "pKa: acid form",
+    "pka_x": "pKa: base form",
+    "ref_hx": "pKa: reference acid",
+    "ref_x": "pKa: reference base",
     "ground": "Ground state",
     "cation": "Radical cation",
     "anion": "Radical anion",
@@ -65,9 +72,12 @@ KIND_NAME = {
     "crest": "CREST conformers",
     "uvvis": "UV-Vis (sTDA)",
     "gxtb_st": "S₁/T₁ (g-xTB)",
+    "mlp": "OMNI-P3x",
 }
 # calculations whose geometry is a structure to start from (not a scan or a property only)
-GEOMETRY_KINDS = ("xtb_opt", "xtb_hess", "xtb_sp", "xtb_freq", "xtb_ts", "xtb_confs", "crest")
+GEOMETRY_KINDS = (
+    "xtb_opt", "xtb_hess", "xtb_sp", "xtb_freq", "xtb_ts", "xtb_confs", "crest", "mlp",
+)  # fmt: skip
 SUP = str.maketrans("0123456789+-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
 SUB = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
 

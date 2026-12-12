@@ -9,11 +9,11 @@
 - **Charge and multiplicity** come from the structure (formal charges, radicals), and you can override them.
 
 ## Layout
-- **Top:** the editor, the paste box and the identifiers. The stereo / radical panel sits under the editor.
+- **Top:** the editor, the paste box and the identifiers. The paste box takes an **XYZ file** too (paste it, or **Import file**): its coordinates are used exactly as given for every calculation, and the bonds are worked out from the distances. For an ion, set the charge first or write `charge=1` in the XYZ comment line. The stereo / radical panel sits under the editor.
 - **Calculations card** (always visible), with these tabs:
   - **Find conformations**: conformer search, opt, freq, single points, scans, rotational barriers.
   - **Find a TS**.
-  - **Find an excited-state property**: redox potentials and triplet energy for photocatalysis, UV-Vis/emission, BDEs.
+  - **Find a property**: a guided list, from instant descriptors (logP, TPSA, solubility, drug-likeness) to logP and pKa with xtb, BDEs, excited states and UV-Vis (with OMNI-P3x), redox potentials.
   - **DFT inputs**.
   - **Your calculations**.
 
@@ -68,6 +68,8 @@ Every calculation of one reaction carries the same reaction id, whether it came 
 - **Reaction complex** (cyan).
 - **TS** (red). A rejected TS guess is shown struck through.
 - **Product** (green).
+
+Every calculation also has a full name, shown when you hover a chip, on the calculation drawer and in every "pick a calculation" list: what it is, formula with charge, atom count, multiplicity, minimum or number of imaginary frequencies, and the date. For example "third step — Product · C₁₈H₂₁O₃S₂⁺ (44 atoms) · minimum · 12 Dec 16:28". The pickers list every finished structure, not only the newest ones.
 
 The two downhill optimisations from a TS are named reaction complex and product once both finish. **Energy profile** opens the ΔG/ΔE diagram for that reaction.
 
@@ -156,8 +158,11 @@ At the bottom of the studio, build a **free-energy profile**:
 ## Normal modes in the browser
 Every frequency job shows its modes as buttons; click one and the structure vibrates in 3D, with displacement arrows and an adjustable amplitude. Imaginary modes are red, and a transition state opens on its imaginary mode, so you can check at once that it moves the atoms along the reaction coordinate. Optimised structures in a barrier study open the same way.
 
-## Properties: BDE, redox potentials, excited states
-The **Properties** tab of the Comp-chem studio:
+## Find a property
+The **Find a property** tab is one list: open the property you need. Each row says what it gives and how long it takes. Instant ones come from the structure; the others start calculations that keep running, and are kept in **Your calculations**, when you move on.
+- **Drug-likeness and descriptors** (instant, RDKit): Crippen logP and molar refractivity, TPSA, H-bond donors and acceptors, rotatable bonds, Fsp³, QED, Lipinski's rule of five, Veber's rules, aqueous solubility (ESOL, log S and mg/mL) and the synthetic accessibility score. Each with its paper.
+- **logP from physics** (1–2 min): the molecule optimised in water and in octanol (GFN2-xTB, ALPB); logP = ΔG(water → octanol) / (−RT ln 10). Checked here: toluene 2.65 (experiment 2.73), aspirin 1.12 (1.19), ethanol 0.32 (−0.31). Expect about one log unit of error, more for zwitterions; for an ion it is the ion's own partition, not log D.
+- **pKa** (a few minutes): the acidic protons and basic atoms are found for you (carboxylic acids, phenols, thiols, alcohols, ammonium and pyridinium ions; primary, secondary and tertiary amines, anilines, pyridine-type N). Pick one: the molecule and its other protonation state are compared with a reference of the same kind and known pKa (HA + Ref⁻ → A⁻ + HRef), all optimised with frequencies in water. Checked here: benzoic acid 4.4 (4.2), p-cresol 10.9 (10.3), 3-picoline pKaH 6.3 (5.7), ethylamine pKaH 11.0 (10.7). GFN2-xTB fails for some charged forms (formic acid −1.7 vs 3.75; nitrophenols and nitroanilines several units off): nitro compounds and results far from the reference are flagged **unreliable**; use DFT for those.
 - **Bond dissociation energies:** click two bonded atoms to add a bond (up to six). Each bond is cut homolytically. The parent and both radicals (spin-polarised doublets) are optimised with frequencies. A charged or radical parent keeps its charge and unpaired electrons, and each fragment gets its share; identical fragments are computed once, and single atoms such as H• and Cl• get a single point plus 5/2 RT. You get BDE as ΔH₂₉₈, ΔG₂₉₈ and ΔE, with the weakest bond highlighted. For HAT selectivity, pick every C–H bond of a substrate.
 - **Redox potentials:** the photocatalyst profile. It gives E(ox), E(red), the triplet energy and the excited-state potentials vs SCE, on a redox ladder.
 - **Excited states:**
@@ -165,6 +170,7 @@ The **Properties** tab of the Comp-chem studio:
   - S₀ and T₁ are optimised with frequencies, giving the adiabatic triplet energy and E₀₋₀.
   - Cross single points give the vertical S₀→T₁ gap and the **phosphorescence** estimate (vertical T₁→S₀ at the T₁ geometry).
   - With **sTDA-xTB** installed (`stda` and `xtb4stda` on the server, Linux), you also get the **UV-Vis spectrum** (excitations broadened into a spectrum, λmax) and a **fluorescence** estimate. The fluorescence uses the S₁ energy at the T₁ geometry as a stand-in for the relaxed S₁.
+  - With **OMNI-P3x** installed (see below), the ten lowest singlets again from a machine-learning potential at TDA-ωB97X-D/def2-SVP quality, in seconds, next to the sTDA-xTB ones, with the spread of its four networks (an "uncertain" badge when they disagree).
   - With **excited-state g-xTB** installed (see below), you also get **S₁, T₁ and ΔE_ST** by ΔSCF: the screen for OLED emitters. A small gap (below 0.2 eV) marks a TADF candidate; a negative one an inverted-gap (INVEST) emitter, which sTDA cannot describe.
 
 ## Concerted scans (cycloadditions)
@@ -232,6 +238,11 @@ With `stda` and `xtb4stda` installed (official Linux binaries from github.com/gr
 - each state is the lowest solution that converged and did not fall back to S₀ (all eight are listed);
 - with a solvent, CPCM with that solvent's dielectric constant.
 Results are vertical (at the GFN2-xTB geometry) and S₁ is not spin-purified (⟨S²⟩ ≈ 1), as in the paper's screening protocol.
+
+## OMNI-P3x: a machine-learning potential for ground and excited states
+OMNI-P3x (Dral group, MLatom 3.28; arXiv 2611.32133) is an ensemble of four neural networks for the ground state and the singlet excited states of neutral and charged closed-shell organic molecules (H, B, C, N, O, F, Si, P, S, Cl, Br, I). It gives S₀ energies and geometries at ωB97M-D3(BJ)/def2-TZVPP quality and vertical singlets with oscillator strengths at TDA-ωB97X-D/def2-SVP quality, in seconds on a CPU. Checks: acetone S₁ (n→π*) 4.29 eV (experiment about 4.4); p-benzoquinone S₁ 2.76 eV (about 2.5), bright π→π* 5.67 eV (about 5.1). No triplets and no radicals: an odd-electron molecule is refused.
+- **Where:** the excited-state calculation adds it at the S₀ geometry; in **Workflows**, the step "OMNI-P3x machine-learning potential" and the template "OMNI-P3x: Opt → singlets" optimise S₀ and give ten singlets.
+- **Install** (MLatom is MIT-licensed, Linux only): a Python 3.12 environment with the CPU build of PyTorch and `pip install mlatom>=3.28.1` (about 1.9 GB; the 67 MB of weights download on first use into `~/.mlatom/models`). Point `CHEMTLAB_MLP` at that Python. On Windows, a `.cmd` launcher into WSL, as for CREST: `scripts/dev-backend.ps1` picks up `%USERPROFILE%\tools\mlp\python.cmd`. Install the CPU PyTorch before MLatom, or pip pulls the 3.5 GB CUDA build.
 
 ## Find a TS (step by step)
 **Calculations → Find a TS** finds a transition state in four touch-friendly steps:

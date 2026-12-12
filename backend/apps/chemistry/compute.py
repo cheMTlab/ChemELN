@@ -174,6 +174,7 @@ TIMEOUT = {
     "crest": 12 * 3600,
     "uvvis": 30 * 60,
     "gxtb_st": 3 * 3600,
+    "mlp": 30 * 60,
     "xtb_confs": 4 * 3600,
 }
 XTB_KINDS = (
@@ -197,9 +198,14 @@ METHOD_LABEL = {"gfn2": "GFN2-xTB", "gfn1": "GFN1-xTB", "gfn0": "GFN0-xTB", "gfn
 EH_TO_KCAL = 627.5095
 
 
+PROGRAM_NAME = {"xtb": "xtb", "crest": "CREST", "stda": "sTDA-xTB", "mlp": "OMNI-P3x (MLatom)"}
+
+
 def program(kind: str) -> str:
     if kind == "uvvis":
         return "stda"
+    if kind == "mlp":
+        return "mlp"  # CHEMTLAB_MLP: the Python of the MLatom environment
     return "xtb" if kind in XTB_KINDS else "crest"
 
 
@@ -382,6 +388,7 @@ def availability() -> dict:
         "crest": bool(binary("crest")),
         "stda": bool(binary("stda") and binary("xtb4stda")),
         "gxtb": _gxtb_available(),
+        "mlp": bool(binary("mlp")),
         "xtb_path": binary("xtb") or "",
         "crest_path": binary("crest") or "",
     }
@@ -1302,6 +1309,11 @@ def run_job(job_id) -> None:
             from . import gxtb
 
             gxtb.run(job, work)
+            return
+        if job.kind == "mlp":
+            from . import mlp
+
+            mlp.run(job, work)
             return
         if job.kind == "xtb_confs":
             _run_confsearch(job, work)

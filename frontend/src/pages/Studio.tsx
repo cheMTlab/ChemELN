@@ -1,4 +1,5 @@
 import {
+  FileButton,
   Alert,
   Badge,
   Box,
@@ -82,7 +83,7 @@ export default function Studio() {
   // a radical ion or triplet set with the buttons belongs to that molecule, not the next one
   const [ionFromButtons, setIonFromButtons] = useState(false)
   const xtbOpts = { solvent: '', ewin: 6, nprocs: 4, level: 'tight' }
-  const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ xtb: boolean; crest: boolean; stda: boolean }>('/api/chem/compute/availability/') })
+  const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ xtb: boolean; crest: boolean; stda: boolean; mlp?: boolean }>('/api/chem/compute/availability/') })
 
   useEffect(() => {
     if (!host) return
@@ -179,7 +180,7 @@ export default function Studio() {
     xyz: result.xyz, smiles: m.isomeric_smiles || m.smiles, charge: result.charge, mult: result.multiplicity,
     keep: result.keep_conformations ?? [], label: result.resolved?.name ?? m.formula,
   } : null), [result, m])
-  const availFlags = { xtb: !!avail.data?.xtb, crest: !!avail.data?.crest, stda: !!avail.data?.stda }
+  const availFlags = { xtb: !!avail.data?.xtb, crest: !!avail.data?.crest, stda: !!avail.data?.stda, mlp: !!avail.data?.mlp }
   const needStructure = (what: string) => (
     <Alert color="gray" p="sm">
       {what} needs a structure: draw it above and press <b>Use drawing</b>, or paste/type it and press <b>Convert</b>.
@@ -250,7 +251,7 @@ export default function Studio() {
             <Card>
               <Group gap={6} mb={6}><IconClipboard size={16} /><Text fw={600}>Paste</Text></Group>
               <Textarea
-                placeholder="Paste from ChemDraw (CDXML / molfile), or type SMILES, InChI, a CAS number (e.g. 50-78-2) or a name…"
+                placeholder="Paste from ChemDraw (CDXML / molfile), an XYZ file, or type SMILES, InChI, a CAS number (e.g. 50-78-2) or a name…"
                 autosize minRows={4} maxRows={10} ff="ui-monospace, Menlo, monospace"
                 value={input} onChange={(e) => setInput(e.target.value)} onPaste={onPaste}
               />
@@ -259,7 +260,12 @@ export default function Studio() {
                   <NumberInput size="xs" w={90} label="Charge" placeholder="auto" value={charge} onChange={(x) => { setIonFromButtons(false); setCharge(x === '' ? '' : Number(x)) }} />
                   <NumberInput size="xs" w={110} label="Multiplicity" placeholder="auto" min={1} value={mult} onChange={(x) => { setIonFromButtons(false); setMult(x === '' ? '' : Number(x)) }} />
                 </Group>
-                <Button mt={18} onClick={() => analyseNew(input)} disabled={!input.trim()} loading={analyse.isPending}>Convert</Button>
+                <Group gap="xs" mt={18}>
+                  <FileButton accept=".xyz,.mol,.sdf,.cdxml,text/plain" onChange={(f) => { if (f) void f.text().then((t) => { setInput(t); analyseNew(t) }) }}>
+                    {(props) => <Tooltip label="An XYZ file is used as it is: its coordinates become the 3D geometry of every calculation; bonds are worked out from the distances (set the charge first for an ion)." multiline maw={320}><Button {...props} variant="default">Import file</Button></Tooltip>}
+                  </FileButton>
+                  <Button onClick={() => analyseNew(input)} disabled={!input.trim()} loading={analyse.isPending}>Convert</Button>
+                </Group>
               </Group>
             </Card>
             {analyse.isError && <Alert color="red">{errorText(analyse.error)}</Alert>}
@@ -288,7 +294,7 @@ export default function Studio() {
                   ))}
                 </SimpleGrid>
                 {result!.molecules.length > 1 && <Text size="xs" c="dimmed" mt="xs">{result!.molecules.length} molecules found; outputs use the first.</Text>}
-                {result?.geometry && <Text size="xs" c="dimmed" mt="xs">3D: {result.geometry.method}, lowest of {result.geometry.conformers} conformers ({result.geometry.atoms} atoms). A starting point: optimise before production runs.</Text>}
+                {result?.geometry && <Text size="xs" c="dimmed" mt="xs">{result.imported_xyz ? `3D: your XYZ coordinates, as given (${result.geometry.atoms} atoms). Bonds were worked out from the distances; check the drawing.` : `3D: ${result.geometry.method}, lowest of ${result.geometry.conformers} conformers (${result.geometry.atoms} atoms). A starting point: optimise before production runs.`}</Text>}
               </Card>
             )}
           </Stack>
@@ -305,7 +311,7 @@ export default function Studio() {
           <Tabs.List>
             <Tabs.Tab value="conf">Find conformations</Tabs.Tab>
             <Tabs.Tab value="finder">Find a TS</Tabs.Tab>
-            <Tabs.Tab value="excited">Find an excited-state property</Tabs.Tab>
+            <Tabs.Tab value="excited">Find a property</Tabs.Tab>
             <Tabs.Tab value="dft">DFT inputs</Tabs.Tab>
             <Tabs.Tab value="jobs">Your calculations</Tabs.Tab>
           </Tabs.List>
@@ -347,7 +353,7 @@ export default function Studio() {
 
           <Tabs.Panel value="excited" pt="md">
             <Text size="sm" c="dimmed" mb="sm">Photocatalysis: redox potentials and triplet energy (excited-state potentials), UV-Vis and emission (sTDA), bond dissociation energies.</Text>
-            {!seen.has('excited') ? null : structure ? <PropertiesPanel key={`${structure.xyz}|${structure.charge}|${structure.mult}`} molfile={structure.molfile} xyz={structure.xyz} charge={structure.charge} mult={structure.mult} locked={locked} /> : needStructure('An excited-state property')}
+            {!seen.has('excited') ? null : structure ? <PropertiesPanel key={`${structure.xyz}|${structure.charge}|${structure.mult}`} molfile={structure.molfile} xyz={structure.xyz} charge={structure.charge} mult={structure.mult} locked={locked} /> : needStructure('A property')}
           </Tabs.Panel>
 
           <Tabs.Panel value="dft" pt="md">

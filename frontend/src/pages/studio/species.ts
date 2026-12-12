@@ -78,7 +78,7 @@ export function speciesLabel(job: ComputeJob): string {
 
 /** Steps of the property calculations (excited states, redox, BDE), named for what they are. */
 const PROPERTY_ROLE: Record<string, string> = {
-  s0: 'S₀', t1: 'T₁', s0_at_t1: 'S₀ at T₁ geometry', t1_at_s0: 'T₁ at S₀ geometry', uv_s0: 'UV-Vis (S₀)', uv_t1: 'UV-Vis (T₁)', gxtb: 'S₁/T₁ g-xTB',
+  s0: 'S₀', t1: 'T₁', s0_at_t1: 'S₀ at T₁ geometry', t1_at_s0: 'T₁ at S₀ geometry', uv_s0: 'UV-Vis (S₀)', uv_t1: 'UV-Vis (T₁)', gxtb: 'S₁/T₁ g-xTB', omnip3x: 'Singlets OMNI-P3x',
   ground: 'Ground state', cation: 'Radical cation', anion: 'Radical anion', triplet: 'Higher spin state', parent: 'BDE parent', fragment: 'BDE fragment',
 }
 
