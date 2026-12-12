@@ -1140,11 +1140,14 @@ class ComputeJobSerializer(serializers.ModelSerializer):
     experiment_title = serializers.CharField(
         source="experiment.title", read_only=True, default=None
     )
+    # what it is, formula, atoms, charge, date: to tell geometries apart in every picker
+    label = serializers.SerializerMethodField()
 
     class Meta:
         model = ComputeJob
         fields = [
             "id",
+            "label",
             "kind",
             "title",
             "smiles",
@@ -1190,6 +1193,11 @@ class ComputeJobSerializer(serializers.ModelSerializer):
             "finished_at",
         ]
         extra_kwargs = {"input_xyz": {"required": False}}
+
+    def get_label(self, obj) -> str:
+        from .labels import job_label
+
+        return job_label(obj)
 
     def validate(self, attrs):
         kind = attrs["kind"]
@@ -1356,6 +1364,12 @@ class ComputeJobViewSet(
         if self.action == "list" and self.request.query_params.get("full") not in ("1", "true"):
             qs = qs.defer("log", "files")  # ensemble is still read for n_frames
         exp = self.request.query_params.get("experiment")
+        if self.action == "list" and self.request.query_params.get("geometry") in ("1", "true"):
+            # every finished calculation with a structure to start from (pickers): not only
+            # the newest page, and no scans or property-only jobs
+            from .labels import GEOMETRY_KINDS
+
+            qs = qs.filter(status="done", kind__in=GEOMETRY_KINDS).exclude(result_xyz="")
         if exp and self.action == "list":
             # everyone who can read the experiment sees the calculations linked to it
             if not _can_read_experiment(self.request.user, exp):

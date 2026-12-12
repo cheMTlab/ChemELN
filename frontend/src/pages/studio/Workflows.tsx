@@ -13,7 +13,7 @@ import { PhotoredoxResults } from './Photoredox'
 import { BdeResults, ExcitedResults } from './Properties'
 import ReactionProfile from './ReactionProfile'
 import { FinderProgress } from './TsFinder'
-import { byProfile, reactionColor, reactionOf, SPECIES, speciesLabel, speciesOf, withIrcSides } from './species'
+import { byProfile, reactionColor, reactionOf, roleLabel, SPECIES, speciesLabel, speciesOf, withIrcSides } from './species'
 import { scanAtoms, ScanStudy, StudyResults } from './Study'
 import Viewer3D, { ModeViewer, OrbitalPanel } from './Viewer3D'
 import { download, INPUTS, makeInput, trajectory } from './xyz'
@@ -282,9 +282,11 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
               {sorted.map((j, i) => (
                 <Group key={j.id} gap={4} wrap="nowrap">
                   {i > 0 && <Tooltip label={j.start_from === 'max' ? 'from the highest-energy frame' : j.start_from?.startsWith('frame:') ? `from ${j.start_from}` : 'from the result'}><IconArrowRight size={12} color="#86868b" /></Tooltip>}
-                  <Button size="compact-xs" variant="light" color={STATUS_COLOR[j.status]} onClick={() => setOpenId(j.id)}>
-                    {speciesLabel(j) ? `${speciesLabel(j)} · ` : ''}{KIND_LABEL[j.kind] ?? j.kind}{j.status !== 'done' ? ` · ${j.status}` : ''}
-                  </Button>
+                  <Tooltip label={j.label ?? ''} disabled={!j.label} multiline maw={360}>
+                    <Button size="compact-xs" variant="light" color={STATUS_COLOR[j.status]} onClick={() => setOpenId(j.id)}>
+                      {roleLabel(j) ? `${roleLabel(j)} · ` : ''}{KIND_LABEL[j.kind] ?? j.kind}{j.status !== 'done' ? ` · ${j.status}` : ''}
+                    </Button>
+                  </Tooltip>
                 </Group>
               ))}
             </Group>
@@ -297,7 +299,7 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
           </Card>
         )
       })}
-      <Drawer opened={!!open} onClose={() => setOpenId(null)} position="right" size="xl" title={open ? `${speciesOf(open) ? `${SPECIES[speciesOf(open)!].label} · ` : ''}${KIND_LABEL[open.kind] ?? open.kind} · ${open.title || open.smiles}` : ''}>
+      <Drawer opened={!!open} onClose={() => setOpenId(null)} position="right" size="xl" title={open ? (open.label ?? `${speciesOf(open) ? `${SPECIES[speciesOf(open)!].label} · ` : ''}${KIND_LABEL[open.kind] ?? open.kind} · ${open.title || open.smiles}`) : ''}>
         {open && <FullJob job={open}>{(full) => <JobDetail job={full} onUseGeometry={(x, l) => { setOpenId(null); onUseGeometry(x, l, Number(open.options?.charge ?? 0), Number(open.options?.multiplicity ?? 1)) }} onShowCurve={(r) => { setOpenId(null); onShowCurve(r) }} onStudy={(wf) => { setOpenId(null); setStudyId(wf) }} />}</FullJob>}
       </Drawer>
       <Drawer opened={!!panel} onClose={() => setPanel(null)} position="right" size="xl"
@@ -421,7 +423,7 @@ function ReactionCard({ id, jobs, onOpen, onProfile, onDelete, onKeep, onStop }:
               const k = speciesOf(j) ?? 'scan'
               const sp = SPECIES[k]
               return (
-                <Tooltip key={j.id} label={`${sp.label} · ${KIND_LABEL[j.kind] ?? j.kind} · ${j.status}. ${sp.help}`} multiline maw={300}>
+                <Tooltip key={j.id} label={`${j.label ?? sp.label} · ${KIND_LABEL[j.kind] ?? j.kind} · ${j.status}. ${sp.help}`} multiline maw={360}>
                   <Button size="compact-xs" color={j.status === 'failed' ? 'red' : sp.color} variant={j.status === 'done' ? 'light' : 'outline'}
                     style={k === 'ts_rejected' ? { textDecoration: 'line-through' } : undefined} onClick={() => onOpen(j.id)}>
                     {speciesLabel(j)}{j.status !== 'done' ? ` · ${j.status}` : j.results?.verified ? ' ✓' : ''}

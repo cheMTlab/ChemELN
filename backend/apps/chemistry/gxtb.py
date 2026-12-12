@@ -192,6 +192,7 @@ def run(job, work: Path) -> None:
                 runs.append({**r, "state": state, "config": config})
         job.results = {**summarise(s0["energy_eh"], runs), "method": "excited-state g-xTB (ΔSCF)"}
         job.energy_eh = s0["energy_eh"]
+        job.result_xyz = job.input_xyz  # one geometry: every state is vertical at it
         if "s1_ev" not in job.results and "t1_ev" not in job.results:
             job.status, job.error = "failed", "No excited state converged (see the log)."
         else:

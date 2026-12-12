@@ -100,7 +100,8 @@ export function Profile({ species, values, span, axis = 'ΔG (kcal/mol)', name, 
 export default function MechanismBuilder() {
   const qc = useQueryClient()
   const list = useQuery({ queryKey: ['mechanisms'], queryFn: () => api<Page<Mech>>('/api/mechanisms/') })
-  const jobs = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100') })
+  // every finished structure, not just the newest page
+  const jobs = useQuery({ queryKey: ['compute-jobs', 'geometries'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?geometry=1&page_size=1000') })
   const [id, setId] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [species, setSpecies] = useState<Species[]>([])
@@ -128,7 +129,7 @@ export default function MechanismBuilder() {
   const done = (jobs.data?.results ?? []).filter((j) => j.status === 'done' && j.energy_eh != null)
   const jobOptions = done.map((j) => ({
     value: j.id,
-    label: `${j.title || j.smiles || 'structure'} · ${KIND_LABEL[j.kind] ?? j.kind}${j.results?.imaginary === 1 ? ' (TS)' : j.results?.imaginary === 0 ? ' (min)' : ''} · q${j.options?.charge ?? 0} m${j.options?.multiplicity ?? 1}`,
+    label: j.label || `${j.title || j.smiles || 'structure'} · ${KIND_LABEL[j.kind] ?? j.kind}${j.results?.imaginary === 1 ? ' (TS)' : j.results?.imaginary === 0 ? ' (min)' : ''} · q${j.options?.charge ?? 0} m${j.options?.multiplicity ?? 1}`,
   }))
   const setSp = (i: number, s: Partial<Species>) => setSpecies(species.map((x, k) => (k === i ? { ...x, ...s } : x)))
   const move = (i: number, d: number) => { const n = [...species]; const [x] = n.splice(i, 1); n.splice(i + d, 0, x); setSpecies(n) }

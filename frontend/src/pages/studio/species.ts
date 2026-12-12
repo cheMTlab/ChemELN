@@ -25,17 +25,28 @@ export function withIrcSides(jobs: ComputeJob[]): ComputeJob[] {
   return jobs.map((j) => (side.has(j.id) && !j.options?.species ? { ...j, options: { ...j.options, species: side.get(j.id) } } : j))
 }
 
+/** Roles (as the backend names them) → what the calculation is in its reaction. Keep in step
+ * with ROLE_SPECIES in backend/apps/chemistry/labels.py. */
+const ROLE_SPECIES: Record<string, SpeciesKey> = {
+  reactant: 'reactant', planar_confs: 'reactant',
+  scan: 'scan', scan_back: 'scan',
+  rc: 'rc', rc_opt: 'rc', rc_held: 'rc', rc_hold: 'rc', rc_free: 'rc', complex: 'rc',
+  gs: 'gs',
+  ts_rejected: 'ts_rejected',
+  ts: 'ts', ts_spare: 'ts',
+  irc_plus: 'irc', irc_minus: 'irc',
+  pc: 'pc', pc_opt: 'pc', product: 'pc',
+}
+
 export function speciesOf(job: ComputeJob): SpeciesKey | null {
   const o = (job.options ?? {}) as Record<string, unknown>
   const s = String(o.species ?? '')
   if (s in SPECIES) return s as SpeciesKey
+  if (s === 'rc_replaced') return 'rc'
+  if (s === 'pc_replaced') return 'pc'
   const role = String(o.role ?? '')
-  if (role === 'reactant') return 'reactant'
-  if (role === 'ts_rejected') return 'ts_rejected'
-  if (role === 'irc_plus' || role === 'irc_minus') return 'irc'
-  if (role === 'scan' || (o.reaction && job.kind === 'xtb_scan')) return 'scan'
-  if (role === 'ts') return 'ts'
-  if (role === 'gs') return 'gs'
+  if (role in ROLE_SPECIES) return ROLE_SPECIES[role]
+  if (o.reaction && job.kind === 'xtb_scan') return 'scan'
   return null
 }
 
@@ -55,7 +66,30 @@ export function speciesLabel(job: ComputeJob): string {
     return n && !/^reactant/i.test(n) ? `Reactant · ${n}` : (n ? n.replace(/^r/, 'R') : 'Reactant')
   }
   if ((k === 'gs' || k === 'ts') && o.frame != null && !o.reaction && !o.finder) return `${SPECIES[k].short} (point ${Number(o.frame) + 1})`
+  const role = String(o.role ?? ''), sp = String(o.species ?? '')
+  if (sp === 'rc_replaced' || sp === 'pc_replaced') return `${SPECIES[k].short} (replaced)`
+  if (role === 'ts_spare') return 'TS (second guess)'
+  if (role === 'scan_back') return 'Scan (backward)'
+  if (role === 'planar_confs') return 'Conformers'
+  if (role === 'rc_held') return 'Reaction complex (held apart)'
+  if (k === 'irc') return role === 'irc_plus' ? 'IRC side +' : 'IRC side −'
   return SPECIES[k].short
+}
+
+/** Steps of the property calculations (excited states, redox, BDE), named for what they are. */
+const PROPERTY_ROLE: Record<string, string> = {
+  s0: 'S₀', t1: 'T₁', s0_at_t1: 'S₀ at T₁ geometry', t1_at_s0: 'T₁ at S₀ geometry', uv_s0: 'UV-Vis (S₀)', uv_t1: 'UV-Vis (T₁)', gxtb: 'S₁/T₁ g-xTB',
+  ground: 'Ground state', cation: 'Radical cation', anion: 'Radical anion', triplet: 'Higher spin state', parent: 'BDE parent', fragment: 'BDE fragment',
+}
+
+/** The name on a calculation's chip: its place in a reaction, else its role in a property
+ * calculation ('' when it has neither). */
+export function roleLabel(job: ComputeJob): string {
+  const s = speciesLabel(job)
+  if (s) return s
+  const o = (job.options ?? {}) as Record<string, unknown>
+  const r = PROPERTY_ROLE[String(o.role ?? '')]
+  return r ? (o.role === 'fragment' && o.label ? `${r} ${String(o.label)}` : r) : ''
 }
 
 const REACTION_COLORS = ['grape', 'indigo', 'orange', 'pink', 'teal', 'lime', 'violet', 'cyan']

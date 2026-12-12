@@ -740,6 +740,8 @@ export interface StereoReport {
   conformations?: { bond: number; atoms: [number, number, number, number]; kind: string; label: string; options: string[] }[]
 }
 export interface ComputeJob {
+  /** what it is, formula, atoms, charge and date (to tell geometries apart) */
+  label?: string
   id: string
   kind: JobKind
   title: string
