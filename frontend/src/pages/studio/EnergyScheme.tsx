@@ -8,6 +8,7 @@ import { useMemo, useState } from 'react'
 import { post } from '../../api/client'
 import type { ComputeJob } from '../../api/modules'
 import { notifyError } from '../../components/pickers'
+import { jobLabel } from './geometryJobs'
 import ReactionProfile from './ReactionProfile'
 import Viewer3D from './Viewer3D'
 
@@ -63,7 +64,7 @@ export default function EnergyScheme({ jobs }: { jobs: ComputeJob[] }) {
       <Group align="end" wrap="wrap">
         <TextInput label="Title" value={title} onChange={(e) => setTitle(e.currentTarget.value)} w={240} />
         <Select label={chosen.length ? `Add the next structure (${level ?? 'same level'})` : 'Add the first structure'} placeholder={picked.length >= MAX_SPECIES ? `${MAX_SPECIES} at most` : 'tap to choose'} searchable value={null} disabled={picked.length >= MAX_SPECIES} w={420}
-          data={left.map((j) => ({ value: j.id, label: `${short(nameOf(j))} · ${what(j)} · ${levelOf(j)}` }))}
+          data={left.map((j) => ({ value: j.id, label: jobLabel(j, `${short(nameOf(j))} · ${what(j)}`) + ` · ${levelOf(j)}` }))}
           onChange={(v) => { if (v) { setPicked((p) => [...p, v]); setBuilt(null) } }} nothingFoundMessage="No finished calculation at this level" />
       </Group>
       {chosen.length > 0 && (

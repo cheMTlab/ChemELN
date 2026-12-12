@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, post } from '../../api/client'
 import type { ComputeJob, StereoReport, StudioResult } from '../../api/modules'
 import type { Page } from '../../api/types'
+import { jobLabel, useGeometryJobs } from './geometryJobs'
 import XyzImport, { guessMultiplicity, parseXyz } from './XyzImport'
 import { whileBusy } from './polling'
 import { useApp } from '../../components/context'
@@ -45,6 +46,7 @@ export type Reactant = { source: 'smiles' | 'job' | 'studio' | 'xyz'; smiles: st
 type Plan = { conformers: boolean; opt: boolean; descriptors: boolean; excited: boolean; redox: boolean; analysis: boolean; complex: boolean; profile: boolean }
 
 export function useGeometry(r: Reactant, jobs: ComputeJob[], locked?: Locked | null) {
+  const geometries = useGeometryJobs(r.source === 'job')
   const structure = r.molfile || r.smiles
   const q = useQuery({
     queryKey: ['rxn-mol', structure],
@@ -69,7 +71,7 @@ export function useGeometry(r: Reactant, jobs: ComputeJob[], locked?: Locked | n
     }
   }
   if (r.source === 'job') {
-    const j = jobs.find((x) => x.id === r.jobId)
+    const j = geometries.find((x) => x.id === r.jobId) ?? jobs.find((x) => x.id === r.jobId)
     if (!j) return none
     return { ...none, xyz: j.result_xyz || j.input_xyz, charge: r.charge ?? Number(j.options?.charge ?? 0), mult: r.mult ?? Number(j.options?.multiplicity ?? 1), label: j.title || j.smiles, smiles: j.smiles }
   }
@@ -88,7 +90,8 @@ export function ReactantCard({ name, r, set, geom, jobs, editorKind, locked, onR
 }) {
   const [drawing, setDrawing] = useState(false)
   const [stereoOpen, setStereoOpen] = useState(false)
-  const done = jobs.filter((j) => j.status === 'done' && (j.result_xyz || j.input_xyz) && j.kind !== 'xtb_scan')
+  const all = useGeometryJobs(r.source === 'job')
+  const done = all.length ? all : jobs.filter((j) => j.status === 'done' && (j.result_xyz || j.input_xyz) && j.kind !== 'xtb_scan')
   const sources = [
     ...(locked ? [{ value: 'studio', label: 'Structure above' }] : []),
     { value: 'smiles', label: 'Draw / SMILES / CAS' },
@@ -116,7 +119,7 @@ export function ReactantCard({ name, r, set, geom, jobs, editorKind, locked, onR
         <XyzImport value={r.xyz ?? ''} onChange={(p) => set({ ...r, xyz: p.xyz, charge: null, mult: null })} />
       ) : (
         <Select size="xs" label="Optimised geometry from your calculations" searchable placeholder="pick a finished calculation" value={r.jobId} onChange={(v) => set({ ...r, jobId: v, charge: null, mult: null })}
-          data={done.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.verified ? ' ✓' : ''} · q${j.options?.charge ?? 0} m${j.options?.multiplicity ?? 1}` }))} />
+          data={done.map((j) => ({ value: j.id, label: jobLabel(j, `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.verified ? ' ✓' : ''} · q${j.options?.charge ?? 0} m${j.options?.multiplicity ?? 1}`) }))} />
       )}
       <Group gap="xs" mt={6}>
         <NumberInput size="xs" w={90} label="Charge" value={geom.charge} onChange={(x) => set({ ...r, charge: Number(x) || 0 })} />

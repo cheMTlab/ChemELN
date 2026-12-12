@@ -21,6 +21,7 @@ import type { Locked } from './locked'
 import { type Approach, type FinderRequest, GridOption, type NextStep, RerunForm, ScanProfile, SearchSettings, SOLVENTS, useSearchPrefs } from './TsRerun'
 import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
 import XyzImport from './XyzImport'
+import { jobLabel, useGeometryJobs } from './geometryJobs'
 import { dihedralDeg, type Direction, pointsFor, type Rotation, RotationOptions, RotationResult } from './RotationScan'
 import { Refs } from './Refs'
 import { GXTB_REFS, TS_REFS, xtbRefs } from './refsFor'
@@ -234,7 +235,9 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
     onError: notifyError,
   })
 
-  const done = jobs.filter((j) => j.status === 'done' && (j.result_xyz || j.input_xyz) && j.kind !== 'xtb_scan')
+  // every finished structure (not only the latest 100 calculations), with the server's labels
+  const geometries = useGeometryJobs()
+  const done = geometries.length ? geometries : jobs.filter((j) => j.status === 'done' && (j.result_xyz || j.input_xyz) && j.kind !== 'xtb_scan')
   const fromJob = start === 'complex' || start === 'guess'
   return (
     <Stack gap="md">
@@ -268,7 +271,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                   <XyzImport value={ra.xyz ?? ''} label={`${start === 'guess' ? 'Your TS guess' : 'Your reaction complex'} as XYZ (paste it, or open a .xyz file)`} onChange={(p) => setRa({ ...ra, source: 'xyz', xyz: p.xyz, charge: null, mult: null })} />
                 ) : (
                   <Select size="md" label={start === 'guess' ? 'Your TS guess' : 'Your reaction complex'} placeholder="tap to choose" searchable value={ra.jobId} onChange={(v) => setRa({ ...ra, source: 'job', jobId: v, charge: null, mult: null })}
-                    data={done.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.imaginary === 1 ? ' (1 imaginary)' : ''}` }))} />
+                    data={done.map((j) => ({ value: j.id, label: jobLabel(j, `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.imaginary === 1 ? ' (1 imaginary)' : ''}`) }))} />
                 )}
               </Stack>
             ) : (
@@ -436,7 +439,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       <Accordion variant="contained" radius="lg">
         <Accordion.Item value="scheme">
           <Accordion.Control icon={<IconMathFunction size={18} />}>Energy scheme from your calculations</Accordion.Control>
-          <Accordion.Panel><EnergyScheme jobs={jobs} /></Accordion.Panel>
+          <Accordion.Panel><EnergyScheme jobs={geometries.length ? geometries : jobs} /></Accordion.Panel>
         </Accordion.Item>
       </Accordion>
     </Stack>
@@ -469,14 +472,14 @@ function EndCard({ finder, which, label, xyz, name, note, edited, canEdit }: { f
     onError: notifyError,
   })
   // or put one of your calculations in its place: the same atoms in the same order
-  const jobsQ = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), enabled: canEdit })
+  const geometries = useGeometryJobs(canEdit)
   const atoms = (x?: string) => (x ? parseXyzMol(x).sym.join(',') : '')
   const mine = useMemo(() => {
     const here = atoms(xyz)
     // minima (an IRC end of this search too), not scans or TSs
-    return (jobsQ.data?.results ?? []).filter((j) => j.status === 'done' && ['xtb_hess', 'xtb_opt', 'xtb_sp'].includes(j.kind) && !j.results?.imaginary
+    return geometries.filter((j) => j.status === 'done' && ['xtb_hess', 'xtb_opt', 'xtb_sp'].includes(j.kind) && !j.results?.imaginary
       && (j.result_xyz || j.input_xyz) !== xyz && atoms(j.result_xyz || j.input_xyz) === here)
-  }, [jobsQ.data, xyz])
+  }, [geometries, xyz])
   const replace = useMutation({
     mutationFn: (job: string) => post<{ job: string; note?: string }>(`/api/chem/ts-finder/${finder}/reoptimise/`, { which, job }),
     onSuccess: (r) => { notifyOk(r.note || 'Replaced'); setDraft(null); qc.invalidateQueries({ queryKey: ['finder', finder] }) },
@@ -500,7 +503,7 @@ function EndCard({ finder, which, label, xyz, name, note, edited, canEdit }: { f
         <Select size="xs" mt={6} searchable clearable={false} value={null} disabled={replace.isPending}
           label={`Or use one of your calculations as the ${which === 'rc' ? 'complex' : 'product'}`}
           placeholder={mine.length ? 'tap to choose (same atoms, same order)' : 'none with the same atoms in the same order'}
-          data={mine.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${END_ROLE[String(j.options?.role ?? '')] ?? j.kind.replace('xtb_', '')}` }))}
+          data={mine.map((j) => ({ value: j.id, label: jobLabel(j, `${j.title || j.smiles || 'structure'} · ${END_ROLE[String(j.options?.role ?? '')] ?? j.kind.replace('xtb_', '')}`) }))}
           onChange={(v) => { if (v) replace.mutate(v) }} />
       )}
     </Card>
