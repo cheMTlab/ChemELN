@@ -216,8 +216,9 @@ def test_photoredox_potentials(api, make_user):
     _done(u, wf, "triplet", -50.0 + 2.6 / ev, freqs, 3)
     r = api.get(f"/api/chem/photoredox/{wf}/").json()
     assert r["complete"]
-    assert r["e_ox"] == pytest.approx(6.0 - 4.681, abs=0.02)
-    assert r["e_red"] == pytest.approx(2.5 - 4.681, abs=0.02)
+    # GFN2's IP/EA shift (4.8455 eV, as xtb --vipea) then the absolute SCE potential
+    assert r["e_ox"] == pytest.approx(6.0 - 4.8455 - 4.681, abs=0.02)
+    assert r["e_red"] == pytest.approx(2.5 - 4.8455 - 4.681, abs=0.02)
     assert r["e_t"] == pytest.approx(2.6, abs=0.02)
     assert r["e_ox_excited"] == pytest.approx(r["e_ox"] - 2.6, abs=0.02)
     assert r["e_red_excited"] == pytest.approx(r["e_red"] + 2.6, abs=0.02)
@@ -325,3 +326,16 @@ def test_reaction_profile_builds_the_chain(api, make_user, monkeypatch):
     assert [j.title for j in jobs] == ["SN2: reactant A", "SN2: reactant B", "SN2: scan"]
     continue_profile(scan)  # only once
     assert Mechanism.objects.count() == 1
+
+
+def test_photoredox_without_a_calibration_gives_no_potentials(api, make_user):
+    u = make_user()
+    api.force_authenticate(u)
+    wf = uuid.uuid4()
+    freqs = [1600.0, 3650.0, 3750.0]
+    g = _done(u, wf, "ground", -50.0, freqs, 0)
+    g.options = {**g.options, "method": "gfn1"}
+    g.save()
+    _done(u, wf, "cation", -50.0 + 6.0 / 27.211386245988, freqs, 1)
+    r = api.get(f"/api/chem/photoredox/{wf}/").json()
+    assert "e_ox" not in r and "GFN1" in r["uncalibrated"]

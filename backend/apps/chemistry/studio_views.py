@@ -598,7 +598,8 @@ class PhotoredoxSerializer(serializers.Serializer):
     charge = serializers.IntegerField(default=0)
     multiplicity = serializers.IntegerField(default=1, min_value=1)
     solvent = serializers.CharField(required=False, allow_blank=True, default="acetonitrile")
-    method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
+    # GFN2 only: its IP/EA shift is the one xtb publishes (see IPEA_SHIFT)
+    method = serializers.ChoiceField(choices=["gfn2"], default="gfn2")
 
 
 @api_view(["POST"])
@@ -993,6 +994,11 @@ def _excited_analysis(jobs: dict) -> dict:
 
 
 SCE_ABS = 4.44 + 0.241  # absolute SHE potential (IUPAC) + SCE vs SHE, in V
+# Plain GFN2-xTB puts ionisation potentials and electron affinities ~4.8 eV too high (its
+# energies of charged species carry no absolute reference); xtb's own --vipea subtracts this
+# empirical shift from both (Ásgeirsson et al. 2017). Naphthalene E(ox) +6.4 V -> +1.5 V vs SCE
+# (experiment +1.6). GFN1-xTB has no published shift: its potentials are not given.
+IPEA_SHIFT = {"gfn2": 4.8455}
 
 
 @api_view(["GET"])
@@ -1030,11 +1036,19 @@ def photoredox_results(request, workflow):
     ground = jobs.get("ground")
     mult = int((ground.options or {}).get("multiplicity", 1)) if ground else 1
     out = {"states": states, "reference": "SCE", "complete": complete, "multiplicity": mult}
+    method = ((ground.options or {}).get("method") if ground else None) or "gfn2"
+    shift = IPEA_SHIFT.get(method)
+    if shift is None:
+        out["uncalibrated"] = (
+            f"{method.upper()}-xTB has no IP/EA calibration: redox potentials need GFN2-xTB."
+        )
+    if "ground" in g and shift is not None:
+        out["ipea_shift_ev"] = shift
+        if "cation" in g:  # PC•+/PC
+            out["e_ox"] = round((g["cation"] - g["ground"]) * ev - shift - SCE_ABS, 2)
+        if "anion" in g:  # PC/PC•−
+            out["e_red"] = round(-(g["anion"] - g["ground"]) * ev - shift - SCE_ABS, 2)
     if "ground" in g:
-        if "cation" in g:
-            out["e_ox"] = round((g["cation"] - g["ground"]) * ev - SCE_ABS, 2)  # PC•+/PC
-        if "anion" in g:
-            out["e_red"] = round(-(g["anion"] - g["ground"]) * ev - SCE_ABS, 2)  # PC/PC•−
         if "triplet" in g:
             out["e_t"] = round((g["triplet"] - g["ground"]) * ev, 2)
             if "e_ox" in out:
