@@ -102,6 +102,9 @@ def spawn(args, **kw) -> subprocess.CompletedProcess:
     kw.pop("check", None)
     if kw.pop("capture_output", False):
         kw["stdout"] = kw["stderr"] = subprocess.PIPE
+    feed = kw.pop("input", None)  # text for the program's stdin (OMNI-P3x gets its script so)
+    if feed is not None:
+        kw["stdin"] = subprocess.PIPE
     if os.name != "nt":
         kw.setdefault("start_new_session", True)
     p = subprocess.Popen(args, **kw)  # noqa: S603 - callers pass fixed argument lists
@@ -112,9 +115,10 @@ def spawn(args, **kw) -> subprocess.CompletedProcess:
     try:
         while True:
             try:
-                out, err = p.communicate(timeout=1)
+                out, err = p.communicate(input=feed, timeout=1)
                 break
             except subprocess.TimeoutExpired:
+                feed = None  # written once: later calls only collect the output
                 tick += 1
                 if job_id in _stopped or (tick % 5 == 0 and stop_requested(job_id)):
                     _kill(p)
