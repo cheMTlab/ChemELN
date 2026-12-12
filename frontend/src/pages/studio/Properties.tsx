@@ -2,13 +2,13 @@
  * pKa with xtb, bond dissociation energies, excited states (triplet energy, phosphorescence,
  * UV-Vis and fluorescence with sTDA-xTB, singlets with OMNI-P3x), redox potentials. */
 import { Accordion, Alert, Badge, Box, Button, Card, Group, Loader, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text } from '@mantine/core'
-import { IconBolt, IconDroplet, IconFlask, IconListDetails, IconPlayerPlay, IconScissors, IconSun } from '@tabler/icons-react'
+import { IconBolt, IconCube, IconDroplet, IconFlask, IconListDetails, IconPlayerPlay, IconScissors, IconSun } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 
 import { api, post } from '../../api/client'
 import { notifyError, notifyOk } from '../../components/pickers'
-import { DescriptorsCard, LogpCard, PkaCard } from './FindProperty'
+import { DescriptorsCard, LogpCard, PkaCard, StericsCard } from './FindProperty'
 import { PhotoredoxResults, PhotoredoxStart } from './Photoredox'
 import Viewer3D from './Viewer3D'
 import { NoResultYet, untilComplete } from './resultState'
@@ -406,6 +406,7 @@ export default function PropertiesPanel({ molfile, xyz, charge, mult, locked }: 
       <Text size="sm" c="dimmed">Open the property you need. Instant ones come from the structure; the others start calculations that keep running (and are kept in Your calculations) when you move on.</Text>
       <Accordion multiple value={open} onChange={setOpen} variant="separated" chevronPosition="right">
         {item('descriptors', <IconListDetails size={18} />, 'Drug-likeness and descriptors', 'logP, TPSA, solubility (ESOL), QED, rule of five, H-bond donors/acceptors, synthetic accessibility', 'instant', <DescriptorsCard molfile={molfile} />)}
+        {item('sterics', <IconCube size={18} />, 'Sterics: Sterimol, buried volume, surface', 'Sterimol L/B1/B5 of a substituent, % buried volume around an atom, surface area and volume, on the 3D model', 'instant', <StericsCard xyz={xyz} />)}
         {item('logp', <IconDroplet size={18} />, 'Lipophilicity: logP from physics', 'The molecule in water and in octanol (GFN2-xTB, ALPB)', '1–2 min', <LogpCard molfile={molfile} charge={charge} mult={mult} locked={locked} />)}
         {item('pka', <IconFlask size={18} />, 'Acidity and basicity: pKa', 'Acidic protons and basic atoms found for you; isodesmic against a matched reference', 'a few minutes', <PkaCard molfile={molfile} charge={charge} mult={mult} locked={locked} />)}
         {item('bde', <IconScissors size={18} />, 'Bond dissociation energies', 'Pick bonds on the 3D model; homolytic BDEs (ΔH298)', 'minutes', <BdePanel molfile={molfile} xyz={xyz} locked={locked} />)}

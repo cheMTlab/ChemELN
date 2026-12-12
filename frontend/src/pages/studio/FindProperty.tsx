@@ -1,6 +1,6 @@
 /** Find a property: instant descriptors (RDKit), logP from water vs octanol and isodesmic pKa
  * (GFN2-xTB, ALPB water). */
-import { Alert, Badge, Button, Group, Loader, Paper, SimpleGrid, Stack, Text } from '@mantine/core'
+import { Alert, Badge, Button, Group, Loader, NumberInput, Paper, SegmentedControl, SimpleGrid, Stack, Switch, Text } from '@mantine/core'
 import { IconPlayerPlay } from '@tabler/icons-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
@@ -9,6 +9,7 @@ import { api, post } from '../../api/client'
 import { notifyError, notifyOk } from '../../components/pickers'
 import { type Locked, lockedBody } from './locked'
 import { Refs } from './Refs'
+import Viewer3D from './Viewer3D'
 import { untilComplete } from './resultState'
 
 const MONO = 'ui-monospace, Menlo, monospace'
@@ -71,6 +72,70 @@ export function DescriptorsCard({ molfile }: { molfile?: string }) {
       <Refs ids={['crippen', 'tpsa', 'esol', 'qed', 'lipinski', 'veber', 'sascore']} />
       <Text size="10px" c="dimmed">From the 2D structure (RDKit), instantly. Crippen logP and ESOL are within about 0.5–1 log unit for ordinary organic molecules; check them with the physics-based logP below for anything unusual.</Text>
     </Stack>
+  )
+}
+
+type Sterics = {
+  sasa: number; vdw_volume: number
+  sterimol?: { L: number; B1: number; B5: number; atoms: number; bond: string }
+  buried?: { percent_buried: number; radius: number; include_h: boolean; center: string }
+}
+
+/** Steric descriptors on the 3D geometry: surface and volume at once; Sterimol of a substituent
+ * and the percent buried volume around an atom, picked on the model. */
+export function StericsCard({ xyz }: { xyz?: string }) {
+  const [mode, setMode] = useState<'sterimol' | 'buried'>('sterimol')
+  const [sel, setSel] = useState<number[]>([])
+  const [center, setCenter] = useState<number | null>(null)
+  const [radius, setRadius] = useState(3.5)
+  const [withH, setWithH] = useState(false)
+  const pair = mode === 'sterimol' && sel.length === 2 ? sel : null
+  const q = useQuery({
+    queryKey: ['sterics', xyz, pair, center, radius, withH],
+    queryFn: () => post<Sterics>('/api/chem/sterics/', { xyz, ...(pair ? { sterimol: pair } : {}), ...(center != null ? { center, radius, include_h: withH } : {}) }),
+    enabled: !!xyz,
+    staleTime: Infinity,
+    placeholderData: (prev) => prev,
+  })
+  if (!xyz) return <Text size="sm" c="dimmed">Convert a structure first.</Text>
+  const pick = (i: number) => {
+    if (mode === 'buried') { setCenter(center === i ? null : i); return }
+    setSel(sel.length >= 2 ? [i] : sel.includes(i) ? sel.filter((x) => x !== i) : [...sel, i])
+  }
+  const d = q.data
+  return (
+    <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
+      <Viewer3D xyz={xyz} labels highlight={mode === 'buried' ? (center != null ? [center] : []) : sel} onPick={pick} height={280} />
+      <Stack gap={6}>
+        <SegmentedControl size="xs" value={mode} onChange={(v) => setMode(v as 'sterimol' | 'buried')} data={[{ value: 'sterimol', label: 'Sterimol (a substituent)' }, { value: 'buried', label: '% buried volume (around an atom)' }]} />
+        <Text size="xs" c="dimmed">
+          {mode === 'sterimol'
+            ? <>Click the atom the substituent hangs on (or the H it replaces), then the substituent's first atom.{sel.length === 1 ? ' Now its first atom.' : ''}</>
+            : <>Click the centre: a metal, or the reactive atom of a catalyst or ligand (for a ligand without its metal, the values are larger than SambVca's with the metal in place).</>}
+        </Text>
+        {mode === 'buried' && (
+          <Group gap="xs" align="end">
+            <NumberInput size="xs" w={110} label="Sphere radius (Å)" min={2} max={6} step={0.5} decimalScale={1} value={radius} onChange={(v) => setRadius(Number(v) || 3.5)} />
+            <Switch size="xs" label="Include hydrogens" checked={withH} onChange={(e) => setWithH(e.currentTarget.checked)} />
+          </Group>
+        )}
+        {q.error && <Alert color="red" p="xs">{String((q.error as Error).message)}</Alert>}
+        {d && (
+          <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
+            {d.sterimol && pair && <>
+              <Tile label={`Sterimol L (${d.sterimol.bond})`} value={`${d.sterimol.L.toFixed(2)} Å`} hint="length along the bond" />
+              <Tile label="Sterimol B1" value={`${d.sterimol.B1.toFixed(2)} Å`} hint="narrowest width" />
+              <Tile label="Sterimol B5" value={`${d.sterimol.B5.toFixed(2)} Å`} hint={`widest width, ${d.sterimol.atoms} atoms`} />
+            </>}
+            {d.buried && center != null && <Tile label={`% buried volume (${d.buried.center})`} value={`${d.buried.percent_buried.toFixed(1)} %`} hint={`${d.buried.radius} Å sphere${d.buried.include_h ? ', with H' : ', without H'}`} />}
+            <Tile label="Solvent-accessible surface" value={`${d.sasa} Å²`} hint="probe 1.4 Å" />
+            <Tile label="van der Waals volume" value={`${d.vdw_volume} Å³`} />
+          </SimpleGrid>
+        )}
+        <Refs ids={['sterimol', 'buriedVolume']} />
+        <Text size="10px" c="dimmed">On this 3D geometry (one conformer): optimise it, or use a calculation's geometry, before comparing. Bondi radii; Sterimol values differ from Verloop's CPK tables by about 0.1–0.3 Å; %Vbur uses Bondi × 1.17, as SambVca.</Text>
+      </Stack>
+    </SimpleGrid>
   )
 }
 

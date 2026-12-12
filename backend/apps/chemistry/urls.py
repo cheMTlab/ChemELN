@@ -42,6 +42,7 @@ urlpatterns = [
     path("chem/excited/", studio_views.start_excited, name="excited"),
     path("chem/excited/<uuid:workflow>/", studio_views.excited_results, name="excited-results"),
     path("chem/descriptors/", property_views.describe_properties, name="descriptors"),
+    path("chem/sterics/", property_views.steric_properties, name="sterics"),
     path("chem/logp/", property_views.start_logp, name="logp"),
     path("chem/logp/<uuid:workflow>/", property_views.logp_results, name="logp-results"),
     path("chem/pka/", property_views.start_pka, name="pka"),

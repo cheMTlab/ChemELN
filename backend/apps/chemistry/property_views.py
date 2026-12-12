@@ -190,3 +190,35 @@ def pka_results(request, workflow):
             out["warning"] = descriptors.pka_warning(mol, out["pka"], site["ref_pka"])
         out["dg_kcal"] = round((g["x"] + g["ref_hx"] - g["hx"] - g["ref_x"]) * 627.5094740631, 2)
     return Response(out)
+
+
+class StericSerializer(serializers.Serializer):
+    xyz = serializers.CharField(trim_whitespace=False)
+    sterimol = serializers.ListField(
+        child=serializers.IntegerField(min_value=0), min_length=2, max_length=2, required=False
+    )
+    center = serializers.IntegerField(min_value=0, required=False)
+    radius = serializers.FloatField(min_value=2.0, max_value=6.0, default=3.5)
+    include_h = serializers.BooleanField(default=False)
+
+
+@api_view(["POST"])
+def steric_properties(request):
+    """Surface area and volume of a 3D geometry; Sterimol of a substituent (atom it hangs on,
+    its first atom); percent buried volume around one atom. Atoms are 0-based."""
+    from . import sterics
+
+    s = StericSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    try:
+        out = sterics.surface(d["xyz"])
+        if d.get("sterimol"):
+            out["sterimol"] = sterics.sterimol(d["xyz"], *d["sterimol"])
+        if d.get("center") is not None:
+            out["buried"] = sterics.buried_volume(
+                d["xyz"], d["center"], d["radius"], d["include_h"]
+            )
+    except sterics.StericError as e:
+        raise ValidationError({"atoms": str(e)}) from e
+    return Response(out)

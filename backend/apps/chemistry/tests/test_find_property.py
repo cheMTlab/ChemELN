@@ -76,3 +76,40 @@ def test_pka_chain_for_an_amine(api, make_user, xtb):
     assert all(j.options["solvent"] == "water" and j.kind == "xtb_hess" for j in jobs.values())
     bad = api.post("/api/chem/pka/", {"structure": "CCN", "atom": 0, "kind": "acid"}, format="json")
     assert bad.status_code == 400
+
+
+def _geometry(smiles):
+    from apps.chemistry import compchem, sterics
+
+    x = compchem.describe(smiles, outputs=("xyz",))["xyz"]
+    els, pos = sterics.parse_xyz(x)
+    return x, els, sterics.bonds(els, pos)
+
+
+def test_sterimol_matches_the_tables():
+    from apps.chemistry import sterics
+
+    x, els, nb = _geometry("CC(C)C")
+    h = next(j for j in nb[1] if els[j] == "H")
+    t = sterics.sterimol(x, h, 1)  # tert-butyl: L 4.2, B1 2.6-2.9, B5 3.0-3.3 (Bondi radii)
+    assert 4.0 < t["L"] < 4.4 and 2.5 < t["B1"] < 3.0 and 2.9 < t["B5"] < 3.4
+    with pytest.raises(sterics.StericError):
+        sterics.sterimol(*_geometry("C1CCCCC1")[:1], 0, 1)  # a ring bond
+
+
+def test_buried_volume_grows_with_bulk_and_the_endpoint(api, make_user):
+    from apps.chemistry import sterics
+
+    small = sterics.buried_volume(_geometry("CP(C)C")[0], 1)["percent_buried"]
+    big = sterics.buried_volume(_geometry("CC(C)(C)P(C(C)(C)C)C(C)(C)C")[0], 4)["percent_buried"]
+    assert 0 < small < big < 100
+    api.force_authenticate(make_user())
+    x, els, nb = _geometry("CC(C)C")
+    h = next(j for j in nb[1] if els[j] == "H")
+    r = api.post("/api/chem/sterics/", {"xyz": x, "sterimol": [h, 1], "center": 1}, format="json")
+    assert r.status_code == 200, r.content
+    d = r.json()
+    assert d["sasa"] > 100 and d["vdw_volume"] > 50 and d["sterimol"]["atoms"] == 13
+    assert 0 < d["buried"]["percent_buried"] < 100
+    bad = api.post("/api/chem/sterics/", {"xyz": x, "sterimol": [0, 3]}, format="json")
+    assert bad.status_code == 400
