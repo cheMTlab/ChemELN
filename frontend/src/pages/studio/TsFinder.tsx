@@ -20,6 +20,7 @@ import Viewer3D, { ModeViewer } from './Viewer3D'
 import type { Locked } from './locked'
 import { type Approach, type FinderRequest, GridOption, type NextStep, RerunForm, ScanProfile, SearchSettings, SOLVENTS, useSearchPrefs } from './TsRerun'
 import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
+import XyzImport from './XyzImport'
 import { dihedralDeg, type Direction, pointsFor, type Rotation, RotationOptions, RotationResult } from './RotationScan'
 import { Refs } from './Refs'
 import { GXTB_REFS, TS_REFS, xtbRefs } from './refsFor'
@@ -243,7 +244,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mt="md">
             <BigChoice icon={<IconArrowsJoin />} title="Two reactants" text="A + B: an addition, a substitution, a cycloaddition, a radical attack…" active={start === 'pair'} onClick={() => { setStart('pair'); setApproach('bond'); setRa({ ...ra, source: locked ? 'studio' : 'smiles' }) }} />
             <BigChoice icon={<IconAtom2 />} title="One molecule" text="Intramolecular: a cyclisation, a rearrangement, a rotation" active={start === 'single'} onClick={() => { setStart('single'); setRa(locked ? { source: 'studio', smiles: '', jobId: null, charge: null, mult: null } : { source: 'smiles', smiles: 'C=CCCC[CH2]', jobId: null, charge: null, mult: null }) }} />
-            <BigChoice icon={<IconBox />} title="A complex I already computed" text="Start from an optimised reaction complex in your calculations" active={start === 'complex'} onClick={() => { setStart('complex'); setRa({ ...ra, source: 'job' }) }} />
+            <BigChoice icon={<IconBox />} title="A complex I already have" text="An optimised reaction complex from your calculations, or imported as XYZ" active={start === 'complex'} onClick={() => { setStart('complex'); setRa({ ...ra, source: 'job' }) }} />
             <BigChoice icon={<IconFlask />} title="A TS guess" text="A structure near the top of the barrier: optimise it straight away" active={start === 'guess'} onClick={() => { setStart('guess'); setApproach('direct'); setRa({ ...ra, source: 'job' }) }} />
           </SimpleGrid>
           <Box mt="md">
@@ -260,8 +261,16 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 )}
               </SimpleGrid>
             ) : fromJob ? (
-              <Select size="md" label={start === 'guess' ? 'Your TS guess' : 'Your reaction complex'} placeholder="tap to choose" searchable value={ra.jobId} onChange={(v) => setRa({ ...ra, source: 'job', jobId: v, charge: null, mult: null })}
-                data={done.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.imaginary === 1 ? ' (1 imaginary)' : ''}` }))} />
+              <Stack gap="xs">
+                <SegmentedControl size="xs" value={ra.source === 'xyz' ? 'xyz' : 'job'} onChange={(v) => setRa({ ...ra, source: v as 'job' | 'xyz', charge: null, mult: null })}
+                  data={[{ value: 'job', label: 'From your calculations' }, { value: 'xyz', label: 'Import XYZ' }]} />
+                {ra.source === 'xyz' ? (
+                  <XyzImport value={ra.xyz ?? ''} label={`${start === 'guess' ? 'Your TS guess' : 'Your reaction complex'} as XYZ (paste it, or open a .xyz file)`} onChange={(p) => setRa({ ...ra, source: 'xyz', xyz: p.xyz, charge: null, mult: null })} />
+                ) : (
+                  <Select size="md" label={start === 'guess' ? 'Your TS guess' : 'Your reaction complex'} placeholder="tap to choose" searchable value={ra.jobId} onChange={(v) => setRa({ ...ra, source: 'job', jobId: v, charge: null, mult: null })}
+                    data={done.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.imaginary === 1 ? ' (1 imaginary)' : ''}` }))} />
+                )}
+              </Stack>
             ) : (
               <ReactantCard name="A" r={ra} set={setRa} geom={ga} jobs={jobs} editorKind={config.structure_editor} locked={locked} />
             )}

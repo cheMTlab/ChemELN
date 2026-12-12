@@ -235,7 +235,8 @@ Results are vertical (at the GFN2-xTB geometry) and S₁ is not spin-purified (�
 
 ## Find a TS (step by step)
 **Calculations → Find a TS** finds a transition state in four touch-friendly steps:
-1. **What do you have?** Two reactants (draw, type or pick from your calculations), one molecule (intramolecular), a reaction complex you already computed, or a TS guess.
+1. **What do you have?** Two reactants (draw, type, pick from your calculations or import as XYZ), one molecule (intramolecular), a reaction complex you already have, or a TS guess.
+   - **Import XYZ** (each reactant, the complex and the TS guess): paste the coordinates or open a `.xyz` file. With or without the atom-count and title lines; element symbols or atomic numbers. The geometry is used as it is, with no new 3D build, so a conformer, a complex or a guess from elsewhere keeps its shape. The title line names it; the multiplicity starts as singlet or doublet from the electron count (change it if needed).
 2. **How to look for it?** Bonds that form or break (one or several, concerted), rotate around a bond (a dihedral), or optimise the guess directly.
 3. **Tap the atoms** in 3D, two per bond, up to four bonds. CheMTlab works out whether each bond forms or breaks and proposes its end distance (editable per bond); for two reactants, sliders set their distance and orientation. **Move a molecule by hand** shifts or turns one molecule at a time: every separate molecule is its own piece, also when one partner (or the computed complex you start from) holds several, such as an ion pair, a complex or a solvent molecule. Structures typed as several molecules (`C=C.[CH3]`) are built side by side, 3 Å apart, not on top of each other.
 4. **Find it.** One button runs the whole chain, each step starting by itself:

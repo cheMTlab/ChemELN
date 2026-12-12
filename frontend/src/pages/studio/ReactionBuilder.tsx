@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, post } from '../../api/client'
 import type { ComputeJob, StereoReport, StudioResult } from '../../api/modules'
 import type { Page } from '../../api/types'
+import XyzImport, { guessMultiplicity, parseXyz } from './XyzImport'
 import { whileBusy } from './polling'
 import { useApp } from '../../components/context'
 import { notifyError, notifyOk } from '../../components/pickers'
@@ -39,7 +40,8 @@ const PRESETS: { label: string; a: string; b: string; concerted?: boolean; hint:
 
 // 'studio': the studio's locked 3D geometry; 'smiles': typed (SMILES, CAS, name) or drawn
 // (molfile kept, so drawn s-cis/s-trans survive); 'job': a finished calculation
-export type Reactant = { source: 'smiles' | 'job' | 'studio'; smiles: string; jobId: string | null; charge: number | null; mult: number | null; molfile?: string }
+// source 'xyz': a structure imported as XYZ (pasted or a .xyz file), used as it is
+export type Reactant = { source: 'smiles' | 'job' | 'studio' | 'xyz'; smiles: string; jobId: string | null; charge: number | null; mult: number | null; molfile?: string; xyz?: string }
 type Plan = { conformers: boolean; opt: boolean; descriptors: boolean; excited: boolean; redox: boolean; analysis: boolean; complex: boolean; profile: boolean }
 
 export function useGeometry(r: Reactant, jobs: ComputeJob[], locked?: Locked | null) {
@@ -55,6 +57,16 @@ export function useGeometry(r: Reactant, jobs: ComputeJob[], locked?: Locked | n
   if (r.source === 'studio') {
     if (!locked) return none
     return { ...none, xyz: locked.xyz, charge: r.charge ?? locked.charge, mult: r.mult ?? locked.mult, label: locked.label, smiles: locked.smiles, keep: locked.keep }
+  }
+  if (r.source === 'xyz') {
+    if (!r.xyz) return none
+    try {
+      const p = parseXyz(r.xyz)
+      const charge = r.charge ?? 0
+      return { ...none, xyz: p.xyz, charge, mult: r.mult ?? guessMultiplicity(p.electrons, charge), label: p.name }
+    } catch {
+      return { ...none, error: true }
+    }
   }
   if (r.source === 'job') {
     const j = jobs.find((x) => x.id === r.jobId)
@@ -81,6 +93,7 @@ export function ReactantCard({ name, r, set, geom, jobs, editorKind, locked, onR
     ...(locked ? [{ value: 'studio', label: 'Structure above' }] : []),
     { value: 'smiles', label: 'Draw / SMILES / CAS' },
     { value: 'job', label: 'From a calculation' },
+    { value: 'xyz', label: 'Import XYZ' },
   ]
   return (
     <Card withBorder padding="xs">
@@ -99,6 +112,8 @@ export function ReactantCard({ name, r, set, geom, jobs, editorKind, locked, onR
             onChange={(e) => set({ ...r, smiles: e.target.value, molfile: undefined, charge: null, mult: null })} error={geom.error ? 'not a structure' : undefined} />
           <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => setDrawing(true)}>Draw</Button>
         </Group>
+      ) : r.source === 'xyz' ? (
+        <XyzImport value={r.xyz ?? ''} onChange={(p) => set({ ...r, xyz: p.xyz, charge: null, mult: null })} />
       ) : (
         <Select size="xs" label="Optimised geometry from your calculations" searchable placeholder="pick a finished calculation" value={r.jobId} onChange={(v) => set({ ...r, jobId: v, charge: null, mult: null })}
           data={done.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.verified ? ' ✓' : ''} · q${j.options?.charge ?? 0} m${j.options?.multiplicity ?? 1}` }))} />
