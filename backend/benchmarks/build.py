@@ -262,7 +262,10 @@ def build(case: dict) -> dict:
             for r in rs
         ] if len(rs) > 1 else [],
     }  # fmt: skip
-    if case.get("dihedral"):
+    if case.get("inversion"):
+        # a pyramid turned inside out: the three base atoms, then the top
+        body.update(approach="inversion", atoms=[where[mp][2] for mp in case["inversion"]])
+    elif case.get("dihedral"):
         atoms = [where[mp][2] for mp in case["dihedral"]]
         body.update(approach="dihedral", atoms=atoms, scan_start=-180)
     elif len(payload_pairs) == 1:
@@ -276,4 +279,9 @@ def build(case: dict) -> dict:
         )  # fmt: skip
     if case.get("grid"):
         body["grid"] = case["grid"]
+    if case.get("state"):
+        # excited-state searches start from one structure (the complex), not two reactants
+        body.update(state=case["state"], reactants=[])
+    if case.get("method"):
+        body["method"] = case["method"]
     return {"body": body, "pairs": payload_pairs}
