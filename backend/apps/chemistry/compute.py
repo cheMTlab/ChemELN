@@ -133,8 +133,8 @@ def spawn(args, **kw) -> subprocess.CompletedProcess:
 
 
 def _run_low(args, **kw):
-    """Run a calculation at reduced CPU priority, so the website and the local assistant stay
-    responsive while xtb is busy (below-normal on Windows, nice 10 elsewhere).
+    """Run a calculation at reduced CPU priority, so the website stays responsive
+    while xtb is busy (below-normal on Windows, nice 10 elsewhere).
 
     When xtb stops because its SCF did not converge (near-degenerate orbitals: singlet
     carbenes and nitrenes, diradicals, stretched bonds, diffuse anions), it is run once more

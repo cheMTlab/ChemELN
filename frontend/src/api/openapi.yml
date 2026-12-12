@@ -316,90 +316,6 @@ paths:
       responses:
         '204':
           description: No response body
-  /api/assistant/ask/:
-    post:
-      operationId: assistant_ask_create
-      description: Start a question in the background; poll ask/<id>/ for the steps
-        and the answer.
-      tags:
-      - assistant
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: No response body
-  /api/assistant/ask/{key}/:
-    get:
-      operationId: assistant_ask_retrieve
-      parameters:
-      - in: path
-        name: key
-        schema:
-          type: string
-        required: true
-      tags:
-      - assistant
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: No response body
-  /api/assistant/chat/:
-    post:
-      operationId: assistant_chat_create
-      tags:
-      - assistant
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: No response body
-  /api/assistant/experiments/{id}/{what}/:
-    post:
-      operationId: assistant_experiments_create
-      description: 'Quick actions on one experiment: summary, procedure draft, safety
-        review, next steps.'
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: string
-          format: uuid
-        required: true
-      - in: path
-        name: what
-        schema:
-          type: string
-        required: true
-      tags:
-      - assistant
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: No response body
-  /api/assistant/status/:
-    get:
-      operationId: assistant_status_retrieve
-      tags:
-      - assistant
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: No response body
-  /api/assistant/warmup/:
-    post:
-      operationId: assistant_warmup_create
-      description: Load the model and its prompt cache in the background (called when
-        the panel opens).
-      tags:
-      - assistant
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: No response body
   /api/attachments/:
     get:
       operationId: attachments_list
@@ -2042,7 +1958,28 @@ paths:
       operationId: chem_ts_finder_reoptimise_create
       description: |-
         Optimise the reaction complex or the product complex again from a geometry the user
-        edited; the profile follows (the product's molecules are optimised again too).
+        edited, or replace it with one of the user's calculations (an opt + freq at the same level
+        is used as it is, anything else is optimised first); the profile follows (the product's
+        molecules are optimised again too).
+      parameters:
+      - in: path
+        name: finder
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/chem/ts-finder/{finder}/stop/:
+    post:
+      operationId: chem_ts_finder_stop_create
+      description: 'Stop a TS search: every calculation of it still queued, waiting
+        or running.'
       parameters:
       - in: path
         name: finder
@@ -2786,6 +2723,41 @@ paths:
     post:
       operationId: compute_jobs_restore_create
       description: Out of the bin (with its workflow).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - compute-jobs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComputeJobRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ComputeJobRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ComputeJobRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputeJob'
+          description: ''
+  /api/compute-jobs/{id}/stop/:
+    post:
+      operationId: compute_jobs_stop_create
+      description: |-
+        Stop a queued or running calculation, and the later steps of its workflow that
+        wait for it.
       parameters:
       - in: path
         name: id
@@ -21190,10 +21162,7 @@ components:
           type: boolean
         external_lookups:
           type: boolean
-        ai_enabled:
-          type: boolean
       required:
-      - ai_enabled
       - external_lookups
       - instance_name
       - open_signup

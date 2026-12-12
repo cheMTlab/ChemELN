@@ -35,4 +35,4 @@ npm test
 - Keep PRs focused, and add tests for new behaviour.
 - Run `uvx pre-commit run --all-files` before pushing.
 - Database changes need a migration (`python manage.py makemigrations`).
-- For any feature that sends data off the server (external lookups, AI), make it **opt-in** and off by default.
+- For any feature that sends data off the server (external lookups, publishing), make it **opt-in** and off by default.

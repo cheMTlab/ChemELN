@@ -14,7 +14,6 @@ def test_config_is_public_and_private_by_default(api):
     data = api.get("/api/config/").json()
     assert data["structure_editor"] == "ketcher"
     assert data["external_lookups"] is False
-    assert data["ai_enabled"] is False
     assert data["open_signup"] is False
 
 

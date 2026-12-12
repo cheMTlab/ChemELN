@@ -343,7 +343,7 @@ Worked example, the 5-hexenyl radical 5-exo cyclisation (open shell):
 - **Barrier:** GFN2-xTB puts it near zero, against about 10 kcal/mol from experiment. Like cycloadditions, radical additions need DFT single points on the xTB structures for meaningful barriers.
 
 ## Responsiveness
-Calculations run at reduced CPU priority (below normal on Windows, nice 10 elsewhere), with a fair share of cores each, so the website and the local assistant stay responsive while xtb works. In development, calculations interrupted by a server restart are resumed automatically.
+Calculations run at reduced CPU priority (below normal on Windows, nice 10 elsewhere), with a fair share of cores each, so the website stays responsive while xtb works. In development, calculations interrupted by a server restart are resumed automatically.
 
 ## Which energy: ΔE, ΔE + ZPE, ΔH or ΔG
 Every energy profile (Find a TS, A + B profiles, the mechanism builder) has the same switch:

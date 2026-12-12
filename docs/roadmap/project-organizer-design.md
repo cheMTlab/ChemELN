@@ -114,8 +114,8 @@ is no "view as" switch.
     own lab book plus experiments of their projects;
   - `can_write_experiment` requires project membership when `project` is set (with the
     "no members yet" exception above).
-- Research apps (eln, screening, bio, chemistry `studio_views` / `global_search`, assistant
-  tools, instruments inbox) use `research_group_ids`. Inventory, locations and orders use
+- Research apps (eln, screening, bio, chemistry `studio_views` / `global_search`,
+  instruments inbox) use `research_group_ids`. Inventory, locations and orders use
   `inventory_group_ids`.
 - Frontend: `Role` and `hasRole()` in `components/context.ts` follow the same predicates.
 

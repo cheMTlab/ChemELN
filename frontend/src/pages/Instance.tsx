@@ -19,7 +19,6 @@ type Overview = {
   counts: Record<string, number>
   storage: { files_bytes: number | null; disk_free_bytes: number | null; disk_total_bytes: number | null }
   backups: { frequency: string; last: string | null; overdue: boolean; count: number }
-  assistant: { enabled: boolean; reachable: boolean; model: string; local: boolean }
   programs: Record<string, boolean>
   checks: { name: string; ok: boolean; detail: string }[]
 }
@@ -144,7 +143,6 @@ function OverviewCard() {
           <Table.Tr><Table.Td w={220}>Version</Table.Td><Table.Td>{d.version} · {d.database}</Table.Td></Table.Tr>
           <Table.Tr><Table.Td>Files</Table.Td><Table.Td>{d.storage.files_bytes != null ? fileSize(d.storage.files_bytes) : 'many files'}{d.storage.disk_free_bytes != null ? ` · ${fileSize(d.storage.disk_free_bytes)} free on the disk` : ''}{used != null && used > 0.9 ? ' (disk almost full!)' : ''}</Table.Td></Table.Tr>
           <Table.Tr><Table.Td>Backups</Table.Td><Table.Td>{d.backups.count} kept, {d.backups.frequency}; last {d.backups.last ? fmtDateTime(d.backups.last) : 'never'} {d.backups.overdue && <Badge color="orange" size="sm">overdue</Badge>}</Table.Td></Table.Tr>
-          <Table.Tr><Table.Td>Lab assistant</Table.Td><Table.Td>{d.assistant.enabled ? `${d.assistant.model} · ${d.assistant.reachable ? 'running' : 'not reachable'}${d.assistant.local ? ' · local' : ''}` : 'off'}</Table.Td></Table.Tr>
           <Table.Tr><Table.Td>Chemistry programs</Table.Td><Table.Td>{Object.entries(d.programs).map(([k, v]) => <Badge key={k} mr={4} size="sm" variant={v ? 'light' : 'outline'} color={v ? 'teal' : 'gray'}>{k}</Badge>)}</Table.Td></Table.Tr>
           <Table.Tr><Table.Td>Checks</Table.Td><Table.Td>{d.checks.map((c) => <Badge key={c.name} mr={4} size="sm" color={c.ok ? 'teal' : 'orange'} variant="light" title={c.detail}>{c.name}</Badge>)}</Table.Td></Table.Tr>
         </Table.Tbody>

@@ -20,7 +20,6 @@ urlpatterns = [
     path("api/", include("apps.screening.urls")),
     path("api/", include("apps.bio.urls")),
     path("api/", include("apps.instruments.urls")),
-    path("api/", include("apps.assistant.urls")),
     path("api/", include("apps.notifications.urls")),
     path("api/", include("apps.federation.urls")),
 ]

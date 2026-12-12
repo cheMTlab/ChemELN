@@ -49,7 +49,6 @@ INSTALLED_APPS = [
     "apps.screening",
     "apps.bio",
     "apps.instruments",
-    "apps.assistant",
     "apps.notifications",
     "apps.federation",
 ]
@@ -196,7 +195,7 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = env.int("DJANGO_HSTS_SECONDS", default=60 * 60 * 24 * 30)
     SECURE_HSTS_INCLUDE_SUBDOMAINS = False
 
-# --- Cache (assistant progress, PubChem lookups): Redis when configured, else in-process ---
+# --- Cache (PubChem lookups): Redis when configured, else in-process ---
 if env("REDIS_URL", default=""):
     CACHES = {
         "default": {
@@ -229,12 +228,6 @@ CHEMTLAB_COMPUTE = env("CHEMTLAB_COMPUTE", default="thread" if DEBUG else "celer
 CHEMTLAB = {
     # Privacy: nothing leaves the server unless an admin turns it on.
     "ALLOW_EXTERNAL_LOOKUPS": env.bool("CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS", default=False),
-    "AI_PROVIDER": env("CHEMTLAB_AI_PROVIDER", default=""),  # "", "ollama" or "openai"
-    # Local model server (Ollama by default). Remote URLs need AI_ALLOW_REMOTE=true.
-    "AI_URL": env("CHEMTLAB_AI_URL", default="http://ollama:11434"),
-    "AI_MODEL": env("CHEMTLAB_AI_MODEL", default="qwen2.5:7b-instruct"),
-    "AI_ALLOW_REMOTE": env.bool("CHEMTLAB_AI_ALLOW_REMOTE", default=False),
-    "AI_TIMEOUT": env.int("CHEMTLAB_AI_TIMEOUT", default=180),
     # Publishing to Zenodo and searching partner institutions both contact outside servers.
     "ALLOW_PUBLISHING": env.bool("CHEMTLAB_ALLOW_PUBLISHING", default=False),
     "ZENODO_URL": env("CHEMTLAB_ZENODO_URL", default="https://zenodo.org"),

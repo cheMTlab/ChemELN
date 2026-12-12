@@ -9,7 +9,6 @@ Features that contact outside services are **off by default** and switched on pe
 | Setting | What it enables |
 |---|---|
 | `CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS` | Look up compound data in PubChem by CAS number, name or structure |
-| `CHEMTLAB_AI_PROVIDER` | Optional AI features. A local model (Ollama) keeps data on-site |
 
 ## Access control
 - Email + password (minimum 10 characters, common passwords rejected), optional TOTP two-factor, or institutional SSO.

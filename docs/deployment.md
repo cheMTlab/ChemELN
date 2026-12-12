@@ -45,5 +45,5 @@ Root (the organisation distributing CheMTlab) picks the **set-up profile** under
 
 ## Who can do what at instance level
 - **Administrators** (staff): users, capabilities, order limits, backups, announcements; they can read the Django admin.
-- **Root** (the distributor): name, logo, colour, tagline, support email and set-up profile, plus a numbers-only overview of the instance (users, groups, experiment counts, disk, backups, assistant and program status). Root never sees names, structures or notebook text, and being an administrator does not make someone root.
+- **Root** (the distributor): name, logo, colour, tagline, support email and set-up profile, plus a numbers-only overview of the instance (users, groups, experiment counts, disk, backups and program status). Root never sees names, structures or notebook text, and being an administrator does not make someone root.
 - **Lab managers**: lab maps, places, who works where, reports of broken or running-low items.

@@ -68,105 +68,6 @@ export interface paths {
         patch: operations["assays_partial_update"];
         trace?: never;
     };
-    "/api/assistant/ask/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Start a question in the background; poll ask/<id>/ for the steps and the answer. */
-        post: operations["assistant_ask_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assistant/ask/{key}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["assistant_ask_retrieve"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assistant/chat/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["assistant_chat_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assistant/experiments/{id}/{what}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Quick actions on one experiment: summary, procedure draft, safety review, next steps. */
-        post: operations["assistant_experiments_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assistant/status/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["assistant_status_retrieve"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assistant/warmup/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Load the model and its prompt cache in the background (called when the panel opens). */
-        post: operations["assistant_warmup_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/attachments/": {
         parameters: {
             query?: never;
@@ -1088,9 +989,28 @@ export interface paths {
         put?: never;
         /**
          * @description Optimise the reaction complex or the product complex again from a geometry the user
-         *     edited; the profile follows (the product's molecules are optimised again too).
+         *     edited, or replace it with one of the user's calculations (an opt + freq at the same level
+         *     is used as it is, anything else is optimised first); the profile follows (the product's
+         *     molecules are optimised again too).
          */
         post: operations["chem_ts_finder_reoptimise_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/ts-finder/{finder}/stop/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stop a TS search: every calculation of it still queued, waiting or running. */
+        post: operations["chem_ts_finder_stop_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1362,6 +1282,26 @@ export interface paths {
         put?: never;
         /** @description Out of the bin (with its workflow). */
         post: operations["compute_jobs_restore_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute-jobs/{id}/stop/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Stop a queued or running calculation, and the later steps of its workflow that
+         *     wait for it.
+         */
+        post: operations["compute_jobs_stop_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7843,7 +7783,6 @@ export interface components {
             }[];
             open_signup: boolean;
             external_lookups: boolean;
-            ai_enabled: boolean;
         };
         Institution: {
             /** Format: uuid */
@@ -12815,119 +12754,6 @@ export interface operations {
             };
         };
     };
-    assistant_ask_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    assistant_ask_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                key: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    assistant_chat_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    assistant_experiments_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                what: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    assistant_status_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    assistant_warmup_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     attachments_list: {
         parameters: {
             query?: {
@@ -14623,6 +14449,26 @@ export interface operations {
             };
         };
     };
+    chem_ts_finder_stop_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_workflows_create: {
         parameters: {
             query?: never;
@@ -15196,6 +15042,33 @@ export interface operations {
         };
     };
     compute_jobs_restore_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputeJobRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ComputeJobRequest"];
+                "multipart/form-data": components["schemas"]["ComputeJobRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeJob"];
+                };
+            };
+        };
+    };
+    compute_jobs_stop_create: {
         parameters: {
             query?: never;
             header?: never;

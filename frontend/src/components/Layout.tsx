@@ -54,7 +54,6 @@ import {
   IconMap2,
   IconBrush,
   IconSpeakerphone,
-  IconSparkles,
 } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, Suspense, useEffect, useState } from 'react'
@@ -63,11 +62,10 @@ import { NavLink as RouterLink, Outlet, useLocation, useNavigate } from 'react-r
 import { logout } from '../api/auth'
 import { api, type InstanceConfig, type Me } from '../api/client'
 import { hasResearchAccess, isStudentOnly } from './context'
-import { AssistantFab } from './AssistantCard'
 import NotificationBell from './NotificationBell'
 import { NewcomerPrompt } from '../pages/LabMaps'
 import CommandPalette from './CommandPalette'
-import { askAssistant, looksLikeQuestion, openFinder } from './assistantBus'
+import { openFinder } from './finderBus'
 import { looksLikeSmiles } from '../chem/smiles'
 
 type Feature = keyof NonNullable<InstanceConfig['features']>
@@ -185,11 +183,10 @@ export default function Layout({ config }: { config: InstanceConfig }) {
     e.preventDefault()
     const s = q.trim()
     if (!s) return
-    // Notebook codes (NMT-1, AB-0001) go to the ELN, SMILES to a structure search, questions to the
-    // assistant, everything else to the inventory search.
+    // Notebook codes (NMT-1, AB-0001) go to the ELN, SMILES to a structure search, everything else to
+    // the inventory search.
     if (/^[A-Za-z][A-Za-z0-9]{0,7}-\d{1,6}$/.test(s)) navigate(`/eln?q=${encodeURIComponent(s)}`)
     else if (looksLikeSmiles(s)) navigate(`/inventory?substructure=${encodeURIComponent(s)}`)
-    else if (looksLikeQuestion(s)) askAssistant(s)
     else navigate(`/inventory?q=${encodeURIComponent(s)}`)
     setQ('')
   }
@@ -239,7 +236,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
             <TextInput
               radius="xl"
               leftSection={<IconSearch size={16} stroke={1.6} />}
-              placeholder="Search compounds, CAS, SMILES, codes… or ask a question"
+              placeholder="Search compounds, CAS, SMILES, codes…"
               rightSection={
                 <Group gap={2} wrap="nowrap" pr={4}>
                   <Tooltip label="Search by structure: draw a molecule">
@@ -247,15 +244,10 @@ export default function Layout({ config }: { config: InstanceConfig }) {
                       <IconHexagons size={17} stroke={1.6} />
                     </ActionIcon>
                   </Tooltip>
-                  <Tooltip label="Ask the lab assistant">
-                    <ActionIcon type="button" variant="subtle" color="grape" radius="xl" aria-label="Ask the lab assistant" onClick={() => askAssistant(q)}>
-                      <IconSparkles size={17} stroke={1.6} />
-                    </ActionIcon>
-                  </Tooltip>
                   <span className="ct-kbd" style={{ cursor: 'pointer' }} onClick={() => openFinder({ q })} title="Quick finder">Ctrl K</span>
                 </Group>
               }
-              rightSectionWidth={128}
+              rightSectionWidth={100}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               styles={{ input: { background: '#f5f5f7', border: 'none' } }}
@@ -374,7 +366,6 @@ export default function Layout({ config }: { config: InstanceConfig }) {
             <Outlet context={{ config, me: me.data }} />
           </Suspense>
         </Box>
-        <AssistantFab isStaff={!!me.data?.is_staff} />
       </AppShell.Main>
       {/* the phone app: tabs along the bottom of the screen */}
       <Box component="nav" hiddenFrom="sm" className="ct-tabbar ct-noprint" aria-label="Phone tabs">
