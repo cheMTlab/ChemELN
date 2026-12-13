@@ -73,6 +73,14 @@ Every calculation also has a full name, shown when you hover a chip, on the calc
 
 The two downhill optimisations from a TS are named reaction complex and product once both finish. **Energy profile** opens the ΔG/ΔE diagram for that reaction.
 
+### Hiding and combining points in a profile
+Every energy profile (a TS search, A + B, or an energy scheme) has **Hide or combine points**:
+- tap a species to hide it, for example the reaction complexes, and tap it again to show it;
+- **Combine species…**: tick two or more species, such as two reagents or two products, and name the level. Their energies are added up into one level ("A + B"). A combined level should hold the same atoms as the other levels, or the comparison means nothing. The × on a combined level splits it again;
+- **Reset** shows every species as built.
+
+Energies are always given relative to the first level shown. If you hide the first point, or combine the reagents, the zero moves with it. The choice is saved with the profile, so it is the same on every device. The picture and table export, and the energy scheme, show the profile as you set it.
+
 ### Calculation numbers and structure codes
 Every calculation gets a number: 1, 2, 3… for each user, in the order started. A number is never used again, not even after a delete. A TS search, or a workflow, is one calculation. Each structure in it gets a code made from that number, in the order made:
 - `3-sm1`, `3-sm2`: the starting materials;

@@ -534,6 +534,8 @@ def build_profile(finder: str, user) -> Mechanism | None:
     if holder is not None:
         mech = Mechanism.objects.filter(id=holder.results["profile_mechanism"]).first()
     if mech is not None:
+        if (mech.data or {}).get("view"):  # the user's hidden and combined points stay
+            data["view"] = mech.data["view"]
         if mech.data != data:
             mech.data = data
             mech.save(update_fields=["data", "updated_at"])

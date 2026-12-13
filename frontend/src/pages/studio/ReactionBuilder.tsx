@@ -105,8 +105,9 @@ export function ReactantCard({ name, r, set, geom, jobs, editorKind, locked, onR
           <Text fw={700}>Reactant {name}</Text>
           {onRemove && <Button size="compact-xs" variant="subtle" color="gray" onClick={onRemove}>Remove</Button>}
         </Group>
-        <SegmentedControl size="xs" value={r.source} onChange={(v) => set({ ...r, source: v as Reactant['source'], charge: null, mult: null })} data={sources} />
       </Group>
+      {/* the choices get their own row: four of them never fit beside the title in a half-width card */}
+      <SegmentedControl size="xs" fullWidth mb={6} value={r.source} onChange={(v) => set({ ...r, source: v as Reactant['source'], charge: null, mult: null })} data={sources} />
       {r.source === 'studio' ? (
         <Text size="xs">The studio's 3D geometry of <b>{locked?.label}</b>, used as is: R/S, E/Z and drawn conformations kept.</Text>
       ) : r.source === 'smiles' ? (

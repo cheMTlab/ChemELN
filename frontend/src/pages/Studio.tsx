@@ -23,6 +23,7 @@ import {
 import { IconAtom, IconClipboard, IconDownload, IconLock } from '@tabler/icons-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import './studio/studio.css'
 
 import { api, errorText, post } from '../api/client'
 import type { ScanResult, StudioResult } from '../api/modules'
@@ -189,7 +190,7 @@ export default function Studio() {
   )
 
   return (
-    <Stack gap="xl">
+    <Stack gap="xl" className="ct-studio">
       <div>
         <Title order={1} fz={32}>Comp-chem studio</Title>
         <Text c="dimmed">Draw or paste (ChemDraw, SMILES, molfile, InChI), then find conformations, transition states and excited-state properties with xtb, and prepare ORCA or Gaussian inputs from any geometry.</Text>

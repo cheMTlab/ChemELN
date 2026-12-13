@@ -1600,6 +1600,35 @@ class MechanismViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
 
+    @action(detail=True, methods=["post"])
+    def view(self, request, pk=None):
+        """How the profile is shown: points hidden, and species summed into one level.
+        {"hidden": [species id, ...], "groups": [{"label", "members": [species id, ...]}]};
+        an empty body resets it. Only data["view"] changes: the species stay as they are."""
+        mech = self.get_object()
+        ids = {s.get("id") for s in mech.data.get("species", [])}
+        hidden = request.data.get("hidden") or []
+        groups = request.data.get("groups") or []
+        if not isinstance(hidden, list) or not isinstance(groups, list) or len(groups) > 20:
+            raise ValidationError("hidden and groups are lists.")
+        hidden = [h for h in hidden if h in ids]
+        clean, used = [], set()
+        for g in groups:
+            members = [m for m in (g.get("members") or []) if m in ids and m not in used]
+            if len(members) < 2:
+                continue
+            used.update(members)
+            label = str(g.get("label") or "")[:80] or " + ".join(members)
+            clean.append({"label": label, "members": members})
+        data = dict(mech.data)
+        if hidden or clean:
+            data["view"] = {"hidden": hidden, "groups": clean}
+        else:
+            data.pop("view", None)
+        mech.data = data
+        mech.save(update_fields=["data", "updated_at"])
+        return Response(data.get("view") or {"hidden": [], "groups": []})
+
     @action(detail=True, methods=["get"])
     def energies(self, request, pk=None):
         """Free energy of every species (sum of its terms), relative to the first, kcal/mol;
@@ -1670,7 +1699,16 @@ class MechanismViewSet(viewsets.ModelViewSet):
                 ("e_zpe_eh", "e_zpe"),
             ):
                 x[rel] = round((x[key] - ref[key]) * k, 2) if ref and x["ok"] else None
-        return Response({"temperature": t, "cutoff": cutoff, "concentration": conc, "species": out})
+        view = mech.data.get("view") or {"hidden": [], "groups": []}
+        return Response(
+            {
+                "temperature": t,
+                "cutoff": cutoff,
+                "concentration": conc,
+                "species": out,
+                "view": view,
+            }
+        )
 
 
 def molden_for(job) -> dict:
