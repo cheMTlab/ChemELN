@@ -31,6 +31,8 @@ $opt = @{
   CHEMTLAB_STDA     = "$tools\stda\stda.cmd"
   # CREST has no Windows build: conda-forge's Linux CREST in WSL, through a .cmd launcher
   CHEMTLAB_CREST    = "$tools\crest\crest.cmd"
+  # OMNI-P3x (MLatom, Linux only): the Python of a WSL environment, through a .cmd launcher
+  CHEMTLAB_MLP      = "$tools\mlp\python.cmd"
 }
 foreach ($k in $opt.Keys) { if (Test-Path $opt[$k]) { Set-Item "env:$k" $opt[$k] } }
 # excited-state g-xTB (S1-T1 gaps; CC BY-NC-SA, never bundled): the Linux binary through WSL,

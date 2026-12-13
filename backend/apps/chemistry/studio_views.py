@@ -6,7 +6,7 @@ from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from . import compchem, compute, finder_rotation, gxtb, reactpath, torsion
+from . import compchem, compute, finder_rotation, gxtb, mlp, reactpath, torsion
 from .models import ComputeJob, Mechanism
 from .rdkit_utils import InvalidStructure
 
@@ -47,7 +47,7 @@ def _locked(d: dict, structure_key: str = "structure") -> tuple[str, str, list]:
 class StudioSerializer(serializers.Serializer):
     structure = serializers.CharField(trim_whitespace=False)  # molfile headers are positional
     format = serializers.ChoiceField(
-        choices=["auto", "smiles", "mol", "sdf", "cdxml", "inchi"], default="auto"
+        choices=["auto", "smiles", "mol", "sdf", "cdxml", "inchi", "xyz"], default="auto"
     )
     outputs = serializers.ListField(
         child=serializers.ChoiceField(choices=sorted(OUTPUTS)), default=["ids"]
@@ -598,7 +598,8 @@ class PhotoredoxSerializer(serializers.Serializer):
     charge = serializers.IntegerField(default=0)
     multiplicity = serializers.IntegerField(default=1, min_value=1)
     solvent = serializers.CharField(required=False, allow_blank=True, default="acetonitrile")
-    method = serializers.ChoiceField(choices=["gfn2", "gfn1"], default="gfn2")
+    # GFN2 only: its IP/EA shift is the one xtb publishes (see IPEA_SHIFT)
+    method = serializers.ChoiceField(choices=["gfn2"], default="gfn2")
 
 
 @api_view(["POST"])
@@ -869,6 +870,15 @@ def start_excited(request):
     if gxtb.available():
         # S1, T1 and the gap by ΔSCF at the S0 geometry (OLED emitters: TADF, inverted gaps)
         specs.append({"kind": "gxtb_st", "start_from": "step:0", "options": {"role": "gxtb"}})
+    if mlp.available():
+        # the singlets again from OMNI-P3x (ML potential at TDA-ωB97X-D quality), same geometry
+        specs.append(
+            {
+                "kind": "mlp",
+                "start_from": "step:0",
+                "options": {"role": "omnip3x", "multiplicity": 1, "nstates": 10},
+            }
+        )
     wf, jobs = _chain(request.user, specs, d["title"] or smiles or "excited states", smiles, base)
     return Response(
         {"workflow": str(wf), "jobs": [str(j.id) for j in jobs], "stda": stda}, status=201
@@ -928,6 +938,9 @@ def excited_results(request, workflow):
         out["lambda_max_nm"] = max(window, key=lambda x: x["f"])["nm"]
     out["stda_available"] = bool(compute.binary("stda") and compute.binary("xtb4stda"))
     out["gxtb_available"] = gxtb.available()
+    out["mlp_available"] = mlp.available()
+    if (j := jobs.get("omnip3x")) and j.status == "done":
+        out["omnip3x"] = {k: v for k, v in (j.results or {}).items() if k != "s0_eh"}
     if (j := jobs.get("gxtb")) and j.status == "done":
         out["gxtb"] = {k: v for k, v in (j.results or {}).items() if k != "s0_eh"}
     # S1: the first singlet excitation (vertical, sTDA at the S0 geometry) and the singlet-
@@ -981,6 +994,11 @@ def _excited_analysis(jobs: dict) -> dict:
 
 
 SCE_ABS = 4.44 + 0.241  # absolute SHE potential (IUPAC) + SCE vs SHE, in V
+# Plain GFN2-xTB puts ionisation potentials and electron affinities ~4.8 eV too high (its
+# energies of charged species carry no absolute reference); xtb's own --vipea subtracts this
+# empirical shift from both (Ásgeirsson et al. 2017). Naphthalene E(ox) +6.4 V -> +1.5 V vs SCE
+# (experiment +1.6). GFN1-xTB has no published shift: its potentials are not given.
+IPEA_SHIFT = {"gfn2": 4.8455}
 
 
 @api_view(["GET"])
@@ -1018,11 +1036,19 @@ def photoredox_results(request, workflow):
     ground = jobs.get("ground")
     mult = int((ground.options or {}).get("multiplicity", 1)) if ground else 1
     out = {"states": states, "reference": "SCE", "complete": complete, "multiplicity": mult}
+    method = ((ground.options or {}).get("method") if ground else None) or "gfn2"
+    shift = IPEA_SHIFT.get(method)
+    if shift is None:
+        out["uncalibrated"] = (
+            f"{method.upper()}-xTB has no IP/EA calibration: redox potentials need GFN2-xTB."
+        )
+    if "ground" in g and shift is not None:
+        out["ipea_shift_ev"] = shift
+        if "cation" in g:  # PC•+/PC
+            out["e_ox"] = round((g["cation"] - g["ground"]) * ev - shift - SCE_ABS, 2)
+        if "anion" in g:  # PC/PC•−
+            out["e_red"] = round(-(g["anion"] - g["ground"]) * ev - shift - SCE_ABS, 2)
     if "ground" in g:
-        if "cation" in g:
-            out["e_ox"] = round((g["cation"] - g["ground"]) * ev - SCE_ABS, 2)  # PC•+/PC
-        if "anion" in g:
-            out["e_red"] = round(-(g["anion"] - g["ground"]) * ev - SCE_ABS, 2)  # PC/PC•−
         if "triplet" in g:
             out["e_t"] = round((g["triplet"] - g["ground"]) * ev, 2)
             if "e_ox" in out:
@@ -1051,7 +1077,7 @@ class WorkflowSerializer(serializers.Serializer):
             raise serializers.ValidationError("A workflow has 1 to 6 steps.")
         for st in steps:
             if not compute.binary(compute.program(st["kind"])):
-                name = "xtb" if compute.program(st["kind"]) == "xtb" else "CREST"
+                name = compute.PROGRAM_NAME.get(compute.program(st["kind"]), "CREST")
                 raise serializers.ValidationError(f"{name} is not installed on this server.")
             rule = st["start_from"]
             if not (rule in ("best", "max") or rule.startswith(("frame:", "step:"))):
@@ -1140,11 +1166,14 @@ class ComputeJobSerializer(serializers.ModelSerializer):
     experiment_title = serializers.CharField(
         source="experiment.title", read_only=True, default=None
     )
+    # what it is, formula, atoms, charge, date: to tell geometries apart in every picker
+    label = serializers.SerializerMethodField()
 
     class Meta:
         model = ComputeJob
         fields = [
             "id",
+            "label",
             "kind",
             "title",
             "smiles",
@@ -1195,12 +1224,17 @@ class ComputeJobSerializer(serializers.ModelSerializer):
         ]
         extra_kwargs = {"input_xyz": {"required": False}}
 
+    def get_label(self, obj) -> str:
+        from .labels import job_label
+
+        return job_label(obj)
+
     def validate(self, attrs):
         kind = attrs["kind"]
         prog = compute.program(kind)
         if not compute.binary(prog):
             raise ValidationError(
-                {"kind": f"{'xtb' if prog == 'xtb' else 'CREST'} is not installed on this server."}
+                {"kind": f"{compute.PROGRAM_NAME.get(prog, prog)} is not installed on this server."}
             )
         structure = attrs.pop("structure", "")
         opts = attrs.get("options") or {}
@@ -1360,6 +1394,12 @@ class ComputeJobViewSet(
         if self.action == "list" and self.request.query_params.get("full") not in ("1", "true"):
             qs = qs.defer("log", "files")  # ensemble is still read for n_frames
         exp = self.request.query_params.get("experiment")
+        if self.action == "list" and self.request.query_params.get("geometry") in ("1", "true"):
+            # every finished calculation with a structure to start from (pickers): not only
+            # the newest page, and no scans or property-only jobs
+            from .labels import GEOMETRY_KINDS
+
+            qs = qs.filter(status="done", kind__in=GEOMETRY_KINDS).exclude(result_xyz="")
         if exp and self.action == "list":
             # everyone who can read the experiment sees the calculations linked to it
             if not _can_read_experiment(self.request.user, exp):
@@ -1381,7 +1421,8 @@ class ComputeJobViewSet(
     @action(detail=False, methods=["post"], url_path="bin")
     def to_bin(self, request):
         """Several calculations into the bin at once (each with the rest of its TS search or
-        workflow): {"ids": [...]} or {"all": true}. Running ones stay where they are."""
+        workflow): {"ids": [...]} or {"all": true}. Running ones stay where they are; with
+        "all", so do the ones pinned with Keep (ticked ones go, pinned or not)."""
         from django.utils import timezone
 
         mine = ComputeJob.objects.filter(user=request.user, deleted_at__isnull=True)
@@ -1402,15 +1443,19 @@ class ComputeJobViewSet(
         group = group.distinct()
         # a calculation still running stays whole (its finished steps too)
         busy = list(group.filter(status__in=["running", "queued", "waiting"]))
+        kept = list(group.filter(options__keep=True)) if request.data.get("all") is True else []
+        busy += kept
         busy_wf = [j.workflow for j in busy if j.workflow]
         busy_rx = [r for j in busy if (r := (j.options or {}).get("reaction"))]
-        keep = group.filter(status__in=["running", "queued", "waiting"])
+        keep = group.filter(pk__in=[j.pk for j in busy])
         if busy_wf:
             keep = keep | group.filter(workflow__in=busy_wf)
         if busy_rx:
             keep = keep | group.filter(options__reaction__in=busy_rx)
         n = group.exclude(pk__in=keep.values("pk")).update(deleted_at=timezone.now())
-        return Response({"binned": n, "kept_running": len(busy)})
+        return Response(
+            {"binned": n, "kept_running": len(busy) - len(kept), "kept_pinned": len(kept)}
+        )
 
     @action(detail=True, methods=["post"])
     def restore(self, request, pk=None):

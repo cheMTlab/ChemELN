@@ -126,6 +126,7 @@ class ComputeJob(BaseModel):
         ("xtb_ipea", "xtb vertical ionisation potential / electron affinity"),
         ("uvvis", "UV-Vis spectrum (sTDA-xTB)"),
         ("gxtb_st", "S1 and T1 energies (excited-state g-xTB, ΔSCF)"),
+        ("mlp", "S0 and singlet excited states (OMNI-P3x ML potential)"),
         ("xtb_scan", "xtb relaxed dihedral scan (GFN2)"),
         ("crest", "CREST conformer search"),
         ("xtb_confs", "Conformer search (RDKit sampling + xtb)"),

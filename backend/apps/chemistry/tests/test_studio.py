@@ -53,7 +53,7 @@ def test_studio_api(api, make_user):
     assert r.json()["molecules"][0]["smiles"] == "CCO"
     assert api.post("/api/chem/studio/", {"structure": "C1CC("}, format="json").status_code == 400
     available = api.get("/api/chem/compute/availability/").json()
-    assert set(available) == {"xtb", "crest", "stda", "gxtb"}
+    assert set(available) == {"xtb", "crest", "stda", "gxtb", "mlp"}
 
 
 def test_xtb_job_runs_with_fake_binary(

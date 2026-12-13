@@ -107,7 +107,21 @@ def test_delete_all_leaves_running_calculations(api, make_user):
     ComputeJob.objects.filter(pk__in=[done.pk, other.pk]).update(status="done")
     ComputeJob.objects.filter(pk=running.pk).update(status="running")
     res = api.post("/api/compute-jobs/bin/", {"all": True}, format="json").json()
-    assert res == {"binned": 1, "kept_running": 1}
+    assert res == {"binned": 1, "kept_running": 1, "kept_pinned": 0}
     assert ComputeJob.objects.get(pk=done.pk).deleted_at is None  # its search still runs
     assert ComputeJob.objects.get(pk=other.pk).deleted_at is not None
     assert api.post("/api/compute-jobs/bin/", {}, format="json").status_code == 400
+
+
+def test_delete_all_leaves_pinned_calculations(api, make_user):
+    u = make_user()
+    api.force_authenticate(u)
+    pinned, other = job(u), job(u)
+    ComputeJob.objects.filter(pk__in=[pinned.pk, other.pk]).update(status="done")
+    ComputeJob.objects.filter(pk=pinned.pk).update(options={"keep": True})
+    res = api.post("/api/compute-jobs/bin/", {"all": True}, format="json").json()
+    assert res == {"binned": 1, "kept_running": 0, "kept_pinned": 1}
+    assert ComputeJob.objects.get(pk=pinned.pk).deleted_at is None
+    # ticked on purpose: it goes
+    api.post("/api/compute-jobs/bin/", {"ids": [str(pinned.id)]}, format="json")
+    assert ComputeJob.objects.get(pk=pinned.pk).deleted_at is not None

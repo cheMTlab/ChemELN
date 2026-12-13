@@ -15,7 +15,7 @@ def number_existing(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('chemistry', '0012_gxtb_st_kind'),
+        ('chemistry', '0013_compute_job_mlp'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

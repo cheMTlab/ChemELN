@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from django.db import transaction
 
-# what a job is → the word in its code (keep in step with frontend/src/pages/studio/numbering.ts)
+# what a job is → the word in its code (the frontend shows the code the API returns)
 ROLE_CODE = {
     "reactant": "sm",
     "scan_rescore": "rescore",
@@ -52,6 +52,13 @@ ROLE_CODE = {
     "triplet": "triplet",
     "parent": "parent",
     "fragment": "frag",
+    "omnip3x": "P3x",
+    "logp_water": "logP-water",
+    "logp_octanol": "logP-octanol",
+    "pka_hx": "pKa-HX",
+    "pka_x": "pKa-X",
+    "ref_hx": "pKa-ref-HX",
+    "ref_x": "pKa-ref-X",
 }
 KIND_CODE = {
     "xtb_sp": "sp",
