@@ -131,6 +131,32 @@ def _compound_for(row: ReactionComponent) -> Compound | None:
     return c
 
 
+def _next_number(project: Project) -> int:
+    numbers = [_num(n) for n in project.compounds.values_list("number", flat=True)]
+    return int(max([n for n in numbers if n is not None], default=0)) + 1
+
+
+def _register_row(project: Project, row: ReactionComponent, nxt: int) -> tuple[bool, bool]:
+    """Put one product in the register. Returns (a new compound was added, the row was
+    linked)."""
+    compound = _compound_for(row)
+    if compound is None:
+        return False, False
+    pc, created = ProjectCompound.objects.get_or_create(
+        project=project,
+        compound=compound,
+        defaults={"number": str(nxt), "sort_key": nxt * 10, "name": row.name or ""},
+    )
+    if created and "@" in (compound.smiles or ""):
+        pc.enantioenriched = True
+        pc.save(update_fields=["enantioenriched"])
+    if pc.components.filter(pk=row.pk).exists():
+        return created, False
+    pc.components.add(row)
+    pc.experiments.add(row.experiment)
+    return created, True
+
+
 @transaction.atomic
 def sync(project: Project) -> dict:
     """Put every product of the project's experiments in the register (once per structure),
@@ -139,28 +165,26 @@ def sync(project: Project) -> dict:
     rows = ReactionComponent.objects.filter(
         experiment__project=project, role=ComponentRole.PRODUCT
     ).select_related("compound", "experiment")
-    numbers = [_num(n) for n in project.compounds.values_list("number", flat=True)]
-    nxt = int(max([n for n in numbers if n is not None], default=0)) + 1
+    nxt = _next_number(project)
     for row in rows:
-        compound = _compound_for(row)
-        if compound is None:
-            continue
-        pc, created = ProjectCompound.objects.get_or_create(
-            project=project,
-            compound=compound,
-            defaults={"number": str(nxt), "sort_key": nxt * 10, "name": row.name or ""},
-        )
-        if created:
+        new, link = _register_row(project, row, nxt)
+        if new:
             added += 1
             nxt += 1
-            if "@" in (compound.smiles or ""):
-                pc.enantioenriched = True
-                pc.save(update_fields=["enantioenriched"])
-        if not pc.components.filter(pk=row.pk).exists():
-            pc.components.add(row)
-            pc.experiments.add(row.experiment)
-            linked += 1
+        linked += link
     return {"added": added, "linked": linked}
+
+
+def register_product(row: ReactionComponent) -> None:
+    """A product of a project's experiment was saved: it joins the register at once (the
+    characterisation data are read from it, so the checklist follows the lab book)."""
+    if row.role != ComponentRole.PRODUCT or not (row.smiles or row.compound_id):
+        return
+    project = row.experiment.project
+    if project is None:
+        return
+    with transaction.atomic():
+        _register_row(project, row, _next_number(project))
 
 
 def reorder(project: Project, ids: list[str], renumber: bool = False) -> None:

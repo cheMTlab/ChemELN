@@ -1740,6 +1740,18 @@ paths:
                 additionalProperties: {}
                 description: Unspecified response body
           description: ''
+  /api/chem/descriptors/:
+    post:
+      operationId: chem_descriptors_create
+      description: Every instant descriptor of the structure, and its acidic and basic
+        sites.
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/chem/dihedral-scan/:
     post:
       operationId: chem_dihedral_scan_create
@@ -1796,6 +1808,104 @@ paths:
       responses:
         '200':
           description: No response body
+  /api/chem/logp/:
+    post:
+      operationId: chem_logp_create
+      description: The molecule optimised in water and in octanol (GFN2-xTB, ALPB).
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/chem/logp/{workflow}/:
+    get:
+      operationId: chem_logp_retrieve
+      parameters:
+      - in: path
+        name: workflow
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/chem/methods/:
+    get:
+      operationId: chem_methods_retrieve
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: chem_methods_create
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/chem/methods/{id}/:
+    patch:
+      operationId: chem_methods_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    delete:
+      operationId: chem_methods_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/chem/methods/{id}/test/:
+    post:
+      operationId: chem_methods_test_create
+      description: Run the water test again (after installing the program, say).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/chem/photoredox/:
     post:
       operationId: chem_photoredox_create
@@ -1830,12 +1940,55 @@ paths:
       responses:
         '200':
           description: No response body
+  /api/chem/pka/:
+    post:
+      operationId: chem_pka_create
+      description: |-
+        Isodesmic pKa: the molecule, its other protonation state and a matched reference acid
+        and base, each optimised with frequencies in water (GFN2-xTB, ALPB).
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/chem/pka/{workflow}/:
+    get:
+      operationId: chem_pka_retrieve
+      parameters:
+      - in: path
+        name: workflow
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/chem/reaction-profile/:
     post:
       operationId: chem_reaction_profile_create
       description: |-
         A + B: optimise both reactants, scan the forming bond(s) from the reactant complex, then
         (automatically) optimise RC, TS and PC and build the energy profile.
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/chem/sterics/:
+    post:
+      operationId: chem_sterics_create
+      description: |-
+        Surface area and volume of a 3D geometry; Sterimol of a substituent (atom it hangs on,
+        its first atom); percent buried volume around one atom. Atoms are 0-based.
       tags:
       - chem
       security:
@@ -2827,6 +2980,36 @@ paths:
       responses:
         '200':
           description: No response body
+  /api/compute-jobs/bin/:
+    post:
+      operationId: compute_jobs_bin_create
+      description: |-
+        Several calculations into the bin at once (each with the rest of its TS search or
+        workflow): {"ids": [...]} or {"all": true}. Running ones stay where they are; with
+        "all", so do the ones pinned with Keep (ticked ones go, pinned or not).
+      tags:
+      - compute-jobs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComputeJobRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ComputeJobRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ComputeJobRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputeJob'
+          description: ''
   /api/config/:
     get:
       operationId: config_retrieve
@@ -8912,6 +9095,42 @@ paths:
               schema:
                 $ref: '#/components/schemas/Mechanism'
           description: ''
+  /api/mechanisms/{id}/view/:
+    post:
+      operationId: mechanisms_view_create
+      description: |-
+        How the profile is shown: points hidden, and species summed into one level.
+        {"hidden": [species id, ...], "groups": [{"label", "members": [species id, ...]}]};
+        an empty body resets it. Only data["view"] changes: the species stay as they are.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - mechanisms
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MechanismRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MechanismRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MechanismRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mechanism'
+          description: ''
   /api/messages/:
     get:
       operationId: messages_list
@@ -12348,8 +12567,10 @@ paths:
   /api/organizer/papers/:
     get:
       operationId: organizer_papers_list
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: query
         name: project
@@ -12370,8 +12591,10 @@ paths:
           description: ''
     post:
       operationId: organizer_papers_create
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: query
         name: project
@@ -12403,8 +12626,10 @@ paths:
   /api/organizer/papers/{id}/:
     get:
       operationId: organizer_papers_retrieve
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: path
         name: id
@@ -12430,8 +12655,10 @@ paths:
           description: ''
     put:
       operationId: organizer_papers_update
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: path
         name: id
@@ -12469,8 +12696,10 @@ paths:
           description: ''
     patch:
       operationId: organizer_papers_partial_update
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: path
         name: id
@@ -12507,8 +12736,10 @@ paths:
           description: ''
     delete:
       operationId: organizer_papers_destroy
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: path
         name: id
@@ -12528,6 +12759,33 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/organizer/papers/lookup/:
+    get:
+      operationId: organizer_papers_lookup_retrieve
+      description: |-
+        Title, authors, journal and year of a DOI, from Crossref (only the DOI is sent).
+        503 when external lookups are off on this server, 404 when the DOI is unknown.
+      parameters:
+      - in: query
+        name: doi
+        schema:
+          type: string
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoiLookup'
+          description: ''
   /api/organizer/procedures/:
     get:
       operationId: organizer_procedures_list
@@ -12860,6 +13118,11 @@ paths:
           format: uuid
         description: A UUID string identifying this project.
         required: true
+      - in: query
+        name: idea
+        schema:
+          type: string
+        description: Whom you may give this idea to when approving it
       - in: query
         name: mine
         schema:
@@ -13675,6 +13938,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - name: page
         required: false
         in: query
@@ -13719,6 +13997,21 @@ paths:
           type: string
         description: A user id, or 'me'
       - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
+      - in: query
         name: project
         schema:
           type: string
@@ -13762,6 +14055,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -13800,6 +14108,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -13850,6 +14173,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -13899,6 +14237,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -13934,6 +14287,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -13971,6 +14339,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -14021,6 +14404,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -14071,6 +14469,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -14098,6 +14511,72 @@ paths:
               schema:
                 $ref: '#/components/schemas/Task'
           description: ''
+  /api/organizer/tasks/{id}/open/:
+    post:
+      operationId: organizer_tasks_open_create
+      description: |-
+        Open what the task's kind stands for, if not yet open: a planned experiment in the
+        lab book (Synthesis), a screening campaign (Screening), a calculation in the Studio
+        (Computation).
+      parameters:
+      - in: query
+        name: assignee
+        schema:
+          type: string
+        description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this task.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: One status, or several separated by commas
+      tags:
+      - organizer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskOpenRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TaskOpenRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TaskOpenRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+          description: ''
   /api/organizer/tasks/{id}/reagents/:
     get:
       operationId: organizer_tasks_reagents_list
@@ -14108,6 +14587,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -14157,6 +14651,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -18909,8 +19418,11 @@ components:
           type: string
           format: uuid
           readOnly: true
+        label:
+          type: string
+          readOnly: true
         kind:
-          $ref: '#/components/schemas/KindB6bEnum'
+          $ref: '#/components/schemas/Kind492Enum'
         title:
           type: string
           maxLength: 200
@@ -18991,7 +19503,16 @@ components:
           format: date-time
           readOnly: true
           nullable: true
+        calc_no:
+          type: integer
+          readOnly: true
+          nullable: true
+        code:
+          type: string
+          readOnly: true
       required:
+      - calc_no
+      - code
       - created_at
       - deleted_at
       - energy_eh
@@ -19004,6 +19525,7 @@ components:
       - finished_at
       - id
       - kind
+      - label
       - log
       - parent
       - result_xyz
@@ -19023,8 +19545,11 @@ components:
           type: string
           format: uuid
           readOnly: true
+        label:
+          type: string
+          readOnly: true
         kind:
-          $ref: '#/components/schemas/KindB6bEnum'
+          $ref: '#/components/schemas/Kind492Enum'
         title:
           type: string
           maxLength: 200
@@ -19098,10 +19623,19 @@ components:
           format: date-time
           readOnly: true
           nullable: true
+        calc_no:
+          type: integer
+          readOnly: true
+          nullable: true
+        code:
+          type: string
+          readOnly: true
         n_frames:
           type: integer
           readOnly: true
       required:
+      - calc_no
+      - code
       - created_at
       - deleted_at
       - energy_eh
@@ -19112,6 +19646,7 @@ components:
       - finished_at
       - id
       - kind
+      - label
       - n_frames
       - parent
       - result_xyz
@@ -19125,7 +19660,7 @@ components:
       type: object
       properties:
         kind:
-          $ref: '#/components/schemas/KindB6bEnum'
+          $ref: '#/components/schemas/Kind492Enum'
         title:
           type: string
           maxLength: 200
@@ -19692,6 +20227,29 @@ components:
         * `random` - random
         * `center_points` - center_points
         * `ofat` - ofat
+    DoiLookup:
+      type: object
+      properties:
+        doi:
+          type: string
+        title:
+          type: string
+        authors:
+          type: string
+        journal:
+          type: string
+        year:
+          type: integer
+          nullable: true
+        url:
+          type: string
+      required:
+      - authors
+      - doi
+      - journal
+      - title
+      - url
+      - year
     DraftOrderRequest:
       type: object
       properties:
@@ -20907,6 +21465,7 @@ components:
     IdeaKindEnum:
       enum:
       - synthesis
+      - screening
       - computational
       - characterisation
       - analysis
@@ -20915,6 +21474,7 @@ components:
       type: string
       description: |-
         * `synthesis` - Synthesis
+        * `screening` - Screening
         * `computational` - Computational
         * `characterisation` - Characterisation
         * `analysis` - Analysis
@@ -21366,21 +21926,7 @@ components:
       required:
       - key
       - name
-    Kind900Enum:
-      enum:
-      - synthesis
-      - analysis
-      - biology
-      - screening
-      - general
-      type: string
-      description: |-
-        * `synthesis` - Synthesis
-        * `analysis` - Analysis
-        * `biology` - Biology
-        * `screening` - Screening run
-        * `general` - General
-    KindB6bEnum:
+    Kind492Enum:
       enum:
       - xtb_sp
       - xtb_opt
@@ -21391,6 +21937,7 @@ components:
       - xtb_ipea
       - uvvis
       - gxtb_st
+      - mlp
       - xtb_scan
       - crest
       - xtb_confs
@@ -21405,9 +21952,24 @@ components:
         * `xtb_ipea` - xtb vertical ionisation potential / electron affinity
         * `uvvis` - UV-Vis spectrum (sTDA-xTB)
         * `gxtb_st` - S1 and T1 energies (excited-state g-xTB, ΔSCF)
+        * `mlp` - S0 and singlet excited states (OMNI-P3x ML potential)
         * `xtb_scan` - xtb relaxed dihedral scan (GFN2)
         * `crest` - CREST conformer search
         * `xtb_confs` - Conformer search (RDKit sampling + xtb)
+    Kind900Enum:
+      enum:
+      - synthesis
+      - analysis
+      - biology
+      - screening
+      - general
+      type: string
+      description: |-
+        * `synthesis` - Synthesis
+        * `analysis` - Analysis
+        * `biology` - Biology
+        * `screening` - Screening run
+        * `general` - General
     LabManagerAssignment:
       type: object
       properties:
@@ -26948,6 +27510,7 @@ components:
         assignee:
           type: string
           format: uuid
+          nullable: true
         kind:
           type: string
           format: uuid
@@ -26971,6 +27534,18 @@ components:
           type: string
           format: uuid
           nullable: true
+        open_linked:
+          type: boolean
+          writeOnly: true
+          default: true
+          description: 'On creation: open the experiment, campaign or calculation
+            of its kind'
+        smiles:
+          type: string
+          writeOnly: true
+          default: ''
+          description: 'On creation: the target structure (product of the experiment,
+            molecule of the calculation)'
         depends_on:
           type: array
           items:
@@ -29710,6 +30285,7 @@ components:
         assignee:
           type: string
           format: uuid
+          nullable: true
         assignee_name:
           type: string
           readOnly: true
@@ -29793,6 +30369,24 @@ components:
           allOf:
           - $ref: '#/components/schemas/CharRequest'
           readOnly: true
+        campaign:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        campaign_title:
+          type: string
+          readOnly: true
+          default: ''
+        campaign_status:
+          type: string
+          readOnly: true
+          default: ''
+        opens:
+          type: string
+          readOnly: true
+          description: 'What a task of this kind opens: experiment, campaign, calculation
+            or '''''
         status:
           allOf:
           - $ref: '#/components/schemas/TaskStatusEnum'
@@ -29816,6 +30410,9 @@ components:
       required:
       - assigned_by
       - assignee_name
+      - campaign
+      - campaign_status
+      - campaign_title
       - char_request
       - char_request_detail
       - compute_draft
@@ -29831,6 +30428,7 @@ components:
       - idea_title
       - kind_name
       - must_today
+      - opens
       - project
       - project_name
       - status
@@ -29841,6 +30439,11 @@ components:
         done:
           type: boolean
           default: true
+    TaskOpenRequest:
+      type: object
+      properties:
+        smiles:
+          type: string
     TaskRequest:
       type: object
       properties:
@@ -29854,6 +30457,7 @@ components:
         assignee:
           type: string
           format: uuid
+          nullable: true
         kind:
           type: string
           format: uuid
@@ -29877,6 +30481,18 @@ components:
           type: string
           format: uuid
           nullable: true
+        open_linked:
+          type: boolean
+          writeOnly: true
+          default: true
+          description: 'On creation: open the experiment, campaign or calculation
+            of its kind'
+        smiles:
+          type: string
+          writeOnly: true
+          default: ''
+          description: 'On creation: the target structure (product of the experiment,
+            molecule of the calculation)'
         depends_on:
           type: array
           items:

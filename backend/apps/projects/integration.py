@@ -1,17 +1,21 @@
-"""What an accepted idea becomes in the rest of CheMTlab, and how its state follows the
-objects it created (docs/project-organizer.md §3):
+"""What an accepted idea or a new task becomes in the rest of CheMTlab, and how its state
+follows the objects it created (docs/project-organizer.md §3):
 
 - synthesis → a planned experiment in the worker's lab book (with the safety check);
-- computational → a calculation draft, launched only on confirmation;
+- screening → a screening campaign being designed, in the worker's group;
+- computation → a calculation in the worker's Studio: started at once when there is a
+  structure, otherwise a draft started from the task;
 - characterisation → a characterisation request;
 - always → a task with the usual duration of its kind (it feeds the Daily work planner).
 
-When the experiment, the calculation or the request changes state, the task and the idea
-follow, and the idea's author is told.
+A task created by hand opens the same objects when its kind is Synthesis, Screening or
+Computation. When the experiment, the campaign, the calculation or the request changes
+state, the task and the idea follow, and the idea's author is told.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 
 from django.db import transaction
@@ -30,9 +34,16 @@ from .models import (
     TaskStatus,
 )
 
+log = logging.getLogger(__name__)
 S = IdeaStatus
 DEFAULT_COMPUTE = "xtb_opt"
 DEFAULT_TECHNIQUE = "¹H NMR"
+# what an idea of each kind opens (see kinds.LINKED for tasks made by hand)
+IDEA_OPENS = {
+    IdeaKind.SYNTHESIS: "experiment",
+    IdeaKind.SCREENING: "campaign",
+    IdeaKind.COMPUTATIONAL: "calculation",
+}
 
 
 class AcceptError(ValueError):
@@ -41,8 +52,8 @@ class AcceptError(ValueError):
 
 # --- acceptance ------------------------------------------------------------------------------
 def on_accept(idea: Idea, decider) -> Task:
-    """Create the objects an accepted idea stands for. Runs inside the acceptance's
-    transaction: if anything is missing (no lab book), nothing is accepted."""
+    """Create the task and the objects an accepted idea stands for. Runs inside the
+    acceptance's transaction: if anything is missing (no lab book), nothing is accepted."""
     worker = idea.worker
     project = idea.project
     kinds = K.kinds_for(project.group, worker)
@@ -60,16 +71,7 @@ def on_accept(idea: Idea, decider) -> Task:
         idea=idea,
         notes=idea.text,
     )
-    if idea.kind == IdeaKind.SYNTHESIS:
-        task.experiment = _plan_experiment(idea, worker)
-        task.experiment.refresh_from_db()
-        from apps.eln.safety import assess
-
-        idea.safety = assess(task.experiment)
-        Idea.objects.filter(pk=idea.pk).update(safety=idea.safety)
-    elif idea.kind == IdeaKind.COMPUTATIONAL:
-        task.compute_draft = compute_draft(idea)
-    elif idea.kind == IdeaKind.CHARACTERISATION:
+    if idea.kind == IdeaKind.CHARACTERISATION:
         task.char_request = CharacterisationRequest.objects.create(
             project=project,
             experiment=idea.experiment,
@@ -80,54 +82,153 @@ def on_accept(idea: Idea, decider) -> Task:
             requested_by=decider,
         )
         task.experiment = idea.experiment
+        task.save()
+        return task
+    opens = IDEA_OPENS.get(idea.kind, "")
+    _open(task, opens, idea=idea)
     task.save()
+    if opens == "experiment":
+        from apps.eln.safety import assess
+
+        task.experiment.refresh_from_db()
+        idea.safety = assess(task.experiment)
+        Idea.objects.filter(pk=idea.pk).update(safety=idea.safety)
+    if opens == "calculation":
+        start_if_ready(task)
     return task
 
 
-def _plan_experiment(idea: Idea, worker) -> Experiment:
-    group = idea.project.group
-    nb = (
+def open_linked(task: Task, smiles: str = "") -> str:
+    """For a task made by hand: open the experiment, campaign or calculation its kind stands
+    for. Returns what was opened ('' when the kind opens nothing or it is already open)."""
+    opens = K.linked_to(task.kind)
+    if not opens or _already_open(task, opens):
+        return ""
+    _open(task, opens, smiles=smiles)
+    task.save()
+    if opens == "calculation":
+        start_if_ready(task)
+    return opens
+
+
+def _already_open(task: Task, opens: str) -> bool:
+    return {
+        "experiment": bool(task.experiment_id),
+        "campaign": bool(task.campaign_id),
+        "calculation": bool(task.compute_job_id or task.compute_draft),
+    }[opens]
+
+
+def _open(task: Task, opens: str, idea: Idea | None = None, smiles: str = "") -> None:
+    worker, project = task.assignee, task.project
+    origin = (
+        f"From the idea “{idea.title}” ({idea.author.display_name})."
+        if idea
+        else f"From the task “{task.title}” in {project.name}."
+    )
+    text = (idea.text if idea else task.notes).strip()
+    smiles = (idea.smiles if idea else smiles) or ""
+    if opens == "experiment":
+        task.experiment = _plan_experiment(
+            project,
+            worker,
+            task.title,
+            (text + "\n\n" if text else "") + origin,
+            smiles=smiles,
+            reaction_smiles=idea.reaction_smiles if idea else "",
+            template=idea.template if idea else None,
+            dois=idea.dois if idea else [],
+        )
+    elif opens == "campaign":
+        task.campaign = _plan_campaign(
+            project,
+            worker,
+            task.title,
+            (text + "\n\n" if text else "") + origin,
+            reaction_smiles=idea.reaction_smiles if idea else "",
+            source=idea.experiment if idea else None,
+        )
+    elif opens == "calculation":
+        task.compute_draft = compute_draft(task.title, smiles, idea.compute_kind if idea else "")
+
+
+def _notebook(worker, group) -> Notebook | None:
+    return (
         Notebook.objects.filter(owner=worker, group=group, is_active=True)
         .order_by("-updated_at")
         .first()
     )
+
+
+def _plan_experiment(
+    project, worker, title, aim, smiles="", reaction_smiles="", template=None, dois=()
+) -> Experiment:
+    group = project.group
+    nb = _notebook(worker, group)
     if nb is None:
         raise AcceptError(
             f"{worker.display_name} has no active lab book in {group.name}: "
-            "the PI opens one under Lab books, then the idea can be accepted."
+            "the PI opens one under Lab books, then try again."
         )
-    aim = idea.text.strip()
-    aim = (
-        aim + "\n\n" if aim else ""
-    ) + f"From the idea “{idea.title}” ({idea.author.display_name})."
     exp = Experiment.objects.create(
         group=group,
-        project=idea.project,
+        project=project,
         notebook=nb,
         owner=worker,
-        title=idea.title[:255],
+        title=title[:255],
         status=ExperimentStatus.PLANNED,
         aim=aim,
-        reaction_smiles=idea.reaction_smiles,
-        template=idea.template,
-        literature=[{"doi": d, "citation": "", "note": "from the idea"} for d in idea.dois],
+        reaction_smiles=reaction_smiles or "",
+        template=template,
+        literature=[{"doi": d, "citation": "", "note": "from the idea"} for d in dois],
     )
     from apps.eln.services import apply_template
 
     apply_template(exp)
-    if idea.smiles and not exp.components.filter(role=ComponentRole.PRODUCT).exists():
+    if smiles and not exp.components.filter(role=ComponentRole.PRODUCT).exists():
         ReactionComponent.objects.create(
-            experiment=exp, role=ComponentRole.PRODUCT, name="Target", smiles=idea.smiles
+            experiment=exp, role=ComponentRole.PRODUCT, name="Target", smiles=smiles
         )
     return exp
 
 
-def compute_draft(idea: Idea) -> dict:
+def _plan_campaign(project, worker, title, objective, reaction_smiles="", source=None):
+    from apps.screening.models import Campaign, CampaignStatus
+
+    return Campaign.objects.create(
+        group=project.group,
+        project=project,
+        notebook=_notebook(worker, project.group),
+        source_experiment=source,
+        owner=worker,
+        title=title[:255],
+        objective=objective,
+        reaction_smiles=reaction_smiles or (source.reaction_smiles if source else ""),
+        status=CampaignStatus.DESIGN,
+    )
+
+
+def compute_draft(title: str, smiles: str = "", kind: str = "") -> dict:
     from apps.chemistry.models import ComputeJob
 
     allowed = {k for k, _ in ComputeJob.KINDS}
-    kind = idea.compute_kind if idea.compute_kind in allowed else DEFAULT_COMPUTE
-    return {"kind": kind, "smiles": idea.smiles, "title": idea.title[:200]}
+    kind = kind if kind in allowed else DEFAULT_COMPUTE
+    return {"kind": kind, "smiles": smiles or "", "title": title[:200]}
+
+
+def start_if_ready(task: Task):
+    """Start the drafted calculation in the worker's Studio when it has a structure. If it
+    cannot start now (no structure, too many running), the draft waits on the task."""
+    if not (task.compute_draft or {}).get("smiles"):
+        return None
+    try:
+        with transaction.atomic():
+            return launch(task, task.assignee)
+    except LaunchError as e:
+        log.info("calculation of task %s left as a draft: %s", task.pk, e)
+    except Exception:  # noqa: BLE001 - a structure that cannot be embedded: start it by hand
+        log.exception("calculation of task %s could not start", task.pk)
+    return None
 
 
 class LaunchError(ValueError):
@@ -148,7 +249,7 @@ def launch(task: Task, user):
         raise LaunchError("This calculation has already been started.")
     d = task.compute_draft or {}
     mol = Chem.MolFromSmiles(d.get("smiles") or "")
-    if mol is None:
+    if mol is None or mol.GetNumAtoms() == 0:
         raise LaunchError("The idea has no structure to calculate: add a SMILES first.")
     active = ComputeJob.objects.filter(user=user, status__in=["queued", "running"]).count()
     if active >= MAX_ACTIVE:
@@ -246,6 +347,26 @@ def compute_job_changed(job) -> None:
         text += f" ({job.error[:200]})"
     for idea in _ideas_of(finished):
         system_move(idea, S.DONE if ok else S.FAILED, text)
+
+
+def campaign_changed(campaign) -> None:
+    """A screening campaign started or finished: its tasks and ideas follow."""
+    from apps.screening.models import CampaignStatus, RunStatus
+
+    tasks = Task.objects.filter(campaign=campaign)
+    if not tasks.exists():
+        return
+    if campaign.status == CampaignStatus.RUNNING:
+        for idea in _ideas_of(tasks):
+            if idea.status == S.ACCEPTED:
+                system_move(idea, S.IN_PROGRESS, "")
+    elif campaign.status == CampaignStatus.COMPLETED:
+        finished = _finish_tasks(tasks)
+        runs = campaign.runs.all()
+        done = runs.filter(status=RunStatus.DONE).count()
+        text = f"Screening “{campaign.title}” completed: {done} of {runs.count()} runs done"
+        for idea in _ideas_of(finished):
+            system_move(idea, S.DONE, text)
 
 
 # --- characterisation files ------------------------------------------------------------------

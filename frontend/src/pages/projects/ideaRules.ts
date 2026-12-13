@@ -2,6 +2,7 @@ import type { Idea, IdeaKind, IdeaStatus } from '../../api/generated'
 
 export const KIND_LABEL: Record<IdeaKind, string> = {
   synthesis: 'Synthesis',
+  screening: 'Screening',
   computational: 'Computational',
   characterisation: 'Characterisation',
   analysis: 'Analysis',
@@ -11,6 +12,7 @@ export const KIND_LABEL: Record<IdeaKind, string> = {
 
 export const KIND_COLOR: Record<IdeaKind, string> = {
   synthesis: 'blue',
+  screening: 'indigo',
   computational: 'grape',
   characterisation: 'teal',
   analysis: 'cyan',

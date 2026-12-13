@@ -530,3 +530,19 @@ Existing lint and tests (`uvx pre-commit run --all-files`, `pytest`, `npm run li
 - **Progress** counts tasks by hours (done / all, cancelled excluded), characterisation on the
   compound register once it is filled (against the project's journal profile), literature,
   milestones by weight, and route steps that work.
+- **Open ideas board (changed 2026-12-13)**: everyone who sees a project proposes ideas and
+  comments; the PI and the PostDocs/PhDs working on the project approve them (before: whoever
+  could give the work). Approving makes the task at once, for the proposer, the approver or
+  someone the approver may give work to.
+- **Screening** is a new idea kind and activity kind: an approved idea or a Screening task opens
+  a campaign (`Task.campaign`), which carries the idea to in progress and done.
+- **Calculations start at once** when the idea or task has a structure (before: a draft started
+  by hand), so they appear in the Studio; without a structure they stay a draft.
+- **Tasks made by hand** of kind Synthesis, Screening or Computation open their experiment,
+  campaign or calculation too (`open_linked`, or `POST /tasks/{id}/open/` later).
+- **Lab book → register**: products join the register when saved; an attached data file is
+  linked to its product's characterisation (technique from the JCAMP-DX header, the Bruker
+  `acqus`, or the file name; NMR frequency and solvent filled in), and data written for a
+  technique close its open requests (`apps/projects/chardata.py`).
+- **DOIs** fill in literature from Crossref when `CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS` is on (only
+  the DOI is sent); off by default, as for PubChem.

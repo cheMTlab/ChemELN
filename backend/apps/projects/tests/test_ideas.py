@@ -79,8 +79,16 @@ def test_phd_and_postdoc_assign_only_to_themselves_and_their_students(api, world
     res = _idea(api, p["phd"], world["b"])
     assert res.status_code == 201
     assert _move(api, p["phd"], res.json()["id"], "accepted").status_code == 200
-    # but cannot write ideas on A, where they are not a member
-    assert _idea(api, p["phd"], world["a"]).status_code == 400
+    # on A, where they are not a member, the PhD proposes like everyone who sees it…
+    res = _idea(api, p["phd"], world["a"])
+    assert res.status_code == 201
+    iid = res.json()["id"]
+    # …but does not decide there, and cannot be given the work
+    assert _move(api, p["phd"], iid, "accepted").status_code == 400
+    res = _move(api, p["postdoc"], iid, "accepted")
+    assert res.status_code == 400 and "choose who does it" in res.json()["detail"]
+    res = _move(api, p["postdoc"], iid, "accepted", assignee=str(p["student"].id))
+    assert res.status_code == 200 and res.json()["worker_name"] == p["student"].display_name
 
 
 def test_who_may_be_assigned_on_people_list(api, world):
@@ -123,11 +131,11 @@ def test_commenting_opens_the_discussion(api, world):
 def test_who_sees_and_who_takes_part(api, world):
     p = world["people"]
     iid = _idea(api, p["postdoc"], world["a"]).json()["id"]
-    # the PhD reads every project of the group, but does not work on A
+    # the PhD reads every project of the group: the board is open, they join in
     api.force_authenticate(p["phd"])
     assert api.get(f"{URL}{iid}/").status_code == 200
     res = api.post(f"{URL}{iid}/comments/", {"text": "hi"}, format="json")
-    assert res.status_code == 400
+    assert res.status_code == 201
     # technicians see no research at all
     api.force_authenticate(p["technician"])
     assert api.get(f"{URL}{iid}/").status_code == 404
@@ -165,3 +173,33 @@ def test_dois_and_structures_are_cleaned(api, world):
     assert res.json()["dois"] == ["10.1021/jacs.0c00001"]
     assert res.json()["smiles"] == "CCO"
     assert _idea(api, p["postdoc"], world["a"], dois=["not a doi"]).status_code == 400
+
+
+def test_ideas_open_to_all_approved_by_pi_postdoc_phd(api, world):
+    """Everyone on the project proposes; PI, PostDocs and PhDs working on it approve, and the
+    approved idea is a task at once for whoever was chosen."""
+    from apps.projects.models import ProjectMember, Task
+
+    p = world["people"]
+    ProjectMember.objects.create(project=world["a"], user=p["phd"])
+    res = _idea(api, p["student"], world["a"])  # addressed to nobody: the project
+    assert res.status_code == 201
+    iid = res.json()["id"]
+    # whoever approves ideas on A is told; the PhD outside A's members would not be
+    told = set(Notification.objects.filter(kind="idea").values_list("user__email", flat=True))
+    assert told == {"pi@example.org", "postdoc@example.org", "phd@example.org"}
+    assert _move(api, p["student"], iid, "accepted").status_code == 400  # students propose
+    # the PhD, a member of A, approves and gives it back to the student who proposed it
+    res = _move(api, p["phd"], iid, "accepted", assignee=str(p["student"].id))
+    assert res.status_code == 200, res.json()
+    task = Task.objects.get(idea_id=iid)
+    assert task.assignee == p["student"] and task.assigned_by == p["phd"]
+    # a PostDoc's idea: the PhD approves it and gives it to its author
+    iid = _idea(api, p["postdoc"], world["a"]).json()["id"]
+    api.force_authenticate(p["phd"])
+    people = api.get(f"/api/organizer/projects/{world['a'].id}/people/?idea={iid}").json()
+    can = {x["name"]: x["can_assign"] for x in people}
+    assert can[p["postdoc"].display_name] and can[p["phd"].display_name]
+    assert not can[p["pi"].display_name]
+    assert _move(api, p["phd"], iid, "accepted").status_code == 200
+    assert Task.objects.get(idea_id=iid).assignee == p["postdoc"]

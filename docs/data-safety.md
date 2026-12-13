@@ -8,7 +8,7 @@ Features that contact outside services are **off by default** and switched on pe
 
 | Setting | What it enables |
 |---|---|
-| `CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS` | Look up compound data in PubChem by CAS number, name or structure |
+| `CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS` | Look up compound data in PubChem by CAS number, name or structure, and paper details in Crossref by DOI (only the DOI is sent) |
 
 ## Access control
 - Email + password (minimum 10 characters, common passwords rejected), optional TOTP two-factor, or institutional SSO.
