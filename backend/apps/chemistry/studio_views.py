@@ -1068,6 +1068,35 @@ def _check_method(kind: str, opts: dict) -> None:
         raise ValidationError({"method": str(e)}) from e
 
 
+STATE_KINDS = ("xtb_opt", "xtb_sp", "xtb_hess")
+
+
+def _excited_step(kind: str, st: dict, opts: dict) -> None:
+    """A step on S1 or T1 ("state" in its options), set up in place: S1 needs excited-state
+    g-xTB (ΔSCF); T1 runs with it too when installed (same level as S1), else with GFN2-xTB as
+    the spin-polarised triplet."""
+    state = st.get("state")
+    if not state:
+        return
+    if state not in ("S1", "T1") or kind not in STATE_KINDS:
+        raise ValidationError(
+            {"steps": "An excited state (S₁ or T₁) applies to optimisations, single points and "
+             "opt + freq."}
+        )  # fmt: skip
+    if int(opts.get("multiplicity", 1) or 1) != 1 and "multiplicity" not in st:
+        raise ValidationError({"steps": "S₁ and T₁ start from a closed-shell (singlet) molecule."})
+    if gxtb.available():
+        st.update(method="gfn2", multiplicity=1 if state == "S1" else 3)
+        return
+    if state == "S1":
+        raise ValidationError(
+            {"steps": "S₁ needs excited-state g-xTB (xtb_ST-gxtb), which is not installed on "
+             "this server."}
+        )  # fmt: skip
+    st.pop("state")
+    st.update(method="gfn2", multiplicity=3, spinpol=True)
+
+
 class StepSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=WORKFLOW_KINDS)
     options = serializers.DictField(required=False, default=dict)
@@ -1131,6 +1160,7 @@ def create_workflow(request):
     for st in d["steps"]:
         if st["kind"] == "xtb_scan":
             check_scan(st["options"], n_atoms)
+        _excited_step(st["kind"], st["options"], opts)
         _check_method(st["kind"], {**opts, **st["options"]})
         rule = st["start_from"]
         if rule.startswith("step:") and not rule.split(":", 1)[1].isdigit():

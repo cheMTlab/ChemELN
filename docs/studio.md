@@ -301,6 +301,81 @@ Saving runs it on **water**: a single point, and an optimisation if ticked. The 
 
 This was checked end to end by registering xtb's GFN-FF as if it were a new program (`{xyz} --gfnff --chrg {charge} --uhf {uhf} {opt} {solvent}`, xtb style): it passed the water test and optimised a stretched ethanol (C–O 1.62 Å back to a normal bond) without going through the built-in xtb path (`test_methods.py`). Frequencies, scans and TS searches still need one of xtb's own levels: an added method gives energies and optimised geometries.
 
+## S₁ and T₁ minima (excited-state optimisations)
+Is there a way to take a molecule and optimise its S₁ state directly? Yes, three ways, all running the same calculations:
+- **From a conformer or any finished calculation:** in **Your calculations**, open it, then **Use → Optimise S₁ and T₁ minima**. For a conformer search, each conformer row has the same Use menu.
+- **In Find conformations:** the **S₁ and T₁ minima** card below the workflow builder starts from the geometry shown there. That is the chosen starting geometry ("Start a new workflow from here"), else the locked 3D geometry, else the drawn structure.
+- **In Find a property → Excited states**, under the excited-state calculation.
+- **As one step of a workflow:** an optimisation, a single point or an opt + freq step has an **Electronic state** choice: ground state, S₁ or T₁. This gives the geometry; for adiabatic energies use the card, which runs S₀ at the same level.
+
+**What it runs.** With excited-state g-xTB installed (xtb_ST-gxtb; Bädorf et al., ChemRxiv 2026, see the OMNI-P3x and g-xTB notes above for licence and set-up), three optimisations, all at that one level:
+1. S₀, spin-polarised.
+2. S₁ from the S₀ minimum. S₁ is the HOMO→LUMO open-shell singlet, found by ΔSCF with maximum overlap. Every optimisation step starts again from the S₀ orbitals of the same geometry.
+3. T₁ from the S₀ minimum, the spin-polarised triplet.
+
+At each excited minimum S₀ is computed again. That gives the vertical emission (fluorescence from S₁, phosphorescence from T₁), and it checks that S₁ has not fallen back to S₀: if S₁ comes within 0.05 eV of S₀, the calculation stops and says so.
+
+**What you get.** The three structures in 3D, their energies, the adiabatic S₀→S₁ and S₀→T₁ energies, the emission from each minimum and the adiabatic S₁–T₁ gap (negative means inverted, S₁ below T₁).
+
+These are electronic energies at each state's own minimum, with no zero-point energy. An optimisation keeps the symmetry it starts with: start from a real conformer, not a flat drawing.
+
+**Without excited-state g-xTB**, S₁ cannot be optimised: the card says what is missing, which is the xtb_ST-gxtb binary and its parameter file (CC BY-NC-SA, installed by an administrator, never shipped with CheMTlab). T₁ and S₀ then run with GFN2-xTB, with T₁ as the triplet ground state.
+
+**Check (formaldehyde, n→π\*, real run in `test_refine.py`):**
+
+| | This calculation | Experiment |
+|---|---|---|
+| C=O in S₀ | 1.20 Å | 1.21 Å |
+| C=O in S₁ | 1.32 Å | 1.32 Å |
+| C=O in T₁ | 1.30 Å | – |
+| S₀→S₁, adiabatic | 3.66 eV | 3.49 eV (0–0) |
+| S₀→T₁, adiabatic | 3.39 eV | 3.12 eV (0–0) |
+| S₁–T₁ gap | 0.27 eV | about 0.37 eV |
+
+The run started planar, so both excited minima stayed planar; the real ones are slightly pyramidal. **Benzaldehyde**, run through the app from its locked 3D geometry, took under a minute: S₀→S₁ 3.35 eV (experiment 0–0: 3.34 eV), S₀→T₁ 3.16 eV (3.12 eV), S₁–T₁ gap 0.19 eV, emission 2.90 eV from S₁ and 2.79 eV from T₁. The experimental values are 0–0 energies, which include zero-point energy, so a few tenths of an eV of difference is expected. Refine with TD-DFT (next section).
+
+## Refine with DFT (every property)
+Every computed property has a **Refine with DFT** panel under its result:
+- redox potentials and triplet energy
+- bond dissociation enthalpies
+- pKa, including C–H pKa
+- triplet energies and S₁/T₁ minima
+- barriers from a scan study
+- energy profiles, including those the TS finder builds
+
+The panel does three things:
+1. **Inputs.** Choose ORCA or Gaussian, the functional, the basis set and the cores and memory. You get one input per species the property needs, each with the job it needs:
+
+   | Species | DFT job |
+   |---|---|
+   | Minima | Opt + Freq |
+   | Transition states | OptTS + Freq |
+   | S₁ | TD-DFT optimisation of root 1 |
+   | S₀ and T₁ of the S₁/T₁ card | Opt |
+   | Single atoms | Single point |
+
+   Charge, multiplicity, solvent (CPCM in ORCA, SMD in Gaussian, same as the original unless you change it) and the starting geometry come from the original calculation. Each input is named after its species (`02-cation.inp`). **All inputs (.zip)** adds `run_all.sh` (run them one after another), `submit_slurm.sh` (one SLURM job each, with the cores and memory chosen; adapt the partition and module) and a README listing the outputs needed.
+2. **Outputs.** Drop all the ORCA `.out` or Gaussian `.log` files at once. Each is matched to its species:
+   - by its file name, when it starts with the input's name;
+   - otherwise by charge, multiplicity, the same atoms in the same order, and the geometry (best-fit RMSD to the original structure);
+   - where those cannot decide, by the frequencies: one imaginary frequency means the transition state, a TD-DFT optimisation means S₁.
+
+   Each file shows what it was matched to, and warns when it is not a minimum, is a TS without exactly one imaginary frequency, ended abnormally, or moved far from the original geometry. A file that fits no species is reported and not used. You can add a single point at a higher level (DLPNO-CCSD(T), a double hybrid) next to its Opt + Freq output: its electronic energy is used, with the thermal correction from the frequencies.
+3. **Comparison.** The property is recomputed with the same formula from the DFT energies and shown next to the original method's value, with the difference and a small bar chart for each value.
+   - G and H at both levels come from CheMTlab's own quasi-harmonic thermochemistry (as for xtb) at the same temperature and standard state. Only the electronic structure differs. On the ORCA test file, this G agrees with ORCA's own to within 0.5 kcal/mol.
+   - One method-specific term differs: xtb redox potentials include GFN2-xTB's IP/EA shift, and DFT potentials do not (ΔG − 4.68 V vs SCE).
+
+**One mechanism for every property (for developers).** `backend/apps/chemistry/refine.py`: a property is a *recipe*, made of three parts:
+- the **species** it needs, each with charge, multiplicity, solvent, the calculation it came from and the DFT job it needs;
+- a **formula**: a function of the species' energies (electronic `e`, and `h` and `g` where there are frequencies) that returns the values;
+- a flag in the formula's context for terms that apply only to the original method.
+
+`recipe_for` recognises a calculation by the roles of its jobs. Energy profiles are read from their Mechanism, so profiles from the TS finder need no change of their own. A new property gets inputs, matching, parsing and the comparison by adding one recipe. Outputs are read by `dftout.py`:
+- **ORCA:** the last FINAL SINGLE POINT ENERGY, frequencies, last geometry, charge and multiplicity from the input echo, solvent.
+- **Gaussian:** the last SCF Done (EUMP2 for double hybrids, the TD-DFT total energy for an excited-state optimisation), frequencies, last orientation, the route section.
+
+The tests use trimmed ORCA 6 and Gaussian 16 outputs, which keep the lines CheMTlab reads in each program's own layout (`tests/data/dft`).
+
 ## Find a TS (step by step)
 **Calculations → Find a TS** finds a transition state in four touch-friendly steps:
 1. **What do you have?** Two reactants (draw, type, pick from your calculations or import as XYZ), one molecule (intramolecular), a reaction complex you already have, or a TS guess.

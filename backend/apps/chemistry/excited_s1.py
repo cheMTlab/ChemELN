@@ -70,7 +70,11 @@ def _split(args: list[str]) -> tuple[str, list[str], dict]:
 
 
 class Runner:
-    def __init__(self, args: list[str], kw: dict):
+    """state "S1": ΔSCF HOMO→LUMO open-shell singlet (MOM); "T1": the lowest triplet (.UHF 2,
+    aufbau, spin-polarised); "S0": the spin-polarised ground state at the same level, the
+    reference for adiabatic S0→S1 and S0→T1 energies."""
+
+    def __init__(self, args: list[str], kw: dict, state: str = "S1"):
         exe, prm = gxtb.binary(), gxtb.param()
         if not (exe and prm):
             raise S1Error(
@@ -83,18 +87,40 @@ class Runner:
         self.cwd = Path(kw.get("cwd") or ".")
         self.geom, self.task, conf = _split(args)
         eps = gxtb.EPSILON.get(conf["solvent"].lower()) if conf["solvent"] else None
-        self.base = ["--gxtb", prm, "--uhf", "0", "--chrg", conf["charge"]]
+        self.state = state
+        uhf = "2" if state == "T1" else "0"
+        self.base = ["--gxtb", prm, "--uhf", uhf, "--chrg", conf["charge"]]
         self.base += ["--cpcm", str(eps)] if eps else []
         self.log: list[str] = []
 
-    def _run(self, geom: str, extra: list[str]) -> subprocess.CompletedProcess:
+    def _run(self, geom: str, extra: list[str], uhf: str | None = None):
         from .compute import spawn
 
-        return spawn([self.exe, geom, *extra, *self.base], **self.kw)
+        base = list(self.base)
+        if uhf is not None:
+            base[base.index("--uhf") + 1] = uhf
+        return spawn([self.exe, geom, *extra, *base], **self.kw)
+
+    def ground(self, task: list[str]) -> subprocess.CompletedProcess:
+        """S0 or T1: an ordinary (aufbau, spin-polarised) g-xTB run of the task. At the end,
+        a T1 optimisation also gets S0 at its final geometry (vertical phosphorescence)."""
+        p = self._run(self.geom, [*task, "--spinpol"])
+        if p.returncode or self.state != "T1" or "--input" in task:
+            return p
+        opt = "--opt" in task and (self.cwd / "xtbopt.xyz").exists()
+        e_t1 = _energy(p.stdout or "")
+        if e_t1 is not None:
+            rst = self.cwd / "xtbrestart"
+            keep = rst.read_bytes() if rst.exists() else None
+            e_s0 = self.s0("xtbopt.xyz" if opt else self.geom)
+            if keep is not None:
+                rst.write_bytes(keep)
+            p.stdout = (p.stdout or "") + _vertical("T1", e_s0)
+        return p
 
     def s0(self, geom: str) -> float:
         (self.cwd / "xtbrestart").unlink(missing_ok=True)  # never start from S1 orbitals
-        p = self._run(geom, ["--spinpol"])
+        p = self._run(geom, ["--spinpol"], uhf="0")
         e = _energy(p.stdout or "")
         if p.returncode or e is None:
             raise S1Error(f"S0 (the start of the S1 calculation) did not converge at {geom}.")
@@ -131,7 +157,7 @@ class Runner:
                 "geometry has no separate S1 at this level (near a conical intersection, or the "
                 "HOMO→LUMO excitation is not the lowest one)."
             )
-        return f"S1 − S0 at the final geometry: {gap:.2f} eV (ΔSCF, g-xTB)"
+        return f"S1 − S0 at the final geometry: {gap:.2f} eV (ΔSCF, g-xTB)" + _vertical("S1", e_s0)
 
     # --- the numerical Hessian -------------------------------------------------------------
 
@@ -192,6 +218,8 @@ class Runner:
 
     def run(self) -> subprocess.CompletedProcess:
         task = list(self.task)
+        if self.state in ("S0", "T1"):
+            return self.ground(task)
         if "--ohess" in task:
             k = task.index("--ohess")
             level = task[k + 1] if k + 1 < len(task) and not task[k + 1].startswith("-") else ""
@@ -277,8 +305,17 @@ def _write_vib(cwd: Path, sym: list[str], ang: np.ndarray, freqs, modes) -> None
     (cwd / "g98.out").write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
-def run(args: list[str], kw: dict) -> subprocess.CompletedProcess:
+def _vertical(state: str, e_s0: float) -> str:
+    """A line the results read back: S0 at the excited state's final geometry."""
+    nl = chr(10)
+    return f"{nl}CHEMTLAB {state} vertical: E(S0 at this geometry) = {e_s0:.12f} Eh{nl}"
+
+
+VERTICAL = re.compile(r"CHEMTLAB (S1|T1) vertical: E\(S0 at this geometry\) = (-?\d+\.\d+) Eh")
+
+
+def run(args: list[str], kw: dict, state: str = "S1") -> subprocess.CompletedProcess:
     try:
-        return Runner(args, kw).run()
+        return Runner(args, kw, state).run()
     except S1Error as e:
         return subprocess.CompletedProcess(args, 1, f"S1 (excited-state g-xTB): {e}\n", str(e))

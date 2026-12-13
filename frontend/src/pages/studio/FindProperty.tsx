@@ -11,6 +11,7 @@ import { type Locked, lockedBody } from './locked'
 import { Refs } from './Refs'
 import Viewer3D from './Viewer3D'
 import { untilComplete } from './resultState'
+import RefineDft from './RefineDft'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 
@@ -245,6 +246,7 @@ export function PkaCard({ molfile, charge, mult, locked }: { molfile?: string; c
         </SimpleGrid>
       )}
       {d?.warning && <Alert color="orange" p="xs">{d.warning}</Alert>}
+      {wf && d?.pka != null && <RefineDft workflow={wf} ready={!!d.complete} />}
       {d?.states.filter((s) => s.status === 'failed').map((s) => <Alert key={s.role} color="red" p="xs">{s.role}: {s.error}</Alert>)}
       <Refs ids={ch ? ['pkaIsodesmic', 'bordwell', 'gfn2', 'alpb'] : ['pkaIsodesmic', 'gfn2', 'alpb']} />
       <Text size="10px" c="dimmed">Errors of the method cancel against a matched reference: tested here within 0.2–0.7 units for benzoic acid, p-cresol, 3-picoline and ethylamine, but several units off for formic acid and nitro compounds (flagged). One conformer per species; zwitterions and multiple sites interact (each site is computed on its own).</Text>
