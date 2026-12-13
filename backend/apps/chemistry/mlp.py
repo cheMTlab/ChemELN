@@ -35,7 +35,7 @@ def available() -> bool:
     return bool(binary())
 
 
-def run(job, work: Path) -> None:
+def run(job, work: Path, ground_only: bool = False) -> None:
     """S0 (optionally optimised) and the lowest singlets at that geometry."""
     from .compute import _run_low
 
@@ -51,6 +51,7 @@ def run(job, work: Path) -> None:
         "nstates": int(o.get("nstates", 10)) + 1,  # S0 and n singlets
         "task": task,
         "nthreads": max(1, int(o.get("nprocs", 4))),
+        "ground_only": ground_only,  # an optimisation or single point: no excited states
     }
     (work / "input.json").write_text(json.dumps(inp), encoding="utf-8")
     proc = _run_low(  # noqa: S603 - fixed argument list, the script comes on stdin
@@ -74,6 +75,14 @@ def run(job, work: Path) -> None:
         job.log = (job.log + "\n" + out.get("trace", ""))[-20000:]
         return
     job.results = summarise(out)
+    if ground_only:
+        job.results = {
+            "method": "OMNI-P3x (ωB97M-D3(BJ)/def2-TZVPP level)",
+            **(
+                {"dipole_debye": out["dipole_debye"]} if out.get("dipole_debye") is not None else {}
+            ),
+            **({"opt_steps": out["opt_steps"]} if out.get("opt_steps") else {}),
+        }
     job.energy_eh = out.get("s0_eh")
     job.result_xyz = out.get("xyz") or job.input_xyz
     job.status = "done"

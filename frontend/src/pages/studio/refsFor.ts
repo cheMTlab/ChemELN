@@ -9,6 +9,9 @@ const XTB_LEVEL: Record<string, RefKey> = { gfn2: 'gfn2', gfn1: 'gfn1', gfn0: 'g
 
 /** xtb at a GFN level, with ALPB when a solvent is set. */
 export function xtbRefs(method = 'gfn2', solvent?: string | null): RefKey[] {
+  if (method === 'gxtb') return ['gxtb']
+  if (method === 'omnip3x') return ['omnip3x']
+  if (!(method in XTB_LEVEL)) return clean(['xtb', !!solvent && 'alpb'])  // an added method cites its own paper
   return clean(['xtb', XTB_LEVEL[method] ?? 'gfn2', !!solvent && 'alpb'])
 }
 

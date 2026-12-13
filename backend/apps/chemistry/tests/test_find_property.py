@@ -113,3 +113,50 @@ def test_buried_volume_grows_with_bulk_and_the_endpoint(api, make_user):
     assert 0 < d["buried"]["percent_buried"] < 100
     bad = api.post("/api/chem/sterics/", {"xyz": x, "sterimol": [0, 3]}, format="json")
     assert bad.status_code == 400
+
+
+def test_carbon_acid_sites_and_their_references():
+    from rdkit import Chem
+
+    def ch(smi):
+        return [x for x in descriptors.sites(Chem.MolFromSmiles(smi)) if x.get("ch")]
+
+    (acetone,) = ch("CC(C)=O")  # the two methyls are one site
+    assert acetone["what"] == "C–H next to a ketone" and acetone["scale"] == "DMSO"
+    assert acetone["ref_pka"] == 26.5 and acetone["other_form"] == "[CH2-]C(C)=O"
+    (mal,) = ch("CCOC(=O)CC(=O)OCC")  # the ester CH2/CH3 groups are not acidic
+    assert mal["what"] == "1,3-dicarbonyl C–H" and mal["ref_acid"] == "CCOC(=O)CC(=O)OCC"
+    assert {x["what"] for x in ch("Cc1ccccc1")} == {"benzylic C–H"}
+    assert {x["what"] for x in ch("CC[N+](=O)[O-]")} == {"C–H next to a nitro group"}
+    (nitrile,) = ch("N#CCc1ccccc1")  # benzylic too, but the nitrile class comes first
+    assert nitrile["reliable"] is False and "3–7 pKa units" in nitrile["note"]
+    assert ch("CC(=O)OC") == [] and ch("CC=O") == []  # esters and aldehydes: not benchmarked
+
+
+def test_carbon_acid_chain_runs_in_dmso_with_conformer_searches(api, make_user, xtb):
+    api.force_authenticate(make_user())
+    r = api.post("/api/chem/pka/", {"structure": "CC(=O)c1ccccc1", "atom": 0, "kind": "acid"},
+                 format="json")  # fmt: skip
+    assert r.status_code == 201, r.content
+    jobs = list(ComputeJob.objects.filter(workflow=r.json()["workflow"]).order_by("step"))
+    assert [j.kind for j in jobs] == ["xtb_confs", "xtb_hess"] * 4
+    assert all(j.options["solvent"] == "dmso" for j in jobs)
+    roles = [j.options["role"] for j in jobs]
+    assert roles[1::2] == ["pka_hx", "pka_x", "ref_hx", "ref_x"]
+    assert roles[0::2] == ["pka_hx_confs", "pka_x_confs", "ref_hx_confs", "ref_x_confs"]
+    for k in range(1, 8, 2):  # each opt+freq starts from its own conformer search
+        assert jobs[k].start_from == f"step:{k - 1}" and jobs[k].input_xyz == ""
+    assert jobs[2].smiles == "[CH2-]C(=O)c1ccccc1" and jobs[2].options["charge"] == -1
+    assert jobs[6].smiles == "[CH2-]C(C)=O"
+    nitrile = api.post("/api/chem/pka/", {"structure": "N#CCc1ccccc1", "atom": 2,
+                                          "kind": "acid"}, format="json")  # fmt: skip
+    assert nitrile.status_code == 400 and "DFT" in str(nitrile.json())
+
+
+def test_carbon_acid_results_are_marked_approximate():
+    from rdkit import Chem
+
+    mol = Chem.MolFromSmiles("CC[N+](=O)[O-]")
+    assert descriptors.pka_warning(mol, 16.0, 17.2, ch=True) == ""  # nitro is fine here
+    assert "Unreliable" in descriptors.pka_warning(mol, 16.0, 17.2)  # but not for O–H/N–H
+    assert "far from" in descriptors.pka_warning(mol, 30.0, 17.2, ch=True)

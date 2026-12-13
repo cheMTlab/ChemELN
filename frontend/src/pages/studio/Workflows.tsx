@@ -23,6 +23,7 @@ import LabBookLink from './LabBookLink'
 import type { Locked } from './locked'
 import { Refs } from './Refs'
 import { STEP_REFS, xtbRefs } from './refsFor'
+import { methodOptions, methodProblem, useMethods, USES_METHOD } from './methods'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
@@ -76,6 +77,11 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
   // follow the structure: a radical ion or triplet set above changes charge and multiplicity here
   useEffect(() => { setG((x) => ({ ...x, charge, multiplicity: mult, spinpol: mult > 1 ? true : x.spinpol })) }, [charge, mult])
   const [picking, setPicking] = useState(false)
+  // every registered method (xtb levels, g-xTB, OMNI-P3x, added ones); a step may use its own
+  const { methods } = useMethods()
+  const methodOf = (s: Step) => methods.find((m) => m.key === String(s.options.method ?? g.method))
+  const problems = steps.map((s) => (USES_METHOD.includes(s.kind) ? methodProblem(methodOf(s), s.kind, { solvent: g.solvent, multiplicity: g.multiplicity }) : null))
+  const custom = [...new Set(steps.map((s) => methodOf(s)).filter((m) => m && !m.builtin && m.reference))]
   const geom = start?.xyz ?? xyz ?? ''
   const scanIdx = steps.findIndex((x) => x.kind === 'xtb_scan')
   const toAtoms = (v: unknown) => String(v ?? '').split(/[-,\s]+/).filter(Boolean).map((x) => Number(x) - 1)
@@ -147,7 +153,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
         </Group>
       </Paper>
       <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
-        <Select size="xs" label="Method" data={[{ value: 'gfn2', label: 'GFN2-xTB' }, { value: 'gfn1', label: 'GFN1-xTB' }, { value: 'gfn0', label: 'GFN0-xTB' }, { value: 'gfnff', label: 'GFN-FF' }]} value={g.method} onChange={(x) => setG({ ...g, method: x ?? 'gfn2' })} allowDeselect={false} />
+        <Select size="xs" label="Method" data={methodOptions(methods)} value={g.method} onChange={(x) => setG({ ...g, method: x ?? 'gfn2' })} allowDeselect={false} />
         <Select size="xs" label="Solvent (ALPB)" placeholder="gas phase" clearable searchable data={SOLVENTS} value={g.solvent || null} onChange={(x) => setG({ ...g, solvent: x ?? '' })} />
         <NumberInput size="xs" label="Charge" value={g.charge} onChange={(x) => setG({ ...g, charge: Number(x) || 0 })} />
         <NumberInput size="xs" label="Multiplicity" min={1} value={g.multiplicity} onChange={(x) => setG({ ...g, multiplicity: Number(x) || 1 })} />
@@ -166,6 +172,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
               <ActionIcon size="sm" variant="subtle" color="red" disabled={steps.length === 1} onClick={() => setSteps(steps.filter((_, k) => k !== i))} aria-label="Remove step"><IconTrash size={14} /></ActionIcon>
             </Group>
             <Group gap="xs" mt={6} grow>
+              {USES_METHOD.includes(s.kind) && <Select size="xs" label="Method for this step" data={[{ value: '', label: 'as above' }, ...methodOptions(methods, s.kind)]} value={String(s.options.method ?? '')} onChange={(x) => setOpt(i, 'method', x || undefined)} allowDeselect={false} />}
               {i > 0 && <Select size="xs" label="Starts from the previous step's" data={START} value={s.start_from} onChange={(x) => setStep(i, { start_from: x ?? 'best' })} allowDeselect={false} />}
               {['xtb_opt', 'xtb_hess'].includes(s.kind) && <Select size="xs" label="Convergence" data={['loose', 'normal', 'tight', 'vtight', 'extreme']} value={String(s.options.level ?? 'tight')} onChange={(x) => setOpt(i, 'level', x)} />}
               {s.kind === 'xtb_scan' && <TextInput size="xs" label="Atoms: 2 = bond, 3 = angle, 4 = dihedral" placeholder="e.g. 3-9 or 2-7-8-13" value={String(s.options.atoms ?? s.options.dihedral ?? '')} onChange={(e) => setStep(i, { options: withAtoms(s.options, e.target.value) })} />}
@@ -180,10 +187,12 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
               {s.kind === 'xtb_confs' && <NumberInput size="xs" label="Candidates optimised with xtb" min={3} max={60} value={Number(s.options.n_confs ?? 20)} onChange={(x) => setOpt(i, 'n_confs', Number(x) || 20)} />}
               {(s.kind === 'crest' || s.kind === 'xtb_confs') && <NumberInput size="xs" label="Energy window (kcal/mol)" value={Number(s.options.ewin ?? 6)} onChange={(x) => setOpt(i, 'ewin', Number(x) || 6)} />}
             </Group>
+            {problems[i] && <Text size="xs" c="red" mt={4}>{problems[i]} Choose another method for this step.</Text>}
           </Card>
         ))}
       </Stack>
-      <Refs ids={[...xtbRefs(g.method, g.solvent), ...steps.flatMap((s) => STEP_REFS[s.kind] ?? [])]} />
+      <Refs ids={[...new Set([...xtbRefs(g.method, g.solvent), ...steps.flatMap((s) => (s.options.method ? xtbRefs(String(s.options.method), g.solvent) : [])), ...steps.flatMap((s) => STEP_REFS[s.kind] ?? [])])]} />
+      {custom.map((m) => <Text key={m!.key} size="xs" c="dimmed">{m!.name}: cite {m!.reference_url ? <a href={m!.reference_url} target="_blank" rel="noreferrer">{m!.reference}</a> : m!.reference}</Text>)}
       {scanIdx >= 0 && geom && (
         <Box>
           <Button size="compact-xs" variant="light" onClick={() => setPicking((x) => !x)}>{picking ? 'Hide 3D picker' : 'Pick the scan atoms in 3D'}</Button>
@@ -192,7 +201,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
       )}
       <Group justify="space-between">
         <Button size="xs" variant="subtle" leftSection={<IconPlus size={14} />} disabled={steps.length >= 6} onClick={() => setSteps([...steps, { kind: 'xtb_freq', start_from: 'best', options: {} }])}>Add step</Button>
-        <Button size="sm" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} disabled={missing || (!start && !molfile)} onClick={() => run.mutate()}>Run workflow</Button>
+        <Button size="sm" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} disabled={missing || (!start && !molfile) || problems.some(Boolean)} onClick={() => run.mutate()}>Run workflow</Button>
       </Group>
       {missing && <Text size="xs" c="orange">{!avail.xtb ? 'xtb' : steps.some((s) => s.kind === 'crest') && !avail.crest ? 'CREST' : 'sTDA-xTB'} is not installed on this server.</Text>}
       {missing && avail.xtb && <Refs label="About it" ids={steps.some((s) => s.kind === 'crest') && !avail.crest ? STEP_REFS.crest : STEP_REFS.uvvis} />}
@@ -639,10 +648,26 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
       )}
 
       {geom && job.status === 'done' && (
-        <Group justify="space-between" p="xs" style={{ border: '1px solid var(--ct-line)', borderRadius: 10 }}>
-          <Text size="sm" fw={500}>{job.kind === 'xtb_sp' || job.kind === 'xtb_freq' ? 'Geometry used' : 'Final geometry'}</Text>
-          {exportMenu(geom, `${job.title || 'structure'} ${KIND_LABEL[job.kind]}`)}
-        </Group>
+        <Box p="xs" style={{ border: '1px solid var(--ct-line)', borderRadius: 10 }}>
+          <Group justify="space-between">
+            <Text size="sm" fw={500}>{job.kind === 'xtb_sp' || job.kind === 'xtb_freq' ? 'Geometry used' : 'Final geometry'}</Text>
+            {exportMenu(geom, `${job.title || 'structure'} ${KIND_LABEL[job.kind] ?? job.kind}`)}
+          </Group>
+          {/* every finished calculation shows its structure (an ML-potential optimisation too) */}
+          {!['crest', 'xtb_confs', 'xtb_scan'].includes(job.kind) && <Box mt={6}><Viewer3D xyz={geom} labels height={260} name={job.label ?? job.title ?? 'structure'} /></Box>}
+        </Box>
+      )}
+      {job.kind === 'mlp' && Array.isArray((r as { excitations?: unknown }).excitations) && (
+        <Box>
+          <Text fw={600} size="sm" mb={4}>Singlet excited states (OMNI-P3x, vertical at this geometry)</Text>
+          <Stack gap={0}>
+            {((r as { excitations: { state: string; ev: number; nm: number | null; f: number; spread_ev?: number }[] }).excitations).map((x) => (
+              <Text key={x.state} size="xs" ff={MONO} c={(x.nm ?? 0) < 200 ? 'dimmed' : undefined}>
+                {x.state}: {x.ev.toFixed(2)} eV{x.nm ? ` · ${x.nm.toFixed(0)} nm` : ''} · f {x.f.toFixed(3)}{x.spread_ev != null ? ` · ±${x.spread_ev.toFixed(2)} eV` : ''}
+              </Text>
+            ))}
+          </Stack>
+        </Box>
       )}
 
       {frames.length > 0 && (

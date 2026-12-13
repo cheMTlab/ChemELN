@@ -39,6 +39,7 @@ import type { Locked } from './studio/locked'
 import StereoPanel from './studio/StereoPanel'
 import Viewer3D from './studio/Viewer3D'
 import { JobsPanel, WorkflowBuilder } from './studio/Workflows'
+import MethodsSettings from './studio/MethodsSettings'
 
 function download(name: string, text: string) {
   const a = document.createElement('a')
@@ -315,6 +316,7 @@ export default function Studio() {
             <Tabs.Tab value="excited">Find a property</Tabs.Tab>
             <Tabs.Tab value="dft">DFT inputs</Tabs.Tab>
             <Tabs.Tab value="jobs">Your calculations</Tabs.Tab>
+            <Tabs.Tab value="methods">Methods</Tabs.Tab>
           </Tabs.List>
 
           <Tabs.Panel value="conf" pt="md">
@@ -370,6 +372,10 @@ export default function Studio() {
                 )}
               </Stack>
             ) : needStructure('A DFT input')}
+          </Tabs.Panel>
+
+          <Tabs.Panel value="methods" pt="md">
+            {seen.has('methods') && <MethodsSettings />}
           </Tabs.Panel>
 
           <Tabs.Panel value="jobs" pt="md">

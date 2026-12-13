@@ -115,6 +115,27 @@ def _xyz_of(smiles: str) -> tuple[str, int]:
     return res["xyz"], res["charge"]
 
 
+def _with_conformers(specs: list[dict], smiles: list[str]) -> list[dict]:
+    """Each opt+freq preceded by a conformer search (RDKit + xtb) on that species; the opt+freq
+    starts from its best conformer."""
+    out = []
+    for sp, smi in zip(specs, smiles, strict=True):
+        role = sp["options"]["role"]
+        out.append(
+            {
+                "kind": "xtb_confs", "xyz": sp["xyz"], "smiles": smi,
+                "options": {**sp["options"], "role": f"{role}_confs", "n_confs": 10,
+                            "keep_conformations": None},
+            }
+        )  # fmt: skip
+        opts = {k: v for k, v in sp["options"].items() if k != "keep_conformations"}
+        out.append(
+            {"kind": sp["kind"], "options": opts, "smiles": smi,
+             "start_from": f"step:{len(out) - 1}"}
+        )  # fmt: skip
+    return out
+
+
 @api_view(["POST"])
 def start_pka(request):
     """Isodesmic pKa: the molecule, its other protonation state and a matched reference acid
@@ -133,6 +154,8 @@ def start_pka(request):
     )
     if site is None:
         raise ValidationError({"atom": "No acidic proton or basic atom of a known kind there."})
+    if site.get("ch") and not site.get("reliable"):
+        raise ValidationError({"atom": site["note"]})
     xyz, smiles, keep = _locked(d)
     q, mult = d["charge"], d["multiplicity"]
     _check_parity(xyz, q, mult)
@@ -160,8 +183,14 @@ def start_pka(request):
         {"kind": "xtb_hess", "xyz": ref_x, "options": {"role": "ref_x", "charge": ref_x_q,
                                                         "label": site["ref_base"]}},
     ]  # fmt: skip
-    base = {"method": d["method"], "nprocs": 4, "solvent": "water", "independent": True,
-            "multiplicity": 1, "pka_site": site}  # fmt: skip
+    if site.get("ch"):  # carbon acids: DMSO scale, a conformer search on every species first
+        from rdkit import Chem
+
+        me_smiles = smiles or Chem.MolToSmiles(Chem.RemoveHs(mol))
+        specs = _with_conformers(specs, [me_smiles, site["other_form"], site["ref_acid"],
+                                         site["ref_base"]])  # fmt: skip
+    base = {"method": d["method"], "nprocs": 4, "solvent": site.get("solvent", "water"),
+            "independent": True, "multiplicity": 1, "pka_site": site}  # fmt: skip
     wf, jobs = _chain(request.user, specs, d["title"] or smiles or "pKa", smiles, base)
     return Response({"workflow": str(wf), "jobs": [str(j.id) for j in jobs]}, status=201)
 
@@ -187,7 +216,9 @@ def pka_results(request, workflow):
         except InvalidStructure:
             mol = None
         if mol is not None:
-            out["warning"] = descriptors.pka_warning(mol, out["pka"], site["ref_pka"])
+            out["warning"] = descriptors.pka_warning(
+                mol, out["pka"], site["ref_pka"], ch=bool(site.get("ch"))
+            )
         out["dg_kcal"] = round((g["x"] + g["ref_hx"] - g["hx"] - g["ref_x"]) * 627.5094740631, 2)
     return Response(out)
 

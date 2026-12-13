@@ -63,6 +63,61 @@ BASES = [
     ("secondary amine N", "[NX3;H1;+0;" + _AMINE + "]", "C[NH2+]C", "CNC", 10.73),
     ("primary amine N", "[NX3;H2;+0;" + _AMINE + "]", "C[NH3+]", "CN", 10.66),
 ]
+# C–H acids: pKa in DMSO (Bordwell's scale), GFN2-xTB with ALPB(DMSO), a conformer search on
+# every species. (what, SMARTS with the acidic carbon first, reference acid, its carbanion,
+# its pKa(DMSO), mean error of the class in our benchmark (pKa units); None: not offered)
+# Benchmark (docs/studio.md): 19 C–H acids against Bordwell's values; nitriles failed.
+CH_ACIDS = [
+    ("C–H next to a nitrile", "[CX4;!H0]C#N", None, None, None, None),
+    (
+        "1,3-dicarbonyl C–H",
+        "[CX4;!H0]([CX3]=O)[CX3]=O",
+        "CCOC(=O)CC(=O)OCC",
+        "CCOC(=O)[CH-]C(=O)OCC",
+        16.4,
+        1.6,
+    ),
+    (
+        "C–H next to a nitro group",
+        "[CX4;!H0][N+](=O)[O-]",
+        "C[N+](=O)[O-]",
+        "[CH2-][N+](=O)[O-]",
+        17.2,
+        1.2,
+    ),  # fmt: skip
+    (
+        "C–H next to a sulfone",
+        "[CX4;!H0]S(=O)(=O)[#6]",
+        "CS(C)(=O)=O",
+        "[CH2-]S(C)(=O)=O",
+        31.1,
+        1.4,
+    ),  # fmt: skip
+    ("C–H next to a ketone", "[CX4;!H0][CX3](=O)[#6]", "CC(C)=O", "[CH2-]C(C)=O", 26.5, 0.7),
+    (
+        "benzylic C–H",
+        "[CX4;!H0]c",
+        "c1ccc2c(c1)Cc1ccccc1-2",
+        "c1ccc2c(c1)[cH-]c1ccccc12",
+        22.6,
+        2.1,
+    ),  # fmt: skip
+    (
+        "cyclopentadiene C–H",
+        "[CX4;!H0;R]1[#6]=,:[#6][#6]=,:[#6]1",
+        "c1ccc2c(c1)Cc1ccccc1-2",
+        "c1ccc2c(c1)[cH-]c1ccccc12",
+        22.6,
+        2.1,
+    ),  # fmt: skip
+]
+CH_UNRELIABLE = {
+    "C–H next to a nitrile": (
+        "Not offered: GFN2-xTB misplaces nitrile-stabilised carbanions by 3–7 pKa units in "
+        "our benchmark (phenylacetonitrile, malononitrile), whichever reference is used. "
+        "Use DFT for this one."
+    )
+}
 # groups GFN2-xTB describes badly in a charged form (nitro, strongly delocalised anions)
 TROUBLE = [("nitro group", "[N+](=O)[O-]"), ("nitro group", "N(=O)=O")]
 REFS = {
@@ -152,6 +207,34 @@ def _form(heavy: Chem.Mol, idx: int, dh: int) -> str:
     return Chem.MolToSmiles(m)
 
 
+def ch_sites(mol: Chem.Mol) -> list[dict]:
+    """Acidic C–H (carbon acids) the DMSO-scale recipe knows; one per set of equivalent atoms."""
+    heavy = Chem.RemoveHs(mol)
+    rank = list(Chem.CanonicalRankAtoms(heavy, breakTies=False))
+    out, seen, classes = [], set(), set()
+    for what, smarts, ref_acid, ref_base, ref_pka, err in CH_ACIDS:
+        for match in heavy.GetSubstructMatches(Chem.MolFromSmarts(smarts)):
+            i = match[0]
+            if i in seen or rank[i] in classes:
+                continue
+            seen.add(i)
+            classes.add(rank[i])
+            try:
+                other = _form(heavy, i, -1)
+            except Exception:  # noqa: BLE001, S112 - a form RDKit cannot write is skipped
+                continue
+            out.append(
+                {
+                    "kind": "acid", "atom": i, "label": f"C{i + 1}–H", "what": what,
+                    "other_form": other, "ref_acid": ref_acid, "ref_base": ref_base,
+                    "ref_pka": ref_pka, "ch": True, "scale": "DMSO", "solvent": "dmso",
+                    "typical_error": err, "reliable": ref_pka is not None,
+                    "note": CH_UNRELIABLE.get(what, ""),
+                }
+            )  # fmt: skip
+    return out
+
+
 def sites(mol: Chem.Mol) -> list[dict]:
     """Acidic protons and basic atoms the pKa recipe knows, each with its reference.
 
@@ -184,12 +267,19 @@ def sites(mol: Chem.Mol) -> list[dict]:
                         "ref_pka": ref_pka,
                     }
                 )
-    return out
+    return out + ch_sites(mol)
 
 
-def pka_warning(mol: Chem.Mol, pka: float, ref_pka: float) -> str:
+def pka_warning(mol: Chem.Mol, pka: float, ref_pka: float, ch: bool = False) -> str:
     """Why an xtb pKa should not be trusted ('' when nothing looks wrong)."""
     heavy = Chem.RemoveHs(mol)
+    if ch:  # a carbanion against a carbanion of its class: the nitro check does not apply
+        if abs(pka - ref_pka) > 10:
+            return (
+                "Unreliable: very far from the reference of its class, outside what the "
+                "benchmark covered. Check with DFT."
+            )
+        return ""
     for what, smarts in TROUBLE:
         if heavy.HasSubstructMatch(Chem.MolFromSmarts(smarts)):
             return (

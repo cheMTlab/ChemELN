@@ -59,6 +59,10 @@ ROLE_CODE = {
     "pka_x": "pKa-X",
     "ref_hx": "pKa-ref-HX",
     "ref_x": "pKa-ref-X",
+    "pka_hx_confs": "pKa-HX-confs",
+    "pka_x_confs": "pKa-X-confs",
+    "ref_hx_confs": "pKa-ref-HX-confs",
+    "ref_x_confs": "pKa-ref-X-confs",
 }
 KIND_CODE = {
     "xtb_sp": "sp",

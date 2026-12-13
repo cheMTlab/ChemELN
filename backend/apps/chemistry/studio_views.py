@@ -301,7 +301,7 @@ def _chain(user, specs, title, smiles, base_options, parent=None):
             user=user,
             kind=sp["kind"],
             title=title,
-            smiles=smiles,
+            smiles=sp.get("smiles") or smiles,
             input_xyz=sp.get("xyz", ""),
             options={**base_options, **sp.get("options", {})},
             status="queued" if i == 0 else "waiting",
@@ -1058,6 +1058,16 @@ def photoredox_results(request, workflow):
     return Response(out)
 
 
+def _check_method(kind: str, opts: dict) -> None:
+    """The chosen level of theory can run this calculation (methods.py's registry)."""
+    from . import methods
+
+    try:
+        methods.check(kind, opts.get("method"), opts.get("solvent"), opts.get("multiplicity", 1))
+    except methods.MethodError as e:
+        raise ValidationError({"method": str(e)}) from e
+
+
 class StepSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=WORKFLOW_KINDS)
     options = serializers.DictField(required=False, default=dict)
@@ -1121,6 +1131,7 @@ def create_workflow(request):
     for st in d["steps"]:
         if st["kind"] == "xtb_scan":
             check_scan(st["options"], n_atoms)
+        _check_method(st["kind"], {**opts, **st["options"]})
         rule = st["start_from"]
         if rule.startswith("step:") and not rule.split(":", 1)[1].isdigit():
             raise ValidationError({"steps": f"Unknown starting geometry '{rule}'."})
@@ -1257,6 +1268,7 @@ class ComputeJobSerializer(serializers.ModelSerializer):
         n_atoms = int(attrs["input_xyz"].strip().splitlines()[0])
         if n_atoms > compute.MAX_ATOMS:
             raise ValidationError(f"Too large for a local job (max {compute.MAX_ATOMS} atoms).")
+        _check_method(kind, opts)
         return attrs
 
 
