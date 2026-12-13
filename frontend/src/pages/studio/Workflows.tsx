@@ -1,5 +1,5 @@
 /** xtb/CREST workflows: build a chain of steps, follow it, and take any geometry further. */
-import { ActionIcon, Alert, Badge, Box, Button, Card, Code, Drawer, Group, Loader, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Box, Button, Card, Checkbox, Code, Drawer, Group, Loader, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowDown, IconArrowRight, IconArrowUp, IconDownload, IconFileExport, IconPin, IconPinFilled, IconPlayerPlay, IconPlayerStop, IconPlus, IconRoute, IconTrash, IconX } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -227,6 +227,19 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
     onError: notifyError,
   })
   const [showBin, setShowBin] = useState(false)
+  // select mode: tick calculations (cards), then move them to the bin together
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const toggle = (k: string) => setPicked((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const toBin = useMutation({
+    mutationFn: (body: { ids: string[] } | { all: true }) => post<{ binned: number; kept_running: number }>('/api/compute-jobs/bin/', body),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['compute-jobs'] })
+      setPicked(new Set()); setSelecting(false)
+      notifyOk(`${r.binned} calculation${r.binned === 1 ? '' : 's'} moved to the bin (restorable for 48 hours)${r.kept_running ? `; ${r.kept_running} still running, left in place` : ''}`)
+    },
+    onError: notifyError,
+  })
   const all = jobs.data?.results ?? []
   const groups = new Map<string, ComputeJob[]>()
   for (const j of all) {
@@ -246,19 +259,47 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
     <Stack gap="xs">
       <Group justify="space-between">
         <Text fw={600}>Your calculations</Text>
-        <Button size="compact-xs" variant={showBin ? 'filled' : 'subtle'} color="gray" leftSection={<IconTrash size={12} />} onClick={() => setShowBin((x) => !x)}>
-          {showBin ? 'Close the bin' : 'Bin'}
-        </Button>
+        <Group gap={4}>
+          {all.length > 0 && (
+            <Button size="compact-xs" variant={selecting ? 'filled' : 'subtle'} color="gray" onClick={() => { setSelecting((x) => !x); setPicked(new Set()) }}>
+              {selecting ? 'Done' : 'Select'}
+            </Button>
+          )}
+          <Button size="compact-xs" variant={showBin ? 'filled' : 'subtle'} color="gray" leftSection={<IconTrash size={12} />} onClick={() => setShowBin((x) => !x)}>
+            {showBin ? 'Close the bin' : 'Bin'}
+          </Button>
+        </Group>
       </Group>
+      {selecting && (
+        <Paper withBorder p={6} radius="md">
+          <Group gap="xs" wrap="wrap">
+            <Checkbox size="xs" label={`Select all (${groups.size})`} checked={picked.size > 0 && picked.size === groups.size}
+              indeterminate={picked.size > 0 && picked.size < groups.size}
+              onChange={() => setPicked(picked.size === groups.size ? new Set() : new Set(groups.keys()))} />
+            <Button size="compact-xs" color="red" variant="light" leftSection={<IconTrash size={12} />} disabled={!picked.size} loading={toBin.isPending}
+              onClick={() => toBin.mutate({ ids: [...picked].flatMap((k) => (groups.get(k) ?? []).map((j) => j.id)) })}>
+              Move {picked.size || ''} to the bin
+            </Button>
+            <Button size="compact-xs" color="red" variant="subtle" loading={toBin.isPending}
+              onClick={() => { if (window.confirm('Move every calculation to the bin? Running ones stay. You can restore them from the bin for 48 hours.')) toBin.mutate({ all: true }) }}>
+              Delete all
+            </Button>
+            <Text size="xs" c="dimmed">Deleted calculations go to the bin with their whole search or workflow; running ones stay.</Text>
+          </Group>
+        </Paper>
+      )}
       {showBin && <CalculationBin />}
       {!all.length && <Text size="sm" c="dimmed">No calculations yet. Build a workflow on the left, or use a template.</Text>}
       {[...groups.entries()].map(([key, list]) => {
         if (key.startsWith('rxn:')) {
-          return <ReactionCard key={key} id={key.slice(4)} jobs={list} onOpen={setOpenId}
+          const card = <ReactionCard key={key} id={key.slice(4)} jobs={list} onOpen={setOpenId}
             onProfile={(kind, m, t) => setPanel({ kind, wf: m, title: t })}
             onKeep={(on) => keep.mutate({ id: list[0].id, on })}
             onStop={() => stop.mutate({ jobs: list, finder: list.map((j) => j.options?.finder).find(Boolean) as string | undefined })}
             onDelete={() => list.filter((j) => j.status !== 'running').forEach((j) => remove.mutate(j.id))} />
+          return selecting
+            ? <Group key={key} gap={6} wrap="nowrap" align="flex-start"><Checkbox mt={10} size="xs" checked={picked.has(key)} onChange={() => toggle(key)} aria-label="Select this reaction" /><Box style={{ flex: 1, minWidth: 0 }}>{card}</Box></Group>
+            : card
         }
         const sorted = [...list].sort((a, b) => a.step - b.step)
         const first = sorted[0]
@@ -270,7 +311,11 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
         return (
           <Card key={first.workflow ?? first.id} withBorder padding="xs">
             <Group justify="space-between" wrap="nowrap" mb={4}>
-              <Text size="sm" fw={600} style={{ wordBreak: 'break-word' }}>{first.title || first.smiles || 'structure'}</Text>
+              <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                {selecting && <Checkbox size="xs" checked={picked.has(key)} onChange={() => toggle(key)} aria-label="Select this calculation" />}
+                {first.calc_no && <Badge size="sm" variant="light" color="gray" style={{ textTransform: 'none' }}>{first.calc_no}</Badge>}
+                <Text size="sm" fw={600} style={{ wordBreak: 'break-word' }}>{first.title || first.smiles || 'structure'}</Text>
+              </Group>
               <Group gap={4} wrap="nowrap">
                 <Text size="xs" c="dimmed" className="ct-nowrap">{fmtDateTime(first.created_at)}</Text>
                 <KeepButton kept={sorted.some((j) => j.options?.keep)} onChange={(on) => keep.mutate({ id: first.id, on })} />
@@ -283,7 +328,7 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
                 <Group key={j.id} gap={4} wrap="nowrap">
                   {i > 0 && <Tooltip label={j.start_from === 'max' ? 'from the highest-energy frame' : j.start_from?.startsWith('frame:') ? `from ${j.start_from}` : 'from the result'}><IconArrowRight size={12} color="#86868b" /></Tooltip>}
                   <Button size="compact-xs" variant="light" color={STATUS_COLOR[j.status]} onClick={() => setOpenId(j.id)}>
-                    {speciesLabel(j) ? `${speciesLabel(j)} · ` : ''}{KIND_LABEL[j.kind] ?? j.kind}{j.status !== 'done' ? ` · ${j.status}` : ''}
+                    {j.code ? `${j.code} · ` : ''}{speciesLabel(j) ? `${speciesLabel(j)} · ` : ''}{KIND_LABEL[j.kind] ?? j.kind}{j.status !== 'done' ? ` · ${j.status}` : ''}
                   </Button>
                 </Group>
               ))}
@@ -403,7 +448,7 @@ function ReactionCard({ id, jobs, onOpen, onProfile, onDelete, onKeep, onStop }:
     <Card withBorder padding="xs" style={{ borderLeft: `4px solid var(--mantine-color-${color}-6)` }}>
       <Group justify="space-between" wrap="nowrap" mb={4}>
         <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-          <Badge size="sm" color={color} variant="filled" style={{ textTransform: 'none' }}>Reaction</Badge>
+          <Badge size="sm" color={color} variant="filled" style={{ textTransform: 'none' }}>{sorted[0].calc_no ? `${sorted[0].calc_no} · Reaction` : 'Reaction'}</Badge>
           <Text size="sm" fw={600} style={{ wordBreak: 'break-word' }}>{title}</Text>
         </Group>
         <Group gap={4} wrap="nowrap">
@@ -421,10 +466,10 @@ function ReactionCard({ id, jobs, onOpen, onProfile, onDelete, onKeep, onStop }:
               const k = speciesOf(j) ?? 'scan'
               const sp = SPECIES[k]
               return (
-                <Tooltip key={j.id} label={`${sp.label} · ${KIND_LABEL[j.kind] ?? j.kind} · ${j.status}. ${sp.help}`} multiline maw={300}>
+                <Tooltip key={j.id} label={`${j.code ? `${j.code}: ` : ''}${sp.label} · ${KIND_LABEL[j.kind] ?? j.kind} · ${j.status}. ${sp.help}`} multiline maw={300}>
                   <Button size="compact-xs" color={j.status === 'failed' ? 'red' : sp.color} variant={j.status === 'done' ? 'light' : 'outline'}
                     style={k === 'ts_rejected' ? { textDecoration: 'line-through' } : undefined} onClick={() => onOpen(j.id)}>
-                    {speciesLabel(j)}{j.status !== 'done' ? ` · ${j.status}` : j.results?.verified ? ' ✓' : ''}
+                    {j.code || speciesLabel(j)}{j.status !== 'done' ? ` · ${j.status}` : j.results?.verified ? ' ✓' : ''}
                   </Button>
                 </Tooltip>
               )
