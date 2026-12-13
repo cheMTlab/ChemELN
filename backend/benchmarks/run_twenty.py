@@ -19,6 +19,8 @@ import time
 import traceback
 from pathlib import Path
 
+from cases_more import SETS  # noqa: E402 - the script's own folder
+
 HERE = Path(__file__).resolve().parent
 HARTREE = 627.5095
 
@@ -114,6 +116,7 @@ def main() -> None:
     ap.add_argument("--worker", type=int, default=0)
     ap.add_argument("--of", type=int, default=1)
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--set", choices=sorted(SETS), help="a named subset (cases_more.SETS)")
     ap.add_argument("--methods", nargs="*", default=["gfn2", "gfn1"])
     ap.add_argument("--no-rescore", action="store_true")
     # help a slow worker: take worker K's share from the end, skipping what K has written
@@ -136,6 +139,8 @@ def main() -> None:
     cases = pick()
     if a.only:
         cases = [c for c in cases if any(o.lower() in c["name"].lower() for o in a.only)]
+    if a.set:
+        cases = [c for c in cases if c["name"] in SETS[a.set]]
     work = [(c, m) for c in cases for m in a.methods]
     share = a.worker if a.help_worker is None else a.help_worker
     work = [w for k, w in enumerate(work) if k % a.of == share]

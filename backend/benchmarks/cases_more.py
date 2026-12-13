@@ -356,3 +356,65 @@ def pick() -> list[dict]:
                 }
             )
     return out
+
+
+# named subsets: run_twenty.py --set NAME
+SETS: dict[str, set[str]] = {
+    # one or two per category: a quick regression run (about 1.5 h on 4 workers)
+    "regression": {
+        "SN2 Cl- + MeCl (identity)",
+        "SN2 F- + MeCl",
+        "[4+2] butadiene + ethylene",
+        "[4+2] cyclopentadiene + maleic anhydride",
+        "[3+2] HN3 + ethylene",
+        "[3+2] diazomethane + ethylene",
+        "Photo [2+2] T1 acrolein + ethylene (first C-C)",
+        "Enolate aldol acetone enolate + acetaldehyde (THF)",
+        "HAT CH3. + CH4",
+        "HAT Cl. + CH4",
+        "XAT CH3. + CH3I",
+        "Ireland-Claisen TMS ketene acetal",
+        "Electrocyclic cyclobutene ring opening",
+        "1,2-H methylcarbene -> ethylene",
+        "S inversion DMSO radical cation",
+        "S inversion DMSO (neutral, for comparison)",
+        "E2 MeO- + iPrBr",
+        "Radical CH3. + ethylene",
+        "Rotation ethane",
+        "Claisen allyl vinyl ether",
+        "Oxy-Cope 3-hydroxy-1,5-hexadiene",
+    },
+    # the reaction complex formed a picked bond when optimised freely (December 2026 run)
+    "bonded": {
+        "1,2-H ethyl cation",
+        "Enolate Michael acetone enolate + acrolein (THF)",
+        "Enolate aldol acetaldehyde enolate + formaldehyde (THF)",
+        "Enolate aldol acetone enolate + acetaldehyde (THF)",
+        "Enolate aldol ester enolate + benzaldehyde (THF)",
+        "Enolate aldol lithium enolate + formaldehyde (THF)",
+        "HAT CH3. + H2",
+        "HAT HO. + CH4",
+        "Paterno-Buchi T1 acetone + ethylene (C-O)",
+        "Photo [2+2] T1 ethylene + ethylene (first C-C)",
+        "Radical CH3. + acrylonitrile",
+        "Radical CH3. + ethylene",
+        "Radical HO. + ethylene",
+        "SN2 CN- + MeBr",
+        "SN2 F- + MeCl",
+        "SN2 HO- + MeCl",
+        "XAT CH3. + CF3I",
+        "XAT CH3. + CH3I",
+        "XAT CH3. + ICH2CN",
+        "XAT Et. + BrCCl3",
+        "XAT Ph. + CH3I",
+        "XAT SiH3. + CH3Br",
+    },
+    # the S-centred radical cations (the planar-conformer step failed for all of them)
+    "radical-cations": {
+        "S inversion DMSO radical cation",
+        "S inversion methyl p-tolyl sulfoxide radical cation",
+        "S inversion ethyl methyl sulfoxide radical cation",
+        "S inversion methyl phenyl sulfoxide radical cation",
+    },
+}
+SETS["after-fixes"] = SETS["regression"] | SETS["bonded"] | SETS["radical-cations"]
