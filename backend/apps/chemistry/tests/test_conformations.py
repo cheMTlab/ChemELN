@@ -95,6 +95,31 @@ def test_conformer_search_sampling_keeps_configuration():
     assert ens[0]["rel_kcal"] == 0 and ens[1]["rel_kcal"] > 0.5
 
 
+DMSO_CATION = """10
+
+C    1.6127   0.1789  -0.2083
+S    0.0183  -0.2840   0.4643
+O    0.0585  -1.2096   1.5790
+C   -1.6256   0.0829  -0.1478
+H    2.0274  -0.6684  -0.7568
+H    2.2292   0.4165   0.6580
+H    1.4565   1.0389  -0.8529
+H   -2.2249   0.2638   0.7436
+H   -2.0017  -0.7810  -0.6979
+H   -1.5504   0.9620  -0.7812
+"""
+
+
+def test_conformer_search_takes_a_radical_cation():
+    # DMSO radical cation (odd electron count): no bond orders fit, the connections do; the
+    # planar-conformer step of an S inversion used to fail here
+    m = confsearch.molecule_for(DMSO_CATION, "", 1)
+    assert m.GetNumAtoms() == 10 and m.GetNumBonds() == 9
+    assert sum(a.GetNumRadicalElectrons() for a in m.GetAtoms()) >= 1
+    candidates, _n = confsearch.sample(m, n=10, keep=4)
+    assert candidates and candidates[0].startswith("10\n")
+
+
 def test_lab_book_link_and_light_list(api, make_user, group, member_of):
     from apps.eln.models import Experiment
 

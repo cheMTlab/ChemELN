@@ -51,9 +51,37 @@ def molecule_for(xyz: str, smiles: str, charge: int) -> Chem.Mol:
                 return out
     # no SMILES (a geometry from elsewhere): bond orders and stereo from the 3D structure
     m = Chem.Mol(m_x)
-    rdDetermineBonds.DetermineBonds(m, charge=charge)
+    try:
+        rdDetermineBonds.DetermineBonds(m, charge=charge)
+    except ValueError:
+        # no closed-shell bond pattern fits (a radical cation, an odd electron count): the
+        # connections are enough to sample conformers, and xtb treats the electrons itself
+        m = connectivity_only(m_x)
     Chem.AssignStereochemistryFrom3D(m)
     return m
+
+
+def connectivity_only(m_x: Chem.Mol) -> Chem.Mol:
+    """Single bonds from the 3D connections, no implicit hydrogens, leftover valence as
+    radicals: a molecule RDKit can embed and force-field when bond orders cannot be assigned."""
+    m = Chem.Mol(m_x)
+    rdDetermineBonds.DetermineConnectivity(m)
+    rw = Chem.RWMol(m)
+    pt = Chem.GetPeriodicTable()
+    for a in rw.GetAtoms():
+        a.SetNoImplicit(True)
+        valences = list(pt.GetValenceList(a.GetAtomicNum()))
+        deg = a.GetDegree()
+        normal = min((v for v in valences if v >= deg), default=deg)
+        a.SetNumRadicalElectrons(max(0, normal - deg) if normal > 0 else 0)
+    out = rw.GetMol()
+    out.UpdatePropertyCache(strict=False)
+    Chem.SanitizeMol(
+        out,
+        Chem.SanitizeFlags.SANITIZE_ALL ^ Chem.SanitizeFlags.SANITIZE_PROPERTIES,
+        catchErrors=True,
+    )
+    return out
 
 
 def sample(mol: Chem.Mol, n: int = 60, keep: int = 20, window: float = 15.0, seed: int = 7):
