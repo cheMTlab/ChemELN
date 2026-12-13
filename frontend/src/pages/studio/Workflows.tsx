@@ -24,6 +24,7 @@ import type { Locked } from './locked'
 import { Refs } from './Refs'
 import { STEP_REFS, xtbRefs } from './refsFor'
 import { methodOptions, methodProblem, useMethods, USES_METHOD } from './methods'
+import { ExcitedOptPanel } from './ExcitedOpt'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
@@ -68,7 +69,7 @@ const TEMPLATES: { label: string; help: string; steps: Step[]; needs?: 'crest' |
 
 export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mult, avail, locked }: {
   molfile?: string; xyz?: string; start: { xyz: string; label: string } | null; onClearStart: () => void
-  charge: number; mult: number; avail: { xtb: boolean; crest: boolean; stda?: boolean; mlp?: boolean }; locked?: Locked | null
+  charge: number; mult: number; avail: { xtb: boolean; crest: boolean; stda?: boolean; mlp?: boolean; gxtb?: boolean }; locked?: Locked | null
 }) {
   const qc = useQueryClient()
   // Find conformations: start with the conformer search (no CREST needed)
@@ -80,7 +81,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
   // every registered method (xtb levels, g-xTB, OMNI-P3x, added ones); a step may use its own
   const { methods } = useMethods()
   const methodOf = (s: Step) => methods.find((m) => m.key === String(s.options.method ?? g.method))
-  const problems = steps.map((s) => (USES_METHOD.includes(s.kind) ? methodProblem(methodOf(s), s.kind, { solvent: g.solvent, multiplicity: g.multiplicity }) : null))
+  const problems = steps.map((s) => (s.options.state ? (g.multiplicity !== 1 ? 'S₁ and T₁ start from a closed-shell (singlet) molecule' : null) : USES_METHOD.includes(s.kind) ? methodProblem(methodOf(s), s.kind, { solvent: g.solvent, multiplicity: g.multiplicity }) : null))
   const custom = [...new Set(steps.map((s) => methodOf(s)).filter((m) => m && !m.builtin && m.reference))]
   const geom = start?.xyz ?? xyz ?? ''
   const scanIdx = steps.findIndex((x) => x.kind === 'xtb_scan')
@@ -172,7 +173,12 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
               <ActionIcon size="sm" variant="subtle" color="red" disabled={steps.length === 1} onClick={() => setSteps(steps.filter((_, k) => k !== i))} aria-label="Remove step"><IconTrash size={14} /></ActionIcon>
             </Group>
             <Group gap="xs" mt={6} grow>
-              {USES_METHOD.includes(s.kind) && <Select size="xs" label="Method for this step" data={[{ value: '', label: 'as above' }, ...methodOptions(methods, s.kind)]} value={String(s.options.method ?? '')} onChange={(x) => setOpt(i, 'method', x || undefined)} allowDeselect={false} />}
+              {['xtb_opt', 'xtb_sp', 'xtb_hess'].includes(s.kind) && (
+                <Select size="xs" label="Electronic state" allowDeselect={false} value={String(s.options.state ?? '')}
+                  data={[{ value: '', label: 'ground state' }, { value: 'S1', label: 'S₁ (excited-state g-xTB, ΔSCF)', disabled: !avail.gxtb }, { value: 'T1', label: avail.gxtb ? 'T₁ (excited-state g-xTB)' : 'T₁ (GFN2-xTB triplet)' }]}
+                  onChange={(x) => setOpt(i, 'state', x || undefined)} />
+              )}
+              {USES_METHOD.includes(s.kind) && !s.options.state && <Select size="xs" label="Method for this step" data={[{ value: '', label: 'as above' }, ...methodOptions(methods, s.kind)]} value={String(s.options.method ?? '')} onChange={(x) => setOpt(i, 'method', x || undefined)} allowDeselect={false} />}
               {i > 0 && <Select size="xs" label="Starts from the previous step's" data={START} value={s.start_from} onChange={(x) => setStep(i, { start_from: x ?? 'best' })} allowDeselect={false} />}
               {['xtb_opt', 'xtb_hess'].includes(s.kind) && <Select size="xs" label="Convergence" data={['loose', 'normal', 'tight', 'vtight', 'extreme']} value={String(s.options.level ?? 'tight')} onChange={(x) => setOpt(i, 'level', x)} />}
               {s.kind === 'xtb_scan' && <TextInput size="xs" label="Atoms: 2 = bond, 3 = angle, 4 = dihedral" placeholder="e.g. 3-9 or 2-7-8-13" value={String(s.options.atoms ?? s.options.dihedral ?? '')} onChange={(e) => setStep(i, { options: withAtoms(s.options, e.target.value) })} />}
@@ -187,7 +193,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
               {s.kind === 'xtb_confs' && <NumberInput size="xs" label="Candidates optimised with xtb" min={3} max={60} value={Number(s.options.n_confs ?? 20)} onChange={(x) => setOpt(i, 'n_confs', Number(x) || 20)} />}
               {(s.kind === 'crest' || s.kind === 'xtb_confs') && <NumberInput size="xs" label="Energy window (kcal/mol)" value={Number(s.options.ewin ?? 6)} onChange={(x) => setOpt(i, 'ewin', Number(x) || 6)} />}
             </Group>
-            {problems[i] && <Text size="xs" c="red" mt={4}>{problems[i]} Choose another method for this step.</Text>}
+            {problems[i] && <Text size="xs" c="red" mt={4}>{problems[i]}{s.options.state ? '.' : ' Choose another method for this step.'}</Text>}
           </Card>
         ))}
       </Stack>
@@ -539,6 +545,9 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
   const frames = job.ensemble ?? []
   const emin = Math.min(...frames.map((f) => f.energy_eh ?? Infinity))
   const geom = job.result_xyz || job.input_xyz
+  // S1/T1 minima from this geometry (or one conformer of it)
+  const [excitedFrom, setExcitedFrom] = useState<{ xyz: string; label: string } | null>(null)
+  const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ gxtb?: boolean }>('/api/chem/compute/availability/') })
   const exportMenu = (xyz: string, label: string) => (
     <Menu shadow="md" position="bottom-end">
       <Menu.Target><Button size="compact-xs" variant="subtle" leftSection={<IconFileExport size={12} />}>Use</Button></Menu.Target>
@@ -546,6 +555,7 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
         <Menu.Item onClick={() => quick.mutate({ xyz, kind: 'xtb_hess', label: `${label} → minimum` })}>Optimise as a minimum (opt + freq)</Menu.Item>
         <Menu.Item onClick={() => quick.mutate({ xyz, kind: 'xtb_ts', label: `${label} → TS` })}>Optimise as a transition state (P-RFO + freq)</Menu.Item>
         <Menu.Item onClick={() => onUseGeometry(xyz, label)}>Start a new workflow from here</Menu.Item>
+        {mult === 1 && <Menu.Item onClick={() => setExcitedFrom({ xyz, label })}>Optimise S₁ and T₁ minima (excited states)</Menu.Item>}
         <Menu.Item onClick={() => download(`${label.replace(/\W+/g, '_')}.xyz`, xyz)}>Download XYZ</Menu.Item>
         <Menu.Divider />
         <Menu.Label>Refine elsewhere</Menu.Label>
@@ -563,6 +573,7 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
       </Group>
       {job.error && <Alert color="red">{job.error}</Alert>}
       <LabBookLink job={job} />
+      {excitedFrom && <ExcitedOptPanel key={excitedFrom.xyz} xyz={excitedFrom.xyz} smiles={job.smiles} charge={charge} mult={mult} label={excitedFrom.label} gxtb={!!avail.data?.gxtb} />}
       {geom && (
         <Paper withBorder p="xs" radius="md">
           <details open={job.status === 'done'}>

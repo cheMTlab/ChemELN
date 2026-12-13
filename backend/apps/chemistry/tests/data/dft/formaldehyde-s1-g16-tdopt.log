@@ -1,0 +1,25 @@
+ Entering Gaussian System, Link 0=g16
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.02  7-Jun-2022
+ ******************************************
+ (trimmed for CheMTlab's tests: a TD-DFT optimisation of root 1, Gaussian 16's layout)
+ -------------------------------------------------------
+ #P CAM-B3LYP/def2SVP opt td=(nstates=5,root=1) int=ultrafine
+ -------------------------------------------------------
+ Charge =  0 Multiplicity = 1
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          6           0        0.000000    0.019350   -0.553760
+      2          8           0        0.000000   -0.034620    0.705770
+      3          1           0        0.000000    0.938510   -1.122640
+      4          1           0        0.000000   -0.938510   -1.122640
+ ---------------------------------------------------------------------
+ SCF Done:  E(RCAM-B3LYP) =  -114.381457227     A.U. after   12 cycles
+ Excited State   1:      Singlet-A"     3.1012 eV  399.79 nm  f=0.0001  <S**2>=0.000
+ Total Energy, E(TD-HF/TD-DFT) =  -114.267491301    
+ Optimization completed.
+    -- Stationary point found.
+ Normal termination of Gaussian 16 at Mon Dec 14 11:02:10 2026.

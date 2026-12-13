@@ -11,6 +11,7 @@ import { notifyError } from '../../components/pickers'
 import { axisLabel, EnergyChooser, energyLabel, type EnergyRow, energyTable, pickEnergy, useEnergyChoice } from './energy'
 import { energeticSpan, Profile } from './Mechanism'
 import { type AbsRow, applyView, EMPTY_VIEW, isDefault, type ProfileView } from './profileView'
+import RefineDft from './RefineDft'
 
 export type ProfileRow = { id: string; label: string; kind: string } & EnergyRow
 
@@ -115,6 +116,7 @@ export default function ReactionProfile({ mechanism, refresh = '', name = 'react
       {!sp.length || vals.every((v) => v == null)
         ? <Alert color="gray" p="xs">{all.length && !sp.length ? 'Every point is hidden: show one again, or reset.' : 'Energies appear when the calculations finish.'}</Alert>
         : <Profile species={sp.map((x) => ({ id: x.id, label: x.label, kind: x.kind as 'int' | 'ts' }))} values={vals} span={energeticSpan(vals, sp.map((x) => x.kind), false)} axis={axisLabel(energy)} name={name} csv={() => energyTable(sp)} />}
+      <RefineDft mechanism={mechanism} ready={!vals.some((v) => v == null)} />
     </Stack>
   )
 }

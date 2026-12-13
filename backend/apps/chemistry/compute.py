@@ -147,7 +147,7 @@ def _run_low(args, **kw):
     if getattr(_S1, "on", False) and args and Path(str(args[0])).stem.lower() == "xtb":
         from . import excited_s1
 
-        return excited_s1.run(list(args), kw)
+        return excited_s1.run(list(args), kw, getattr(_S1, "state", "S1"))
     if os.name == "nt":
         kw.setdefault("creationflags", 0x00004000)  # BELOW_NORMAL_PRIORITY_CLASS
     else:
@@ -1333,7 +1333,9 @@ def run_job(job_id) -> None:
         return
     job.status, job.started_at = "running", timezone.now()
     job.save(update_fields=["status", "started_at"])
-    _S1.on = (job.options or {}).get("state") == "S1"
+    # "S1"; "T1" and "S0" at the same level give adiabatic energies (excited_opt)
+    _S1.state = (job.options or {}).get("state") or ""
+    _S1.on = _S1.state in ("S1", "T1", "S0")
     _job.id = str(job.id)
     work = Path(tempfile.mkdtemp(prefix=f"chemtlab-{job.kind}-"))
     try:

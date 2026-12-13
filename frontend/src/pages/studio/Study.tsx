@@ -13,6 +13,7 @@ import Viewer3D, { ModeViewer } from './Viewer3D'
 import { NoResultYet, untilComplete } from './resultState'
 import { Refs } from './Refs'
 import { QH_REFS } from './refsFor'
+import RefineDft from './RefineDft'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
@@ -234,6 +235,7 @@ export function StudyResults({ workflow }: { workflow: string }) {
         Standard state {conc === '1M' ? '1 mol/L' : '1 atm'}; imaginary modes left out. <IconFlag size={10} /> xtb level: rank and screen, then refine with DFT.
       </Text>
       <Refs ids={[...(qh ? QH_REFS : []), 'eyring']} />
+      <RefineDft workflow={workflow} ready={d.complete} />
     </Stack>
   )
 }

@@ -3,7 +3,7 @@
 import { coords } from './xyz'
 
 export type Program = 'orca' | 'gaussian'
-export type Task = 'sp' | 'opt' | 'optfreq' | 'freq' | 'ts' | 'irc' | 'td' | 'nmr'
+export type Task = 'sp' | 'opt' | 'optfreq' | 'freq' | 'ts' | 'irc' | 'td' | 'tdopt' | 'nmr'
 export type DftOptions = {
   program: Program; method: string; basis: string; task: Task; solvent: string
   dispersion: boolean; nprocs: number; memGb: number; nroots: number
@@ -17,6 +17,7 @@ export const TASKS: { value: Task; label: string }[] = [
   { value: 'opt', label: 'Optimisation' },
   { value: 'freq', label: 'Frequencies' },
   { value: 'td', label: 'Excited states (TD-DFT)' },
+  { value: 'tdopt', label: 'Optimise S₁ (TD-DFT, root 1)' },
   { value: 'nmr', label: 'NMR shielding (GIAO)' },
 ]
 
@@ -74,6 +75,7 @@ export function dftWarnings(o: DftOptions, xyz: string, charge: number, mult: nu
     w.push('Less than 0.5 GB per core: give Gaussian more memory or fewer cores.')
   }
   if (o.method.startsWith('DLPNO') && o.task !== 'sp') w.push('DLPNO-CCSD(T) has no gradients in ORCA: the input is a single point. Optimise the structure with DFT first.')
+  if (o.task === 'tdopt' && mult > 1) w.push('This follows S₁ of a closed-shell molecule: use multiplicity 1. For T₁, optimise the ground state at multiplicity 3.')
   if (o.task === 'td' && mult > 1) w.push('Open shell: TD-DFT gives doublet (or higher) excited states only; no singlet/triplet split.')
   return w
 }
@@ -120,13 +122,15 @@ function orca(o: DftOptions, xyz: string, charge: number, mult: number, title: s
     if (minnesota(o.method)) kw.push('DefGrid3')
   }
   // DLPNO-CCSD(T) has no analytic gradients: always a single point
-  const task = dlpno ? 'SP' : { sp: 'SP', opt: 'Opt', optfreq: 'Opt Freq', freq: 'Freq', ts: 'OptTS Freq', irc: 'IRC', td: 'SP', nmr: 'NMR' }[o.task]
+  const task = dlpno ? 'SP' : { sp: 'SP', opt: 'Opt', optfreq: 'Opt Freq', freq: 'Freq', ts: 'OptTS Freq', irc: 'IRC', td: 'SP', tdopt: 'Opt', nmr: 'NMR' }[o.task]
   kw.push(task, 'TightSCF')
   if (o.solvent) kw.push(`CPCM(${o.solvent})`)
   const blocks: string[] = [`%pal nprocs ${Math.max(1, Math.round(o.nprocs))} end`, `%maxcore ${maxcoreOf(o)}`]
   if (o.task === 'ts' && !dlpno) blocks.push('%geom\n  Calc_Hess true\n  Recalc_Hess 5\n  MaxIter 150\nend')
   if (o.task === 'irc' && !dlpno) blocks.push('%irc\n  MaxIter 60\n  InitHess calc_anfreq\nend')
   // triplets only from a closed-shell (singlet) reference
+  // the excited state's own minimum: follow root 1 (S1 of a closed shell) through the optimisation
+  if (o.task === 'tdopt' && !dlpno) blocks.push(`%tddft\n  nroots ${Math.min(o.nroots, 5)}\n  iroot 1\nend`)
   if (o.task === 'td' && !dlpno) blocks.push(`%tddft\n  nroots ${o.nroots}${mult === 1 ? '\n  triplets true' : ''}\nend`)
   return `# ${oneLine(title)}\n# CheMTlab: check charge, multiplicity and method before running\n! ${kw.join(' ')}\n${blocks.join('\n')}\n\n* xyz ${charge} ${mult}\n${coords(xyz)}\n*\n`
 }
@@ -137,7 +141,7 @@ function gaussian(o: DftOptions, xyz: string, charge: number, mult: number, titl
   if (o.dispersion) { const d = dispersionFor('gaussian', o.method); if (d) route.push(d) }
   const task = {
     sp: '', opt: 'opt', optfreq: 'opt freq', freq: 'freq', ts: 'opt=(ts,calcfc,noeigentest,maxcycles=150) freq',
-    irc: 'irc=(calcfc,maxpoints=40,stepsize=10)', td: `td=(nstates=${o.nroots}${mult === 1 ? ',50-50' : ''})`, nmr: 'nmr=giao',
+    irc: 'irc=(calcfc,maxpoints=40,stepsize=10)', tdopt: `opt td=(nstates=${Math.min(o.nroots, 5)},root=1)`, td: `td=(nstates=${o.nroots}${mult === 1 ? ',50-50' : ''})`, nmr: 'nmr=giao',
   }[o.task]
   if (task) route.push(task)
   route.push('int=ultrafine')
