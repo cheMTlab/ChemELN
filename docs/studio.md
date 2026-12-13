@@ -242,7 +242,7 @@ Results are vertical (at the GFN2-xTB geometry) and S₁ is not spin-purified (�
 4. **Find it.** One button runs the whole chain, each step starting by itself:
    - the separated reactants (for the profile);
    - a relaxed scan, the backbone of the search;
-   - **its two ends optimised** (with frequencies): the start as the reaction complex, the end (the lowest point past the bond, never a squeezed one) as the product complex. A complex that falls into the bond while optimising is noted and optimised again with the picked bonds held at their start distance (*held apart*). A neutral product complex of two or more molecules is also split, and each molecule optimised on its own (radicals as doublets);
+   - **its two ends optimised** (with frequencies): the start as the reaction complex, the end (the lowest point past the bond, never a squeezed one) as the product complex. A complex that falls into the bond while optimising is optimised once more with the other molecule moved 1 Å further away along the forming bonds, where a loose complex can be a minimum of its own; if it falls in again, it is optimised with the picked bonds held at their start distance (*held apart*). A held complex is not a minimum: nothing keeps the molecules apart at this level, so read the barrier from the separated reactants. A neutral product complex of two or more molecules is also split, and each molecule optimised on its own (radicals as doublets);
    - P-RFO from the best scan point (or the one you pick), verified to have exactly one imaginary mode, and a check that this mode moves the forming or breaking bond(s);
    - an **IRC check**: the TS displaced along the imaginary mode both ways and optimised. It only confirms what the scan gave: when both directions reach the scan's complex and product a short ✓ is shown; only when they reach something clearly different (for example both sides fall to the product) is a warning shown, with the two IRC structures. The TS is kept either way;
    - the energy profile: reactants → reaction complex → TS → product complex → separate products.
@@ -411,7 +411,7 @@ A shallow complex well (common for carbene, radical and cycloaddition complexes)
   The profile and the reaction-complex card update by themselves.
 - Or leave it as it is, or use Edit and re-run (for example, start further apart, or use the 2D scan).
 
-Bonds that change outside the ones you picked (an unexpected reaction) are listed too.
+Bonds that change outside the ones you picked (an unexpected reaction) are listed too. **Search again with these bonds held** starts the same search with those bonds held at their starting length through the scan, so the side reaction cannot run. The TS and both ends are then optimised freely, so check them again.
 
 ### Intermediates: the next step
 If the product side still has picked bonds unchanged (a single adduct instead of the cyclopropane, a zwitterion, a carbocation), it is an **intermediate**. The result says so, and **Find the next TS from it** opens Edit and re-run with:
