@@ -71,6 +71,18 @@ Every calculation of one reaction carries the same reaction id, whether it came 
 
 The two downhill optimisations from a TS are named reaction complex and product once both finish. **Energy profile** opens the ΔG/ΔE diagram for that reaction.
 
+### Calculation numbers and structure codes
+Every calculation gets a number: 1, 2, 3… for each user, in the order started. A number is never used again, not even after a delete. A TS search, or a workflow, is one calculation. Each structure in it gets a code made from that number, in the order made:
+- `3-sm1`, `3-sm2`: the starting materials;
+- `3-scan1`: the scan;
+- `3-complex1`, `3-complex2`: the reaction complex (a second one if it was tried again);
+- `3-TS1`, `3-TS2`: the TS and any second attempt;
+- `3-product1`: the product;
+- `3-irc1`, `3-irc2`: the two IRC sides;
+- in a workflow, the step: `5-opt1`, `5-freq1`, `5-uv1`.
+
+The codes appear on the chips in **Your calculations**, in every structure picker (energy scheme, reaction builder, "a complex I already have"), and on the TS, complex and product cards of a search. When a re-run reuses a structure, the copy gets the code of its new search. Calculations made before codes existed were numbered in the order they were made.
+
 ## Rotational barriers
 The **Rotational barrier** tab estimates how hard it is to turn a bond, which tells you, for example, whether a biaryl will exist as separable atropisomers or whether an amide shows two rotamers in the NMR.
 - The studio lists the bonds that can rotate, with biaryl axes and amide C–N bonds first, and draws the structure with atom numbers.
@@ -321,7 +333,7 @@ These retries stop at 10 minutes of calculation in total and run only once per s
 How CheMTlab avoids false TSs:
 - **The TS guess** is the last local maximum before the steepest energy drop, where the bond really forms. An earlier, higher maximum is usually a conformational change (e.g. a chain folding over) and is only a fallback.
 - **A TS whose imaginary mode barely moves the bond** (a torsion, a rotor) is rejected, and the next candidate point is tried automatically. A soft mode (below 100i cm⁻¹) must move the bond for at least half of its motion, and must come from a converged optimisation; otherwise it is a loose complex breathing, not the TS.
-- **No barrier, no TS.** When a bond scan only goes downhill (no bump of 1 kcal/mol or more on the way, e.g. a radical adding to an alkene at GFN2-xTB), the search stops and says so: the end of the scan is the product. A TS optimised from such a scan would end in a floppy complex whose two sides are the same structure, never the product. The scan card says the same if you pick a point of it as a TS guess. The first scan point is shown as the reaction complex, and the last point, optimised freely (opt + freq), as the product; if the picked bond comes apart in that optimisation, a note says so.
+- **No barrier, no TS.** When a bond scan only goes downhill (no bump of 1 kcal/mol or more on the way, e.g. a radical adding to an alkene at GFN2-xTB), the search stops and says so: the end of the scan is the product. A TS optimised from such a scan would end in a floppy complex whose two sides are the same structure, never the product. The scan card says the same if you pick a point of it as a TS guess. The first scan point is shown as the reaction complex, and the last point, optimised freely (opt + freq), as the product; if the picked bond comes apart in that optimisation, a note says so. With excited-state g-xTB installed, every point of such a scan also gets a g-xTB single point (the same structures, a better energy). The scan's note then says whether g-xTB sees a barrier there, how high and at what distance, or whether it runs downhill too. The xTB result stands. A barrier at g-xTB means a search at a better level (or DFT on those points) is worth it.
 - **A scan past the bond.** When a forming bond is scanned shorter than the bond itself (C···I to 1.4 Å, where C–I is about 2.1 Å), the energy falls to the bond and then only climbs as it is squeezed. That climb is a wall, not a barrier: the scan is read only up to the bond, the product is taken at the bond, and the page warns when you type such an end distance. A TS attempt that ends with no imaginary mode is shown as *Last attempt: not a TS*, and the reaction complex falls back to the start of the scan (or the complex as placed).
 - **Radicals pair up.** With two or more open-shell reactants, the reaction complex gets the lowest multiplicity (two doublets give a singlet, three unpaired electrons a doublet): radicals coupling pair their electrons as the bond forms, and on the triplet surface the bond does not hold. A switch keeps all unpaired electrons parallel instead (triplet O₂, triplet carbenes).
 - **Both sides the same structure:** when the two minima below a saddle point have made the same changes to the picked bonds, no product and no profile are shown, only the note.
@@ -468,6 +480,14 @@ Anything still queued, waiting or running can be stopped:
 - on a reaction card from the TS finder, and on the search itself (**Stop this search**), it stops the whole search: every calculation of it still queued or running, and nothing more starts (no retry, no next stage).
 
 The program is ended at once (g-xTB with its WSL process too), and the calculation is marked "Stopped by you." What had finished is kept. A stopped TS search can be started again with Edit and re-run.
+
+## Deleting several calculations at once
+In **Your calculations**, **Select** puts a tick box on every card. Then:
+- tick the cards to delete, or **Select all**;
+- **Move to the bin** moves the ticked ones;
+- **Delete all** moves every calculation, after you confirm.
+
+Each card goes with the rest of its TS search or workflow. Anything still running stays where it is, with the rest of its card. Nothing is erased: the bin keeps them for 48 hours, and **Restore** brings them back.
 
 ## Weekly clean-up of Your calculations
 Calculations finished more than 7 days ago go to the bin by themselves. The clean-up runs every few hours and treats a workflow or reaction as one unit. They stay in the bin for 7 days, against 48 hours for ones you delete yourself, and can be restored. Never moved:
