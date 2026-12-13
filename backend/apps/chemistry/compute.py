@@ -1318,7 +1318,12 @@ def run_job(job_id) -> None:
         if job.kind == "gxtb_st":
             from . import gxtb
 
-            gxtb.run(job, work)
+            if (job.options or {}).get("rescore_of"):
+                from . import finder_rescore
+
+                finder_rescore.run(job, work)
+            else:
+                gxtb.run(job, work)
             return
         if job.kind == "xtb_confs":
             _run_confsearch(job, work)

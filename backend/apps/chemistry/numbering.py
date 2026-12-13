@@ -17,6 +17,7 @@ from django.db import transaction
 # what a job is → the word in its code (keep in step with frontend/src/pages/studio/numbering.ts)
 ROLE_CODE = {
     "reactant": "sm",
+    "scan_rescore": "rescore",
     "rc": "complex",
     "rc_opt": "complex",
     "rc_bonded": "complex",

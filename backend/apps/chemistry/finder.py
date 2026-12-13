@@ -31,7 +31,7 @@ import threading
 
 from django.conf import settings
 
-from . import compute, finder_ends, finder_inversion, finder_rotation, reactpath
+from . import compute, finder_ends, finder_inversion, finder_rescore, finder_rotation, reactpath
 from .models import ComputeJob, Mechanism
 
 IRC_STEP = 0.6  # Å, largest atomic displacement along the imaginary mode
@@ -329,6 +329,7 @@ def after_scan(scan: ComputeJob) -> None:
             ),
         }
         scan.save(update_fields=["options", "results"])
+        finder_rescore.start(scan)  # does g-xTB see a barrier there?
         return
     else:
         default = max(range(n), key=lambda k: scan.ensemble[k]["energy_eh"])
@@ -998,6 +999,8 @@ def on_finished(job: ComputeJob) -> None:
         after_product(job)
     elif job.kind == "xtb_hess" and o.get("end_of") is not None:
         finder_ends.after_end(job)
+    elif job.kind == "gxtb_st" and o.get("rescore_of"):
+        finder_rescore.after_rescore(job)
     # the profile, once nothing of the search runs any more
     finder_ends.build_profile(o["finder"], job.user)
 
