@@ -454,6 +454,7 @@ type Ends = { rc_job: string | null; pc_job: string | null; rc_note: string; pc_
 type Status = {
   stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string; irc_rc?: string; irc_pc?: string; products?: string[] }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null; pc_from?: string | null; one_molecule?: boolean; stopped?: boolean
   rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null
+  codes?: { ts?: string; rc?: string; pc?: string }
   ends?: Ends | null; irc?: { agrees: boolean; note: string } | null; rotation?: Rotation | null; caution?: string
   check?: Check | null; rc_fix?: { status: 'running' | 'done' | 'failed'; note?: string; auto?: boolean } | null; next_step?: NextStep | null
 }
@@ -583,10 +584,12 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const FROM: Record<string, string> = { held: ' (held apart)', scan: ' (start of the scan, not optimised)', irc: ' (from the IRC)', reused: ' (your optimisation, used as it is)' }
   const inv = req?.approach === 'inversion'
   const startName = inv ? 'Pyramid' : q.data?.one_molecule ? 'Starting structure' : 'Reaction complex'
-  const rcLabel = placed ? `${startName} (as placed, not optimised)` : `${startName}${FROM[q.data?.rc_from ?? ''] ?? ''}`
-  const pcLabel = `${inv ? 'Inverted pyramid' : products.length ? 'Product complex' : 'Product'}${q.data?.pc_from === 'scan' ? ' (lowest scan point, not optimised)' : q.data?.pc_from === 'irc' ? ' (from the IRC)' : ''}`
+  const codes = q.data?.codes ?? {}
+  const coded = (code: string | undefined, text: string) => (code ? `${code} · ${text}` : text)
+  const rcLabel = placed ? `${startName} (as placed, not optimised)` : coded(codes.rc, `${startName}${FROM[q.data?.rc_from ?? ''] ?? ''}`)
+  const pcLabel = coded(q.data?.pc_from === 'scan' ? undefined : codes.pc, `${inv ? 'Inverted pyramid' : products.length ? 'Product complex' : 'Product'}${q.data?.pc_from === 'scan' ? ' (lowest scan point, not optimised)' : q.data?.pc_from === 'irc' ? ' (from the IRC)' : ''}`)
   const canEdit = !!ends && !ends.running && (!!q.data?.complete || !!q.data?.stopped) && !!onRerun
-  const tsLabel = tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : 'Transition state'
+  const tsLabel = coded(codes.ts, tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : 'Transition state')
   const atomsOf = (xyz?: string) => (xyz ? parseXyzMol(xyz).sym : [])
   const symTs = atomsOf(q.data?.geometries.ts ?? req?.complex_xyz)
   const bondName = (ab: number[]) => `${symTs[ab[0]] ?? ''}${ab[0] + 1}–${symTs[ab[1]] ?? ''}${ab[1] + 1}`

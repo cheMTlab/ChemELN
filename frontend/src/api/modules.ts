@@ -769,6 +769,9 @@ export interface ComputeJob {
   start_from: string
   experiment: string | null
   deleted_at?: string | null
+  // the calculation's number (one per TS search or workflow) and this structure's code: "3-TS1"
+  calc_no?: number | null
+  code?: string
   n_frames?: number
   experiment_code?: string | null
   experiment_title?: string | null

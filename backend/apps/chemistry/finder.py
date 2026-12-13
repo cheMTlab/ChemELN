@@ -1144,6 +1144,7 @@ def clone_reactants(old_finder: str, new_options: dict, user) -> list:
     ):
         j.pk = None
         j.id = uuid.uuid4()
+        j.calc_no, j.code = None, ""  # numbered with the new search
         j.workflow = uuid.uuid4()
         j.parent = None
         j.step = 0
@@ -1228,11 +1229,13 @@ def status(finder: str, user) -> dict:
     rc_from = pc_from = None
     ends_info: dict = {}
     irc = None
+    codes: dict = {"ts": ts.code if ts else ""}
     if scan_backed:
         ends_jobs = [x for x in (e["rc"], e["rc_held"], e["pc"], *e["frags"]) if x]
         stages["ends"] = [brief(x) for x in ends_jobs]
         rc_job = finder_ends.complex_job(e)
         pc_job = e["pc"] if e["pc"] and e["pc"].status == "done" else None
+        codes.update(rc=rc_job.code if rc_job else "", pc=pc_job.code if pc_job else "")
         if rc_job:
             geoms["rc"] = rc_job.result_xyz or rc_job.input_xyz
             ro = rc_job.options or {}
@@ -1289,6 +1292,8 @@ def status(finder: str, user) -> dict:
         "stages": stages,
         "mechanism": mech,
         "geometries": geoms,
+        # the structures' codes ("3-TS1", "3-complex1", "3-product1"), shown before their names
+        "codes": codes,
         "complete": bool(mech)
         or (done and (scan_backed or rotation is not None))
         or (

@@ -1170,9 +1170,13 @@ class ComputeJobSerializer(serializers.ModelSerializer):
             "started_at",
             "finished_at",
             "deleted_at",
+            "calc_no",
+            "code",
         ]
         read_only_fields = [
             "deleted_at",
+            "calc_no",
+            "code",
             "experiment",
             "smiles",
             "status",
@@ -1373,6 +1377,40 @@ class ComputeJobViewSet(
         if instance.workflow:
             group = ComputeJob.objects.filter(workflow=instance.workflow, user=instance.user)
         group.exclude(status__in=["running", "queued"]).update(deleted_at=timezone.now())
+
+    @action(detail=False, methods=["post"], url_path="bin")
+    def to_bin(self, request):
+        """Several calculations into the bin at once (each with the rest of its TS search or
+        workflow): {"ids": [...]} or {"all": true}. Running ones stay where they are."""
+        from django.utils import timezone
+
+        mine = ComputeJob.objects.filter(user=request.user, deleted_at__isnull=True)
+        if request.data.get("all") is True:
+            picked = mine
+        else:
+            ids = request.data.get("ids")
+            if not isinstance(ids, list) or not ids:
+                raise ValidationError({"ids": "Pick the calculations to delete."})
+            picked = mine.filter(id__in=[str(i) for i in ids][:5000])
+        workflows = {j.workflow for j in picked if j.workflow}
+        reactions = {(j.options or {}).get("reaction") for j in picked} - {None, ""}
+        group = picked
+        if workflows:
+            group = group | mine.filter(workflow__in=workflows)
+        for r in reactions:
+            group = group | mine.filter(options__reaction=r)
+        group = group.distinct()
+        # a calculation still running stays whole (its finished steps too)
+        busy = list(group.filter(status__in=["running", "queued", "waiting"]))
+        busy_wf = [j.workflow for j in busy if j.workflow]
+        busy_rx = [r for j in busy if (r := (j.options or {}).get("reaction"))]
+        keep = group.filter(status__in=["running", "queued", "waiting"])
+        if busy_wf:
+            keep = keep | group.filter(workflow__in=busy_wf)
+        if busy_rx:
+            keep = keep | group.filter(options__reaction__in=busy_rx)
+        n = group.exclude(pk__in=keep.values("pk")).update(deleted_at=timezone.now())
+        return Response({"binned": n, "kept_running": len(busy)})
 
     @action(detail=True, methods=["post"])
     def restore(self, request, pk=None):

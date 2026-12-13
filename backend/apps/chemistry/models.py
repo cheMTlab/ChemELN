@@ -179,9 +179,37 @@ class ComputeJob(BaseModel):
     finished_at = models.DateTimeField(null=True, blank=True)
     # deleting puts a calculation in the bin; it is removed for good 48 hours later
     deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    # the calculation's number (one per TS search or workflow, per user, never reused) and this
+    # structure's code in it: "3-TS1", "3-complex1", "3-sm2" (see numbering.py)
+    calc_no = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    code = models.CharField(max_length=40, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        from . import numbering
+
+        if (self._state.adding or kwargs.get("force_insert")) and not self.calc_no:
+            numbering.assign(self)
+        elif self.calc_no:
+            numbering.renamed(self)
+            fields = kwargs.get("update_fields")
+            if fields is not None and "options" in fields and "code" not in fields:
+                kwargs["update_fields"] = [*fields, "code"]
+        super().save(*args, **kwargs)
+
+
+class CalcCounter(models.Model):
+    """The last calculation number given to a user (numbers only go up)."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="calc_counter"
+    )
+    last = models.PositiveIntegerField(default=0)
+
+    def __str__(self) -> str:
+        return f"{self.user_id}: {self.last}"
 
 
 class Mechanism(BaseModel):

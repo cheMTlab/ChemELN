@@ -110,6 +110,7 @@ def reuse_start(
         return None, "the structure was changed after it was optimised"
     src.pk = None
     src.id = uuid.uuid4()
+    src.calc_no, src.code = None, ""  # a copy in this search: numbered with it
     src.workflow = uuid.uuid4()
     src.parent = None
     src.step = 0
