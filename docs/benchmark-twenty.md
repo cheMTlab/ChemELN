@@ -316,6 +316,25 @@ Searches that ended with a checked TS and profile: **107/168**.
 | acetone opt + singlets |  | not run |
 | p-benzoquinone opt + singlets |  | not run |
 
+## After the first fixes (13 December 2026)
+The 42 cases most affected (the regression set, the 22 searches whose complex formed a bond, and the four radical cations) were run again at GFN2 and GFN1: 84 searches, the same settings as above.
+
+| | before | after |
+|---|---|---|
+| searches that pass | 42 of 84 | 50 of 84 |
+| radical-cation inversions | 0 of 8 (crash) | 8 of 8 |
+| complexes that formed a bond and were held | 32 | 28 |
+| ...that became a true complex 1 Å further apart | – | 4 |
+| searches that got worse | – | 0 |
+
+What changed:
+- **Charged radicals.** The structure reader now falls back to connectivity only when the electron count is odd, so radical cations no longer crash the conformer step. All eight sulfoxide radical-cation inversions now give barriers: 12–16 kcal/mol at GFN1 and 20–22 at GFN2, against about 44 for neutral DMSO.
+- **Complexes that form a bond.** Such a complex is now optimised again from 1.0 Å further apart along the bonds that formed. Four complexes became true minima this way: two aldols at GFN1, and the lithium aldol and HO· + ethylene at GFN2. None of the four passes yet, because their scans still have no barrier. The other 28 bond again. At xTB these reactions have no complex minimum: the enolate additions, CH₃· additions, HO⁻/CN⁻ SN2 and T₁ [2+2]. The held complex then carries a note that it is not a minimum and that the barrier should be read from the separated reactants. Barriers quoted against a held complex (for example HAT HO· + CH₄, −5 kcal/mol, or SN2 F⁻ + MeCl, −6) are therefore not real barriers. A grade for "barrierless at this level" is the next step (plan §1).
+- **Downhill scans** now also get g-xTB single points when g-xTB is installed, saying whether a better level sees a barrier. This did not run in the benchmark (`--no-rescore`), so it does not change these numbers.
+- **Other bonds changed.** "Search again with these bonds held" is now a button on the result. It is not graded here: it needs a second search.
+
+Still failing, as before: the barrierless additions (no TS at xTB), the GFN1 XAT searches where the product is an intermediate, and E2 at GFN1.
+
 ## Plans: fewer failed TS searches, and a better site
 
 How the TS finder works today:
