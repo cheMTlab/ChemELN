@@ -60,6 +60,7 @@ BASE_KEYS = (
     "reaction_title",
     "depth",
     "on_bonded",
+    "hold_bonds",  # bonds held at their starting length through the scan (a side reaction)
     "follow_atoms",  # atoms the user wants the TS's imaginary mode to move (every TS attempt)
     "inversion",  # a pyramidal inversion: no bonds; the IRC sides are told apart by the pyramid
     "state",  # "S1": every calculation on the first excited singlet (excited-state g-xTB)
@@ -1057,6 +1058,7 @@ def original_request(jobs: list) -> dict | None:
         "depth": o.get("depth") or "thorough",
         "on_bonded": o.get("on_bonded") or "ask",
         "follow_atoms": o.get("follow_atoms") or [],
+        "hold_bonds": [h["atoms"] for h in o.get("hold_bonds") or []],
         "reactants": [
             {
                 "xyz": j.input_xyz,

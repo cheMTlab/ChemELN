@@ -1818,6 +1818,28 @@ class FinderSerializer(serializers.Serializer):
     depth = serializers.ChoiceField(choices=["quick", "thorough"], default="thorough")
     # a reaction complex that formed a picked bond: flag it (ask) or re-optimise it at once (auto)
     on_bonded = serializers.ChoiceField(choices=["ask", "auto"], default="ask")
+    # bonds held at their starting length through the scan: a side reaction a first search ran
+    # into (another bond formed or broke), kept from happening this time
+    hold_bonds = serializers.ListField(
+        child=serializers.ListField(child=serializers.IntegerField(min_value=0), min_length=2,
+                                    max_length=2),
+        required=False, default=list, max_length=12,
+    )  # fmt: skip
+
+
+def held_bonds(xyz: str, pairs: list[list[int]]) -> list[dict]:
+    """Each pair with its length in the starting structure (where the scan holds it)."""
+    import math
+
+    from . import reactpath
+
+    _sym, pos = reactpath.parse_xyz(xyz)
+    out = []
+    for a, b in pairs:
+        if a == b:
+            raise ValidationError({"hold_bonds": "A held bond needs two different atoms."})
+        out.append({"atoms": [int(a), int(b)], "value": round(math.dist(pos[a], pos[b]), 3)})
+    return out
 
 
 QUICK_STEPS = 12  # scan points of a quick search (a thorough one uses what the user set, 20)
@@ -1855,7 +1877,8 @@ def start_finder(request):
             raise ValidationError(
                 {"state": "S1 searches start from one molecule or complex, not two reactants."}
             )
-    if any(not 0 <= i < n for i in atoms + d["atoms2"] + d["follow_atoms"]):
+    held_atoms = [i for p in d["hold_bonds"] for i in p]
+    if any(not 0 <= i < n for i in atoms + d["atoms2"] + d["follow_atoms"] + held_atoms):
         raise ValidationError({"atoms": "Atoms outside the structure."})
     need = {"bond": 2, "concerted": 2, "dihedral": 4, "inversion": 4}
     if approach in need and len(atoms) != need[approach]:
@@ -1905,6 +1928,7 @@ def start_finder(request):
         "depth": d["depth"],
         "on_bonded": d["on_bonded"],
         **({"follow_atoms": sorted(set(d["follow_atoms"]))} if d["follow_atoms"] else {}),
+        **({"hold_bonds": held_bonds(xyz, d["hold_bonds"])} if d["hold_bonds"] else {}),
         **({"inversion": True} if inversion else {}),
         **({"state": "S1"} if d["state"] == "S1" else {}),
     }

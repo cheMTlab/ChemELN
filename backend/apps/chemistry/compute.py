@@ -258,13 +258,26 @@ def scan_input(o: dict) -> str:
         # its own start to its own end, all in the same number of steps
         cons = "".join(f" distance: {i + 1},{j + 1},{a:.4f}\n" for (i, j), a, _ in coords)
         scans = "".join(f" {k}: {a:.4f},{b:.4f},{steps}\n" for k, (_, a, b) in enumerate(coords, 1))
-        return f"$constrain\n force constant=1.0\n{cons}$scan\n mode=concerted\n{scans}$end\n"
+        return (
+            f"$constrain\n force constant=1.0\n{cons}{held_lines(o)}"
+            f"$scan\n mode=concerted\n{scans}$end\n"
+        )
     # a pyramidal inversion (TS finder) is an improper dihedral, base1–base2–base3–top
     xkind = "dihedral" if kind == "inversion" else kind
     return (
         "$constrain\n force constant=1.0\n"
-        f" {xkind}: {nums},{start:.4f}\n"
+        f" {xkind}: {nums},{start:.4f}\n{held_lines(o)}"
         f"$scan\n 1: {start:.4f},{end:.4f},{steps}\n$end\n"
+    )
+
+
+def held_lines(o: dict) -> str:
+    """Bonds held at their starting length through a scan (TS finder "hold these bonds": a
+    side reaction the first search ran into), after the scanned ones so the scan keeps its
+    numbers."""
+    return "".join(
+        f" distance: {h['atoms'][0] + 1},{h['atoms'][1] + 1},{float(h['value']):.4f}\n"
+        for h in o.get("hold_bonds") or []
     )
 
 
@@ -312,7 +325,7 @@ def _run_grid_scan(job, work: Path) -> None:
         (sub / "scan.inp").write_text(
             "$constrain\n force constant=1.0\n"
             f" distance: {a1 + 1},{b1 + 1},{d1[i]:.4f}\n"
-            f" distance: {a2 + 1},{b2 + 1},{d2[0]:.4f}\n"
+            f" distance: {a2 + 1},{b2 + 1},{d2[0]:.4f}\n{held_lines(o)}"
             f"$scan\n 2: {d2[0]:.4f},{d2[-1]:.4f},{n}\n$end\n"
         )
         left = TIMEOUT["xtb_scan"] - (time.monotonic() - t0)

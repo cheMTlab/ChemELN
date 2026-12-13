@@ -263,3 +263,18 @@ def test_separate_molecules_are_embedded_apart():
     a, b = Chem.GetMolFrags(g.mol)
     closest = min(np.linalg.norm(pos[i] - pos[j]) for i in a for j in b)
     assert closest > compchem.FRAGMENT_GAP - 0.5  # not on top of each other
+
+
+def test_held_bonds_stay_at_their_starting_length_through_the_scan(api, make_user, monkeypatch):
+    api.force_authenticate(make_user())
+    fid, scan = start(api, monkeypatch, hold_bonds=[[0, 1]])
+    (held,) = scan.options["hold_bonds"]
+    assert held["atoms"] == [0, 1] and held["value"] == round(_dist(scan.input_xyz, 0, 1), 3)
+    inp = compute.scan_input(scan.options)
+    # after the scanned bond, so the scan keeps its number (1)
+    assert inp.index(" distance: 6,1,") < inp.index(f" distance: 1,2,{held['value']:.4f}")
+    assert "$scan\n 1: " in inp
+    # the ends are optimised freely: nothing held there
+    finish_scan(scan)
+    rc = ComputeJob.objects.get(options__finder=fid, options__role="rc_opt")
+    assert not rc.options.get("constraints")

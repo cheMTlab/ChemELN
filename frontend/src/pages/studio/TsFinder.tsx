@@ -523,6 +523,25 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
     onSuccess: () => { notifyOk('Holding the complex apart…'); qc.invalidateQueries({ queryKey: ['finder', finder] }) },
     onError: notifyError,
   })
+  // the same search again, the scan holding the bonds of a side reaction at their start
+  const holdRun = useMutation({
+    mutationFn: (held: number[][]) => {
+      const r = q.data?.request
+      if (!r) throw new Error('This search cannot be re-run.')
+      const key = (p: number[]) => [...p].sort((a, b) => a - b).join('-')
+      const all = [...(r.hold_bonds ?? []), ...held].filter((p, k, ps) => ps.findIndex((o) => key(o) === key(p)) === k)
+      const canReuse = r.reactants.length > 0 && r.reactants.every((x) => x.status === 'done')
+      return post<{ finder: string }>('/api/chem/ts-finder/', {
+        ...r,
+        title: `${r.title} (bonds held)`,
+        reactants: r.reactants.map(({ xyz, charge, multiplicity, label, smiles }) => ({ xyz, charge, multiplicity, label, smiles })),
+        reuse_from: canReuse ? finder : null,
+        hold_bonds: all,
+      })
+    },
+    onSuccess: (res) => { notifyOk('New search started, with those bonds held'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }); onRerun?.(res.finder) },
+    onError: notifyError,
+  })
   const stop = useMutation({
     mutationFn: () => post<{ stopped: number }>(`/api/chem/ts-finder/${finder}/stop/`, {}),
     onSuccess: () => { notifyOk('Search stopped'); qc.invalidateQueries({ queryKey: ['finder', finder] }); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
@@ -657,6 +676,13 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       {check && (check.extra_rc.length > 0 || check.extra_pc.length > 0) && (
         <Alert color="yellow" radius="lg">
           Other bonds changed than the ones you picked: {[...check.extra_rc.map((b) => `${bondName(b.atoms)} ${b.change} (complex side)`), ...check.extra_pc.map((b) => `${bondName(b.atoms)} ${b.change} (product side)`)].join(', ')}. Check the structures: the TS may belong to another reaction.
+          {req && onRerun && req.approach !== 'direct' && (
+            <Group mt="xs" gap="xs">
+              <Button size="sm" color="yellow" variant="filled" loading={holdRun.isPending}
+                onClick={() => holdRun.mutate([...check.extra_rc, ...check.extra_pc].map((b) => b.atoms))}>Search again with these bonds held</Button>
+              <Text size="xs" c="dimmed" style={{ flex: 1, minWidth: 200 }}>A new search with the same settings, the scan holding those bonds at their starting length so the side reaction cannot run. The TS and both ends are then optimised freely, so check them again.</Text>
+            </Group>
+          )}
         </Alert>
       )}
       {nextStep && q.data?.mechanism && req && onRerun && req.approach !== 'inversion' && (
