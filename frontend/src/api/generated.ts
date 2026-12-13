@@ -1,0 +1,32 @@
+/** Types generated from the backend's OpenAPI schema (`npm run api:types`).
+ * Use these instead of writing response types by hand. */
+import type { components } from './schema'
+
+export type Schemas = components['schemas']
+
+export type Role = Schemas['GroupRoleEnum']
+export type OrganizerProject = Schemas['OrganizerProject']
+export type ProjectMember = Schemas['ProjectMember']
+export type ProjectProgress = Schemas['ProjectProgress']
+export type ProgressPart = Schemas['ProgressPart']
+export type ProjectHealth = Schemas['ProjectHealth']
+export type ProjectProfilePatch = Schemas['PatchedProjectProfileRequest']
+export type Idea = Schemas['Idea']
+export type IdeaRequest = Schemas['IdeaRequest']
+export type IdeaComment = Schemas['IdeaComment']
+export type IdeaStatus = Schemas['IdeaStatusEnum']
+export type IdeaKind = Schemas['IdeaKindEnum']
+export type ProjectPerson = Schemas['ProjectPerson']
+export type Task = Schemas['Task']
+export type CharRequest = Schemas['CharRequest']
+export type TaskRequest = Schemas['TaskRequest']
+export type DayPlan = Schemas['DayPlan']
+export type PlanItem = Schemas['PlanItem']
+export type PlanBlock = Schemas['PlanBlock']
+export type ActivityKind = Schemas['ActivityKind']
+export type WorkProfile = Schemas['WorkProfile']
+export type FixedBlock = Schemas['FixedBlock']
+export type Reagent = Schemas['Reagent']
+export type ProjectCompound = Schemas['ProjectCompound']
+export type GeneralProcedure = Schemas['GeneralProcedure']
+export type JournalProfile = Schemas['JournalProfile']

@@ -43,7 +43,7 @@ def test_onboarding_creates_account_membership_and_book(api, pi, group, make_use
     m = make_user("m@example.org")
     from apps.orgs.models import Membership
 
-    Membership.objects.create(user=m, group=group, role="member")
+    Membership.objects.create(user=m, group=group, role="phd")
     api.force_authenticate(m)
     assert (
         api.post(

@@ -1,3 +1,5 @@
+import type { Role } from './generated'
+
 /** Minimal fetch wrapper: same-origin session cookies + Django CSRF protection. */
 
 export class ApiError extends Error {
@@ -52,7 +54,6 @@ export interface InstanceConfig {
   sso_providers: { id: string; name: string }[]
   open_signup: boolean
   external_lookups: boolean
-  ai_enabled: boolean
   site_name?: string
   tagline?: string
   logo_url?: string
@@ -64,7 +65,7 @@ export interface InstanceConfig {
   features?: Partial<Record<'messages' | 'lab_maps' | 'partner_network' | 'order_approval' | 'witness_required' | 'multi_group', boolean>>
 }
 
-export type Role = 'admin' | 'pi' | 'member' | 'viewer'
+export type { Role }
 
 export type Capability =
   | 'user_manager'

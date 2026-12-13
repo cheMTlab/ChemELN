@@ -113,9 +113,9 @@ def test_cannot_create_in_foreign_group(api, chemist, ethanol, group):
     assert new_container(api, other, ethanol).status_code == 400
 
 
-def test_viewer_cannot_create(api, make_user, member_of, group, ethanol):
+def test_it_technician_cannot_create(api, make_user, member_of, group, ethanol):
     viewer = make_user("v@example.org")
-    member_of(viewer, "viewer")
+    member_of(viewer, "it")
     api.force_authenticate(viewer)
     assert new_container(api, group, ethanol).status_code == 400
 

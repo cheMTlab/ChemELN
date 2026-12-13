@@ -9,10 +9,10 @@ draft → submitted → approved → ordered → partially received → received
 
 | Step | Who |
 |---|---|
-| Request (draft, submit) | Any member of the group |
-| Approve / reject | The group's PI or admin, or anyone with the **order approver** capability. A PI's own requests are approved automatically. |
+| Request (draft, submit) | PIs, PostDocs, PhDs, students and technicians of the group |
+| Approve / reject | The group's PI, or anyone with the **order approver** capability. A PI's own requests are approved automatically. |
 | Place with supplier (PO number, expected date) | **Central purchasing** capability, or the group's PI |
-| Receive | Purchasing, the PI, or any group member |
+| Receive | Purchasing, the PI, or anyone who can request |
 
 - **Budgets.** Each group has **cost centres** (grants, accounts), optionally with a budget. An order that would exceed the remaining budget can only be approved with an explicit override, and the override is logged. This holds for automatic approvals too (a PI's own order, small orders, single-user set-ups): an order over budget waits for an approver unless the approver submits it with the override. A cost centre stays with its group: it cannot be moved to another group.
 - **Receiving** creates one inventory container per package. Each container gets its own barcode, plus the lot number, expiry date and storage location you enter, so labels can be printed straight away.

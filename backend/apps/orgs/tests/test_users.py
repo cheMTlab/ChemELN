@@ -31,10 +31,10 @@ def test_user_management(api, make_user, group):
     new_id = res.json()["id"]
     # managers cannot make instance admins
     assert api.patch(f"/api/users/{new_id}/", {"is_staff": True}, format="json").status_code == 400
-    # they can add people to any group, including as group admin
+    # they can add people to any group, including as PI
     res = api.post(
         f"/api/groups/{group.id}/members/",
-        {"user_email": "new@example.org", "role": "admin"},
+        {"user_email": "new@example.org", "role": "pi"},
         format="json",
     )
     assert res.status_code == 201, res.json()

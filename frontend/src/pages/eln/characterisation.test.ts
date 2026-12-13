@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Component } from '../../api/modules'
-import { countCarbons, countProtons, hrmsCalc, siParagraph } from './Characterisation'
+import { countCarbons, countProtons, hrmsCalc, siParagraph } from '../../chem/si'
 
 describe('characterisation helpers', () => {
   it('calculates HRMS m/z for common ions', () => {

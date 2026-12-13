@@ -176,3 +176,25 @@ class LabTool(BaseModel):
 
     def __str__(self):
         return self.name or self.builtin
+
+
+class LabManagerAssignment(BaseModel):
+    """A PhD or PostDoc who manages one physical lab (and the maps inside it), on top of their
+    academic role. The `lab_manager` capability still means "every lab"."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="managed_labs"
+    )
+    lab = models.ForeignKey(LabMap, on_delete=models.CASCADE, related_name="manager_assignments")
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["lab__name"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "lab"], name="uniq_lab_manager_assignment")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user} manages {self.lab}"

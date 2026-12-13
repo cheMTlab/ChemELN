@@ -159,10 +159,10 @@ def test_tampering_is_detected(api, chemist, group):
     assert services.verify_ledger()["intact"] is False
 
 
-def test_viewer_reads_but_cannot_write(api, make_user, member_of, group, chemist):
+def test_colleague_reads_but_cannot_write(api, make_user, member_of, group, chemist):
     exp = _exp(api, group)
     viewer = make_user("v@example.org")
-    member_of(viewer, "viewer")
+    member_of(viewer, "phd")
     api.force_authenticate(viewer)
     assert api.get(f"/api/experiments/{exp['id']}/").status_code == 200
     assert (

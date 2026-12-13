@@ -23,6 +23,7 @@ export default defineConfig({
         scope: '/',
         orientation: 'portrait',
         shortcuts: [
+          { name: 'Daily work', short_name: 'Today', url: '/projects/today' },
           { name: 'Scan a bottle', short_name: 'Scan', url: '/stocktake' },
           { name: 'Lab map', short_name: 'Map', url: '/labs' },
         ],

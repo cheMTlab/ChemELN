@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from apps.chemistry.serializers import CompoundSummarySerializer
-from apps.orgs.permissions import writable_group_ids
+from apps.orgs.permissions import inventory_group_ids
 
 from . import services
 from .models import CostCentre, Order, OrderEvent, OrderStatus, Supplier, SupplierOffer
@@ -181,7 +181,7 @@ class OrderSerializer(serializers.ModelSerializer):
         return services.allowed_actions(self.context["request"].user, order)
 
     def validate_group(self, group):
-        if group.id not in writable_group_ids(self.context["request"].user):
+        if group.id not in inventory_group_ids(self.context["request"].user):
             raise serializers.ValidationError("You can only order for groups you are a member of.")
         return group
 

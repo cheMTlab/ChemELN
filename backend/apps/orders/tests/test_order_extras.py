@@ -78,7 +78,7 @@ def test_order_by_structure_fills_from_last_year(api, member, group, compound):
 def test_inventory_editors_maintain_suppliers(api, member, make_user, member_of):
     assert Supplier.objects.count() >= 50  # the starting list
     viewer = make_user("viewer@example.org")
-    member_of(viewer, role="viewer")
+    member_of(viewer, role="it")
     api.force_authenticate(viewer)
     assert api.post("/api/suppliers/", {"name": "New Co"}, format="json").status_code == 403
     api.force_authenticate(member)

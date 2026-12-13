@@ -7,7 +7,7 @@ import { type ReactNode, useState } from 'react'
 
 import { api, errorText } from '../api/client'
 import type { CompoundSummary, Container, Location, Page } from '../api/types'
-import { useApp, writableGroups } from './context'
+import { contributorGroups, useApp } from './context'
 
 type PickerProps = Omit<SelectProps, 'data' | 'onChange' | 'value' | 'searchValue'> & {
   value: string | null
@@ -103,7 +103,7 @@ export function LocationPicker({ value, onChange, ...rest }: PickerProps) {
 /** Group selector limited to groups where the user can write. */
 export function GroupPicker({ value, onChange, ...rest }: PickerProps) {
   const { me } = useApp()
-  const groups = writableGroups(me)
+  const groups = contributorGroups(me)
   return (
     <Select
       label="Group"
@@ -117,7 +117,7 @@ export function GroupPicker({ value, onChange, ...rest }: PickerProps) {
 }
 
 export function defaultGroup(me: ReturnType<typeof useApp>['me']): string | null {
-  return writableGroups(me)[0]?.group_id ?? null
+  return contributorGroups(me)[0]?.group_id ?? null
 }
 
 const STATUS_COLORS: Record<string, string> = {

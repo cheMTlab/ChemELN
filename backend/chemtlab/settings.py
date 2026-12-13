@@ -45,10 +45,10 @@ INSTALLED_APPS = [
     "apps.inventory",
     "apps.orders",
     "apps.eln",
+    "apps.projects",
     "apps.screening",
     "apps.bio",
     "apps.instruments",
-    "apps.assistant",
     "apps.notifications",
     "apps.federation",
 ]
@@ -139,6 +139,13 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    # stable names for enums shared by several serializers (frontend types use them)
+    "ENUM_NAME_OVERRIDES": {
+        "GroupRoleEnum": "apps.orgs.models.Role",
+        "IdeaStatusEnum": "apps.projects.models.IdeaStatus",
+        "ProjectStatusEnum": "apps.eln.models.ProjectStatus",
+        "ExperimentStatusEnum": "apps.eln.models.ExperimentStatus",
+    },
 }
 
 # --- Authentication (django-allauth, headless for the React SPA) ---
@@ -188,7 +195,7 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = env.int("DJANGO_HSTS_SECONDS", default=60 * 60 * 24 * 30)
     SECURE_HSTS_INCLUDE_SUBDOMAINS = False
 
-# --- Cache (assistant progress, PubChem lookups): Redis when configured, else in-process ---
+# --- Cache (PubChem lookups): Redis when configured, else in-process ---
 if env("REDIS_URL", default=""):
     CACHES = {
         "default": {
@@ -210,6 +217,7 @@ CELERY_BEAT_SCHEDULE = {
     "watched-folders": {"task": "core.scan_folders", "schedule": 60},
     "backups": {"task": "core.backup_if_due", "schedule": 60 * 60},
     "calculations-autoclean": {"task": "chemistry.autoclean", "schedule": 60 * 60 * 6},
+    "project-progress": {"task": "projects.snapshot_progress", "schedule": 60 * 60 * 24},
 }
 # Lab-book and inventory backups (frequency chosen in Settings) and instrument folders
 CHEMTLAB_BACKUP_DIR = env.path("CHEMTLAB_BACKUP_DIR", default=BASE_DIR / "backups")
@@ -220,12 +228,6 @@ CHEMTLAB_COMPUTE = env("CHEMTLAB_COMPUTE", default="thread" if DEBUG else "celer
 CHEMTLAB = {
     # Privacy: nothing leaves the server unless an admin turns it on.
     "ALLOW_EXTERNAL_LOOKUPS": env.bool("CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS", default=False),
-    "AI_PROVIDER": env("CHEMTLAB_AI_PROVIDER", default=""),  # "", "ollama" or "openai"
-    # Local model server (Ollama by default). Remote URLs need AI_ALLOW_REMOTE=true.
-    "AI_URL": env("CHEMTLAB_AI_URL", default="http://ollama:11434"),
-    "AI_MODEL": env("CHEMTLAB_AI_MODEL", default="qwen2.5:7b-instruct"),
-    "AI_ALLOW_REMOTE": env.bool("CHEMTLAB_AI_ALLOW_REMOTE", default=False),
-    "AI_TIMEOUT": env.int("CHEMTLAB_AI_TIMEOUT", default=180),
     # Publishing to Zenodo and searching partner institutions both contact outside servers.
     "ALLOW_PUBLISHING": env.bool("CHEMTLAB_ALLOW_PUBLISHING", default=False),
     "ZENODO_URL": env("CHEMTLAB_ZENODO_URL", default="https://zenodo.org"),

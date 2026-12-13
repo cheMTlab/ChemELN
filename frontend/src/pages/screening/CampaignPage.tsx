@@ -43,7 +43,7 @@ type Sug = Suggestion & { near_failure?: string[] }
 type Residual = { observed: number; predicted: number; failed?: boolean }
 type Checks = { issues: Issue[]; errors: number; warnings: number }
 type ProgressPoint = { run: number; value: number | null; failed: boolean; best: number | null; improved: boolean }
-import { hasRole, useApp } from '../../components/context'
+import { canContribute, useApp } from '../../components/context'
 import { fmt, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
 import { ReactionScheme } from '../../components/SmilesImage'
 import { EQUIPMENT } from './Campaigns'
@@ -74,7 +74,7 @@ export default function CampaignPage() {
   const [open, setOpen] = useState<string[] | null>(null)
   const c = campaign.data
   if (!c) return null
-  const canWrite = hasRole(me, c.group, 'member')
+  const canWrite = canContribute(me, c.group)
   const allRuns = runs.data ?? []
   const done = allRuns.filter((r) => r.status === 'done').length
   const failed = allRuns.filter((r) => r.status === 'failed').length

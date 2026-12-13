@@ -4,7 +4,13 @@ from rest_framework import mixins, viewsets
 from rest_framework.exceptions import PermissionDenied
 
 from .models import Department, Institution, Membership, ResearchGroup, Role
-from .permissions import GroupManagerOrReadOnly, IsStaffOrReadOnly, has_group_role
+from .permissions import (
+    GroupManagerOrReadOnly,
+    IsStaffOrReadOnly,
+    can_manage_members,
+    is_member,
+    is_pi,
+)
 from .serializers import (
     DepartmentSerializer,
     InstitutionSerializer,
@@ -28,7 +34,7 @@ class DepartmentViewSet(viewsets.ModelViewSet):
 class ResearchGroupViewSet(viewsets.ModelViewSet):
     """Staff see every group; other users see only groups they belong to.
 
-    Only staff create or delete groups; group admins/PIs may edit their group.
+    Only staff create or delete groups; PIs and IT technicians may edit their group.
     """
 
     serializer_class = ResearchGroupSerializer
@@ -58,20 +64,21 @@ class MembershipViewSet(
     mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
-    """Members of one group. Anyone in the group can list; admins/PIs manage."""
+    """Members of one group. Anyone in the group can list; PIs and IT technicians manage.
+
+    Only a PI (or a user manager / staff) may make someone a PI, or change or remove a PI, so
+    an IT technician cannot hand themselves research access."""
 
     serializer_class = MembershipSerializer
 
     def get_group(self) -> ResearchGroup:
         group = get_object_or_404(ResearchGroup, pk=self.kwargs["group_pk"])
-        minimum = Role.VIEWER if self.request.method == "GET" else Role.PI
         if self._is_user_manager():
             return group
-        if not has_group_role(self.request.user, group, minimum):
-            # Hide existence of groups the user cannot see.
-            if not has_group_role(self.request.user, group, Role.VIEWER):
-                raise Http404
-            raise PermissionDenied("Only group admins and PIs can manage members.")
+        if not is_member(self.request.user, group):
+            raise Http404  # hide groups the user cannot see
+        if self.request.method != "GET" and not can_manage_members(self.request.user, group):
+            raise PermissionDenied("Only the group's PI or IT technician can manage members.")
         return group
 
     def get_queryset(self):
@@ -84,41 +91,35 @@ class MembershipViewSet(
         return ctx
 
     def perform_update(self, serializer):
-        self._guard_admin_escalation(serializer.validated_data.get("role"))
-        self._guard_admin_target(serializer.instance)
+        self._guard_pi_escalation(serializer.validated_data.get("role"))
+        self._guard_pi_target(serializer.instance)
         serializer.save()
 
     def perform_create(self, serializer):
-        self._guard_admin_escalation(serializer.validated_data.get("role"))
+        self._guard_pi_escalation(serializer.validated_data.get("role"))
         # adding someone who is already in the group changes their role
         existing = Membership.objects.filter(
             group=self.get_group(), user=serializer.validated_data["user_email"]
         ).first()
-        self._guard_admin_target(existing)
+        self._guard_pi_target(existing)
         serializer.save()
 
     def perform_destroy(self, instance):
-        self._guard_admin_target(instance)
+        self._guard_pi_target(instance)
         instance.delete()
 
-    def _can_manage_admins(self) -> bool:
-        return self._is_user_manager() or has_group_role(
-            self.request.user, self.get_group(), Role.ADMIN
-        )
+    def _can_manage_pis(self) -> bool:
+        return self._is_user_manager() or is_pi(self.request.user, self.get_group())
 
-    def _guard_admin_escalation(self, role):
-        """Only group admins (or staff) may grant the admin role."""
-        if role == Role.ADMIN and not self._can_manage_admins():
-            raise PermissionDenied("Only group admins can grant the admin role.")
+    def _guard_pi_escalation(self, role):
+        """Only a PI (or staff / user manager) may make someone a PI."""
+        if role == Role.PI and not self._can_manage_pis():
+            raise PermissionDenied("Only a PI can make someone a PI.")
 
-    def _guard_admin_target(self, membership):
-        """A PI cannot demote or remove the group's admins."""
-        if (
-            membership is not None
-            and membership.role == Role.ADMIN
-            and not self._can_manage_admins()
-        ):
-            raise PermissionDenied("Only group admins can change or remove another admin.")
+    def _guard_pi_target(self, membership):
+        """An IT technician cannot demote or remove the group's PIs."""
+        if membership is not None and membership.role == Role.PI and not self._can_manage_pis():
+            raise PermissionDenied("Only a PI can change or remove another PI.")
 
     def _is_user_manager(self) -> bool:
         user = self.request.user

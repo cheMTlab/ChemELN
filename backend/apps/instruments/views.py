@@ -15,8 +15,8 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from apps.eln.models import Attachment, Experiment
-from apps.orgs.models import Role
-from apps.orgs.permissions import has_group_role, visible_group_ids, writable_group_ids
+from apps.eln.permissions import can_read_experiment, can_write_experiment
+from apps.orgs.permissions import contributor_group_ids, is_pi
 
 from . import spectra
 from .folders import _attachment
@@ -101,14 +101,14 @@ class InstrumentViewSet(viewsets.ModelViewSet):
         )
         u = self.request.user
         if not u.is_staff:
-            qs = qs.filter(Q(group__isnull=True) | Q(group__in=visible_group_ids(u)))
+            qs = qs.filter(Q(group__isnull=True) | Q(group__in=contributor_group_ids(u)))
         return qs
 
     def _check(self, group):
         u = self.request.user
         if group is None and not u.is_staff:
             raise exceptions.PermissionDenied("Only administrators manage shared instruments.")
-        if group is not None and not has_group_role(u, group, Role.PI):
+        if group is not None and not is_pi(u, group):
             raise exceptions.PermissionDenied("Only the group's PI can manage its instruments.")
 
     def perform_create(self, serializer):
@@ -218,7 +218,7 @@ class InboxViewSet(viewsets.ReadOnlyModelViewSet):
         qs = InboxFile.objects.select_related("instrument", "folder", "experiment")
         u = self.request.user
         if not u.is_staff:
-            groups = visible_group_ids(u)
+            groups = contributor_group_ids(u)
             qs = qs.filter(
                 Q(instrument__isnull=False, instrument__group__isnull=True)
                 | Q(instrument__group__in=groups)
@@ -233,7 +233,7 @@ class InboxViewSet(viewsets.ReadOnlyModelViewSet):
     def assign(self, request, pk=None):
         item = self.get_object()
         exp = get_object_or_404(Experiment, pk=request.data.get("experiment"))
-        if exp.group_id not in writable_group_ids(request.user):
+        if not can_write_experiment(request.user, exp):
             raise exceptions.PermissionDenied("You cannot add files to this experiment.")
         if exp.is_locked:
             raise exceptions.ValidationError({"detail": "The experiment is signed."})
@@ -267,7 +267,7 @@ class InboxViewSet(viewsets.ReadOnlyModelViewSet):
 def attachment_spectrum(request, pk):
     """Spectrum data (x/y points) of a JCAMP-DX or CSV attachment, for the viewer."""
     att = get_object_or_404(Attachment.objects.select_related("experiment"), pk=pk)
-    if not request.user.is_staff and att.experiment.group_id not in visible_group_ids(request.user):
+    if not can_read_experiment(request.user, att.experiment):
         raise exceptions.NotFound()
     att.file.open("rb")
     try:
@@ -312,7 +312,7 @@ class WatchFolderSerializer(serializers.ModelSerializer):
         return can_read(f.path)
 
     def validate_group(self, g):
-        if g is not None and g.id not in writable_group_ids(self.context["request"].user):
+        if g is not None and g.id not in contributor_group_ids(self.context["request"].user):
             raise serializers.ValidationError("You are not a member of this group.")
         return g
 
@@ -340,7 +340,7 @@ class WatchFolderViewSet(viewsets.ModelViewSet):
         )
         u = self.request.user
         if not u.is_staff:
-            qs = qs.filter(Q(owner=u) | Q(group__in=visible_group_ids(u)))
+            qs = qs.filter(Q(owner=u) | Q(group__in=contributor_group_ids(u)))
         return qs
 
     def _own(self, f):

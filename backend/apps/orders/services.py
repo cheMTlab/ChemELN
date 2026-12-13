@@ -8,7 +8,7 @@ from django.utils import timezone
 from apps.accounts.models import Capability
 from apps.inventory.models import Container, ContainerEvent, EventKind
 from apps.orgs.models import Role
-from apps.orgs.permissions import has_group_role
+from apps.orgs.permissions import can_use_inventory, is_pi
 
 from .models import Order, OrderEvent, OrderStatus
 
@@ -34,24 +34,22 @@ TRANSITIONS = {
 
 
 def can_approve(user, order: Order) -> bool:
-    return user.has_capability(Capability.ORDER_APPROVER) or has_group_role(
-        user, order.group, Role.PI
-    )
+    return user.has_capability(Capability.ORDER_APPROVER) or is_pi(user, order.group)
 
 
 def can_purchase(user, order: Order) -> bool:
     """Central purchasing places and receives orders; PIs can do it for their own group."""
-    return user.has_capability(Capability.PURCHASING) or has_group_role(user, order.group, Role.PI)
+    return user.has_capability(Capability.PURCHASING) or is_pi(user, order.group)
 
 
 def can_receive(user, order: Order) -> bool:
-    return can_purchase(user, order) or has_group_role(user, order.group, Role.MEMBER)
+    return can_purchase(user, order) or can_use_inventory(user, order.group)
 
 
 def allowed_actions(user, order: Order) -> list[str]:
     actions = []
     is_requester = order.requested_by_id == user.id
-    member = has_group_role(user, order.group, Role.MEMBER)
+    member = can_use_inventory(user, order.group)
     for name, (sources, _) in TRANSITIONS.items():
         if order.status not in sources:
             continue

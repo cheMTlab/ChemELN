@@ -1249,18 +1249,10 @@ HEAVY_RESULTS = {"ts_trace", "ts_log", "frequencies", "xyz_max", "xyz_min", "pro
 
 
 def _can_read_experiment(user, exp_id) -> bool:
-    from django.db.models import Q
+    from apps.eln.models import Experiment
+    from apps.eln.permissions import readable_experiments
 
-    from apps.eln.models import Experiment, Notebook
-    from apps.eln.permissions import readable_notebook_filter
-    from apps.orgs.permissions import visible_group_ids
-
-    qs = Experiment.objects.filter(pk=exp_id)
-    if not user.is_staff:
-        qs = qs.filter(group__in=visible_group_ids(user)).filter(
-            Q(notebook__isnull=True)
-            | Q(notebook__in=readable_notebook_filter(Notebook.objects.all(), user))
-        )
+    qs = readable_experiments(Experiment.objects.filter(pk=exp_id), user)
     try:
         return qs.exists()
     except (ValueError, DjangoValidationError):  # not a UUID

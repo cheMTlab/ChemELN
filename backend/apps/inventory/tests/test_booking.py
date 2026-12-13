@@ -76,9 +76,9 @@ def test_almost_finished_automatic_and_by_user(api, chemist, group, compound, ma
     bottle.refresh_from_db()
     assert bottle.status == "almost_finished_auto" and bottle.auto_status == "almost_finished_auto"
     assert "5.0% left" in bottle.auto_note
-    # a viewer (anyone) can set a status; both messages stay visible
+    # a technician (anyone) can set a status; both messages stay visible
     viewer = make_user("viewer@example.org")
-    member_of(viewer, role="viewer")
+    member_of(viewer, role="technician")
     api.force_authenticate(viewer)
     r = api.post(
         f"/api/containers/{bottle.id}/status/",
@@ -145,7 +145,7 @@ def test_admin_manages_statuses(api, chemist, make_user):
 def test_anyone_can_add_an_sds_link(api, make_user, member_of, group, compound):
     acid = compound("Acetic acid", "CC(=O)O")
     viewer = make_user("viewer@example.org")
-    member_of(viewer, role="viewer")
+    member_of(viewer, role="technician")
     api.force_authenticate(viewer)
     r = api.post(
         "/api/sds/",

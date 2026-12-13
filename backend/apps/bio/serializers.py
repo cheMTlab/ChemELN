@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.orgs.permissions import writable_group_ids
+from apps.orgs.permissions import contributor_group_ids
 
 from . import sequence
 from .models import Assay, BioSample, Oligo, Plasmid, Plate, Strain, Well
@@ -10,7 +10,7 @@ class GroupWritable(serializers.ModelSerializer):
     group_name = serializers.CharField(source="group.name", read_only=True)
 
     def validate_group(self, group):
-        if group.id not in writable_group_ids(self.context["request"].user):
+        if group.id not in contributor_group_ids(self.context["request"].user):
             raise serializers.ValidationError("You are not a member of this group.")
         return group
 

@@ -11,7 +11,14 @@ from rest_framework.response import Response
 from apps.inventory import booking
 from apps.inventory.serializers import ContainerSerializer
 from apps.locations.models import Location
-from apps.orgs.permissions import GroupScopedPermission, visible_group_ids, writable_group_ids
+from apps.orgs.permissions import (
+    GroupScopedPermission,
+    contributor_group_ids,
+    inventory_group_ids,
+    is_pi,
+    pi_group_ids,
+    research_group_ids,
+)
 
 from . import cloning, rocrate, safety, services
 from .models import (
@@ -26,11 +33,14 @@ from .models import (
 )
 from .permissions import (
     can_manage_notebooks,
+    can_manage_project,
     can_read_notebook,
     can_write_experiment,
     can_write_notebook,
     readable_experiment_ids,
+    readable_experiments,
     readable_notebook_filter,
+    readable_projects,
 )
 from .serializers import (
     AttachmentSerializer,
@@ -120,8 +130,7 @@ class NotebookViewSet(viewsets.ModelViewSet):
         from django.core.exceptions import ValidationError as DjangoValidationError
 
         from apps.accounts.models import User
-        from apps.orgs.models import Membership, ResearchGroup
-        from apps.orgs.permissions import has_group_role
+        from apps.orgs.models import Membership, ResearchGroup, Role
 
         s = OnboardSerializer(data=request.data)
         s.is_valid(raise_exception=True)
@@ -129,11 +138,10 @@ class NotebookViewSet(viewsets.ModelViewSet):
         group = get_object_or_404(ResearchGroup, pk=d["group"])
         if not can_manage_notebooks(request.user, group):
             raise PermissionDenied("Only the group's PI or a user manager can onboard people.")
-        if d["role"] == "admin" and not (
-            request.user.has_capability("user_manager")
-            or has_group_role(request.user, group, "admin")
+        if d["role"] == Role.PI and not (
+            request.user.has_capability("user_manager") or is_pi(request.user, group)
         ):
-            raise PermissionDenied("Only group admins can grant the admin role.")
+            raise PermissionDenied("Only a PI can make someone a PI.")
         temp_password = None
         user = User.objects.filter(email__iexact=d["email"]).first()
         created = user is None
@@ -225,7 +233,7 @@ class NotebookViewSet(viewsets.ModelViewSet):
         owner = get_object_or_404(User, pk=request.data.get("owner") or request.user.id)
         if owner.id != request.user.id and not can_manage_notebooks(request.user, group):
             raise PermissionDenied("Only the PI or a user manager can import for someone else.")
-        if group.id not in writable_group_ids(owner) and not owner.is_staff:
+        if group.id not in contributor_group_ids(owner) and not owner.is_staff:
             raise ValidationError({"group": "The owner must be a member of the group."})
         f = request.FILES.get("file")
         try:
@@ -245,21 +253,42 @@ class NotebookViewSet(viewsets.ModelViewSet):
 
 
 class ProjectViewSet(viewsets.ModelViewSet):
+    """Projects of a group. PIs, PostDocs and PhDs see all of them, students only theirs;
+    only the group's PI creates, changes or deletes a project."""
+
     serializer_class = ProjectSerializer
     permission_classes = [GroupScopedPermission]
 
     def get_queryset(self):
-        qs = Project.objects.select_related("group").annotate(experiment_count=Count("experiments"))
-        if not self.request.user.is_staff:
-            qs = qs.filter(group__in=visible_group_ids(self.request.user))
+        qs = readable_projects(
+            Project.objects.select_related("group").annotate(experiment_count=Count("experiments")),
+            self.request.user,
+        )
         if group := self.request.query_params.get("group"):
             qs = qs.filter(group=group)
         if status := self.request.query_params.get("status"):
             qs = qs.filter(status=status)
         return qs
 
+    def _check_pi(self, group):
+        if not can_manage_project(self.request.user, group):
+            raise PermissionDenied("Only the group's PI can create or change projects.")
+
     def perform_create(self, serializer):
+        self._check_pi(serializer.validated_data["group"])
         serializer.save(created_by=self.request.user)
+
+    def perform_update(self, serializer):
+        self._check_pi(serializer.instance.group)
+        if "group" in serializer.validated_data:
+            self._check_pi(serializer.validated_data["group"])
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._check_pi(instance.group)
+        if instance.experiments.exists():
+            raise ValidationError("Projects with experiments are archived, not deleted.")
+        instance.delete()
 
 
 class TemplateViewSet(viewsets.ModelViewSet):
@@ -271,7 +300,7 @@ class TemplateViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return ExperimentTemplate.objects.filter(
-            Q(group__isnull=True) | Q(group__in=visible_group_ids(self.request.user))
+            Q(group__isnull=True) | Q(group__in=contributor_group_ids(self.request.user))
         )
 
 
@@ -299,12 +328,7 @@ class ExperimentViewSet(viewsets.ModelViewSet):
         qs = Experiment.objects.select_related(
             "owner", "project", "group", "signed_by", "witnessed_by"
         )
-        if not user.is_staff:
-            qs = qs.filter(group__in=visible_group_ids(user))
-            qs = qs.filter(
-                Q(notebook__isnull=True)
-                | Q(notebook__in=readable_notebook_filter(Notebook.objects.all(), user))
-            )
+        qs = readable_experiments(qs, user)
         if self.action == "list" and (nb := self.request.query_params.get("notebook")):
             qs = qs.filter(notebook=nb)
         if self.action == "list":
@@ -351,22 +375,7 @@ class ExperimentViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         exp = serializer.save(owner=self.request.user)
-        tpl = exp.template
-        if tpl:
-            exp.aim = exp.aim or tpl.aim
-            exp.procedure = exp.procedure or tpl.procedure
-            exp.save()
-            for i, row in enumerate(tpl.components or []):
-                ReactionComponent.objects.create(
-                    experiment=exp,
-                    position=i + 1,
-                    **{
-                        k: v
-                        for k, v in row.items()
-                        if k
-                        in {"role", "name", "smiles", "mw", "density", "equivalents", "molarity"}
-                    },
-                )
+        services.apply_template(exp)
 
     def perform_destroy(self, exp):
         if exp.is_locked:
@@ -561,7 +570,7 @@ class ExperimentViewSet(viewsets.ModelViewSet):
         return nb
 
     def _check_clone_allowed(self, request, src, nb):
-        if nb is None and src.group_id not in writable_group_ids(request.user):
+        if nb is None and src.group_id not in contributor_group_ids(request.user):
             raise PermissionDenied("You are not a member of this group.")
 
     @action(detail=True, methods=["post"])
@@ -834,23 +843,18 @@ def dashboard(request):
     from apps.screening.models import Campaign
 
     user = request.user
-    groups = visible_group_ids(user)
-    exps = (
-        Experiment.objects.filter(group__in=groups)
-        if not user.is_staff
-        else Experiment.objects.all()
-    )
+    groups = contributor_group_ids(user)
+    exps = readable_experiments(Experiment.objects.all(), user)
     mine = exps.filter(owner=user)
     to_witness = exps.filter(signed_at__isnull=False, witnessed_at__isnull=True).exclude(owner=user)
-    to_witness = to_witness.filter(group__in=writable_group_ids(user))
+    if not user.is_staff:
+        to_witness = to_witness.filter(group__in=research_group_ids(user))
     to_sign = mine.filter(signed_at__isnull=True, status__in=["completed", "failed"])
-    orders = Order.objects.filter(group__in=groups)
-    from apps.orgs.models import Role
-    from apps.orgs.permissions import group_ids_with_role
+    orders = Order.objects.filter(group__in=inventory_group_ids(user))
 
     approvable = Order.objects.filter(status=OrderStatus.SUBMITTED)
     if not user.has_capability("order_approver"):
-        approvable = approvable.filter(group__in=group_ids_with_role(user, Role.PI))
+        approvable = approvable.filter(group__in=pi_group_ids(user))
     try:
         from apps.instruments.models import InboxFile, InboxStatus
 
@@ -874,7 +878,9 @@ def dashboard(request):
             "reaction_smiles": e.reaction_smiles,
         }
 
-    campaigns = Campaign.objects.filter(group__in=groups, status="running").annotate(
+    from apps.screening.access import readable_campaigns
+
+    campaigns = readable_campaigns(Campaign.objects.filter(status="running"), user).annotate(
         runs_total=Count("runs"), runs_done=Count("runs", filter=Q(runs__status="done"))
     )[:5]
     return Response(

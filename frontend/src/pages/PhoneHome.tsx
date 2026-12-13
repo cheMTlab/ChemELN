@@ -9,6 +9,8 @@ import { useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 
 import { api, type InstanceConfig, type Me } from '../api/client'
+import { hasResearchAccess } from '../components/context'
+import { TodayWidget } from './projects/DailyWork'
 import type { ExperimentSummary } from '../api/modules'
 import type { Container, Page } from '../api/types'
 
@@ -51,6 +53,12 @@ export default function PhoneHome() {
     <Box maw={560} mx="auto">
       <Title order={2}>{first ? `Hi ${first}` : 'Hello'}</Title>
       <Text c="dimmed" size="sm" mb="md">At the bench with {config.instance_name || 'CheMTlab'}.</Text>
+
+      {hasResearchAccess(me) && (
+        <Box mb="md">
+          <TodayWidget compact />
+        </Box>
+      )}
 
       <TextInput size="md" radius="xl" leftSection={<IconSearch size={18} />} placeholder="Find a chemical: name, CAS, formula, code"
         value={q} onChange={(e) => setQ(e.target.value)} mb="md" aria-label="Find a chemical" />

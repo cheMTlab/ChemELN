@@ -10,7 +10,7 @@ from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
-from apps.orgs.permissions import visible_group_ids, writable_group_ids
+from apps.orgs.permissions import contributor_group_ids
 
 from . import ec
 from .models import BioSample, Enzyme, Oligo, Plasmid, PlasmidEvent, PlasmidEventKind, Plate, Strain
@@ -163,7 +163,7 @@ def plasmid_tracking(request, plasmid: Plasmid) -> dict:
         seen.add(cur.id)
         ancestors.append(_plasmid_node(cur))
         cur = cur.parent
-    visible = visible_group_ids(request.user)
+    visible = contributor_group_ids(request.user)
 
     def children(p, depth=0):
         if depth > 6:
@@ -240,7 +240,7 @@ def add_plasmid_actions(viewset_cls):
     @action(detail=True, methods=["post"], url_path="log-event")
     def log_event(self, request, pk=None):
         p = self.get_object()
-        if p.group_id not in writable_group_ids(request.user):
+        if p.group_id not in contributor_group_ids(request.user):
             raise PermissionDenied("You cannot change this plasmid.")
         s = PlasmidEventSerializer(data={**request.data, "plasmid": str(p.id)})
         s.is_valid(raise_exception=True)
@@ -260,7 +260,7 @@ def box_map(request):
     from apps.locations.models import Location
 
     loc = get_object_or_404(Location, pk=request.query_params.get("location"))
-    groups = None if request.user.is_staff else visible_group_ids(request.user)
+    groups = None if request.user.is_staff else contributor_group_ids(request.user)
     items = []
     for s in BioSample.objects.filter(location=loc).select_related("plasmid", "strain"):
         if groups is not None and s.group_id not in groups:

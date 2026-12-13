@@ -23,6 +23,11 @@ import {
   IconCube,
   IconBarcode,
   IconBook2,
+  IconFolders,
+  IconCalendarTime,
+  IconBulb,
+  IconMicroscope,
+  IconShieldCheck,
   IconTool,
   IconFlask2,
   IconBox,
@@ -49,7 +54,6 @@ import {
   IconMap2,
   IconBrush,
   IconSpeakerphone,
-  IconSparkles,
 } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, Suspense, useEffect, useState } from 'react'
@@ -57,15 +61,15 @@ import { NavLink as RouterLink, Outlet, useLocation, useNavigate } from 'react-r
 
 import { logout } from '../api/auth'
 import { api, type InstanceConfig, type Me } from '../api/client'
-import { AssistantFab } from './AssistantCard'
+import { hasResearchAccess, isStudentOnly } from './context'
 import NotificationBell from './NotificationBell'
 import { NewcomerPrompt } from '../pages/LabMaps'
 import CommandPalette from './CommandPalette'
-import { askAssistant, looksLikeQuestion, openFinder } from './assistantBus'
+import { openFinder } from './finderBus'
 import { looksLikeSmiles } from '../chem/smiles'
 
 type Feature = keyof NonNullable<InstanceConfig['features']>
-type Link = { to: string; label: string; icon: ReactNode; exact?: boolean; match?: string[]; feature?: Feature; show?: 'root' }
+type Link = { to: string; label: string; icon: ReactNode; exact?: boolean; match?: string[]; feature?: Feature; show?: 'root' | 'research'; not?: string[] }
 const I = { size: 18, stroke: 1.6 }
 
 const SECTIONS: { title: string; links: Link[] }[] = [
@@ -73,6 +77,16 @@ const SECTIONS: { title: string; links: Link[] }[] = [
     { to: '/', label: 'Home', icon: <IconHome {...I} />, exact: true },
     { to: '/messages', label: 'Messages', icon: <IconMessages {...I} />, feature: 'messages' },
   ] },
+  {
+    title: 'Projects',
+    links: [
+      { to: '/projects/today', label: 'Daily work', icon: <IconCalendarTime {...I} />, show: 'research' },
+      { to: '/projects', label: 'Projects', icon: <IconFolders {...I} />, show: 'research', not: ['/projects/ideas', '/projects/today', '/projects/characterisation', '/projects/training'] },
+      { to: '/projects/ideas', label: 'Ideas', icon: <IconBulb {...I} />, show: 'research' },
+      { to: '/projects/characterisation', label: 'Characterisation', icon: <IconMicroscope {...I} />, show: 'research' },
+      { to: '/projects/training', label: 'Training & safety', icon: <IconShieldCheck {...I} />, show: 'research' },
+    ],
+  },
   {
     title: 'Notebook',
     links: [
@@ -120,6 +134,23 @@ const SECTIONS: { title: string; links: Link[] }[] = [
   },
 ]
 
+/** Research pages (projects, lab books, screening, studio, biology) are hidden from technicians
+ * and IT technicians, who have no research role in any group. Inventory, tools and structure
+ * search stay. */
+const RESEARCH_SECTIONS = new Set(['Projects', 'Notebook', 'Biology'])
+const RESEARCH_LINKS = new Set(['/studio'])
+const NOT_FOR_STUDENTS = new Set(['/eln', '/screening', '/instruments', '/studio', '/viewer', '/bio', '/plates', '/locations', '/import', '/people', '/network', '/safety/cmr', '/instance'])
+const LINK_SECTION = new Map(SECTIONS.flatMap((s) => s.links.map((l) => [l.to, s.title] as const)))
+
+function showLink(l: Link, config: InstanceConfig, me: Me | undefined): boolean {
+  if (l.feature && config.features?.[l.feature] === false) return false
+  if (l.show === 'root' && !(me?.is_staff || me?.capabilities?.includes('root'))) return false
+  const research = l.show === 'research' || RESEARCH_LINKS.has(l.to) || RESEARCH_SECTIONS.has(LINK_SECTION.get(l.to) ?? '')
+  if (research && !hasResearchAccess(me)) return false
+  // students get a simpler menu: their day, projects, lab book, chemicals
+  return !(isStudentOnly(me) && NOT_FOR_STUDENTS.has(l.to))
+}
+
 export default function Layout({ config }: { config: InstanceConfig }) {
   const [opened, { toggle, close }] = useDisclosure()
   const queryClient = useQueryClient()
@@ -143,19 +174,19 @@ export default function Layout({ config }: { config: InstanceConfig }) {
   const isActive = (l: Link) =>
     l.exact
       ? pathname === l.to
-      : pathname === l.to ||
-        pathname.startsWith(l.to + '/') ||
-        (l.match ?? []).some((m) => pathname.startsWith(m))
+      : !(l.not ?? []).some((m) => pathname.startsWith(m)) &&
+        (pathname === l.to ||
+          pathname.startsWith(l.to + '/') ||
+          (l.match ?? []).some((m) => pathname.startsWith(m)))
 
   function search(e: React.FormEvent) {
     e.preventDefault()
     const s = q.trim()
     if (!s) return
-    // Notebook codes (NMT-1, AB-0001) go to the ELN, SMILES to a structure search, questions to the
-    // assistant, everything else to the inventory search.
+    // Notebook codes (NMT-1, AB-0001) go to the ELN, SMILES to a structure search, everything else to
+    // the inventory search.
     if (/^[A-Za-z][A-Za-z0-9]{0,7}-\d{1,6}$/.test(s)) navigate(`/eln?q=${encodeURIComponent(s)}`)
     else if (looksLikeSmiles(s)) navigate(`/inventory?substructure=${encodeURIComponent(s)}`)
-    else if (looksLikeQuestion(s)) askAssistant(s)
     else navigate(`/inventory?q=${encodeURIComponent(s)}`)
     setQ('')
   }
@@ -205,7 +236,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
             <TextInput
               radius="xl"
               leftSection={<IconSearch size={16} stroke={1.6} />}
-              placeholder="Search compounds, CAS, SMILES, codes… or ask a question"
+              placeholder="Search compounds, CAS, SMILES, codes…"
               rightSection={
                 <Group gap={2} wrap="nowrap" pr={4}>
                   <Tooltip label="Search by structure: draw a molecule">
@@ -213,15 +244,10 @@ export default function Layout({ config }: { config: InstanceConfig }) {
                       <IconHexagons size={17} stroke={1.6} />
                     </ActionIcon>
                   </Tooltip>
-                  <Tooltip label="Ask the lab assistant">
-                    <ActionIcon type="button" variant="subtle" color="grape" radius="xl" aria-label="Ask the lab assistant" onClick={() => askAssistant(q)}>
-                      <IconSparkles size={17} stroke={1.6} />
-                    </ActionIcon>
-                  </Tooltip>
                   <span className="ct-kbd" style={{ cursor: 'pointer' }} onClick={() => openFinder({ q })} title="Quick finder">Ctrl K</span>
                 </Group>
               }
-              rightSectionWidth={128}
+              rightSectionWidth={100}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               styles={{ input: { background: '#f5f5f7', border: 'none' } }}
@@ -297,14 +323,14 @@ export default function Layout({ config }: { config: InstanceConfig }) {
       <NewcomerPrompt />
       <AppShell.Navbar p="sm" className="ct-navbar">
         <ScrollArea scrollbarSize={6}>
-          {SECTIONS.map((s) => (
+          {SECTIONS.filter((s) => s.links.some((l) => showLink(l, config, me.data))).map((s) => (
             <Box key={s.title} mb={6}>
               {s.title && (
                 <Text size="11px" fw={600} c="dimmed" mt="md" mb={4} px={10} style={{ letterSpacing: '0.04em', textTransform: 'uppercase' }}>
                   {s.title}
                 </Text>
               )}
-              {s.links.filter((l) => (!l.feature || config.features?.[l.feature] !== false) && (l.show !== 'root' || me.data?.is_staff || me.data?.capabilities?.includes('root'))).map((l) => (
+              {s.links.filter((l) => showLink(l, config, me.data)).map((l) => (
                 <NavLink
                   key={l.to}
                   className="ct-navlink"
@@ -340,7 +366,6 @@ export default function Layout({ config }: { config: InstanceConfig }) {
             <Outlet context={{ config, me: me.data }} />
           </Suspense>
         </Box>
-        <AssistantFab isStaff={!!me.data?.is_staff} />
       </AppShell.Main>
       {/* the phone app: tabs along the bottom of the screen */}
       <Box component="nav" hiddenFrom="sm" className="ct-tabbar ct-noprint" aria-label="Phone tabs">

@@ -51,13 +51,12 @@ def _email(n: Notification) -> None:
         log.exception("Could not email notification %s", n.pk)
 
 
-def group_people(group, minimum: str):
+def group_people(group, *roles: str):
+    """Active people holding one of `roles` in the group."""
     from apps.accounts.models import User
-    from apps.orgs.models import ROLE_RANK, Role
 
-    allowed = [r for r, rank in ROLE_RANK.items() if rank >= ROLE_RANK[Role(minimum)]]
     return User.objects.filter(
-        memberships__group=group, memberships__role__in=allowed, is_active=True
+        memberships__group=group, memberships__role__in=list(roles), is_active=True
     )
 
 
@@ -66,8 +65,7 @@ def digest_for(user) -> list[str]:
     from apps.eln.models import Experiment
     from apps.inventory.models import Container, ContainerStatus
     from apps.orders.models import Order, OrderStatus
-    from apps.orgs.models import Role
-    from apps.orgs.permissions import group_ids_with_role, writable_group_ids
+    from apps.orgs.permissions import pi_group_ids, research_group_ids
 
     today = date.today()
     lines = []
@@ -93,7 +91,7 @@ def digest_for(user) -> list[str]:
             f"{perox.count()} peroxide-former bottle(s) opened over 6 months ago need testing: "
             + ", ".join(c.barcode for c in perox[:5])
         )
-    pi_groups = group_ids_with_role(user, Role.PI)
+    pi_groups = pi_group_ids(user)
     if pi_groups or user.has_capability("order_approver"):
         qs = Order.objects.filter(status=OrderStatus.SUBMITTED)
         if not user.has_capability("order_approver"):
@@ -101,7 +99,7 @@ def digest_for(user) -> list[str]:
         if qs.exists():
             lines.append(f"{qs.count()} reagent order(s) are waiting for your approval.")
     witness = Experiment.objects.filter(
-        signed_at__isnull=False, witnessed_at__isnull=True, group__in=writable_group_ids(user)
+        signed_at__isnull=False, witnessed_at__isnull=True, group__in=research_group_ids(user)
     ).exclude(owner=user)
     if witness.exists():
         lines.append(f"{witness.count()} signed experiment(s) in your groups need a witness.")
@@ -110,6 +108,9 @@ def digest_for(user) -> list[str]:
     )
     if unsigned.exists():
         lines.append(f"{unsigned.count()} of your finished experiments are not signed yet.")
+    from apps.projects.services import digest_lines
+
+    lines += digest_lines(user)
     return lines
 
 

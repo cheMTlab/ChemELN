@@ -19,6 +19,12 @@ const ExperimentPage = lazy(() => import('./pages/eln/ExperimentPage'))
 const PickRound = lazy(() => import('./pages/eln/PickRound'))
 const PhoneHome = lazy(() => import('./pages/PhoneHome'))
 const LabBooks = lazy(() => import('./pages/eln/LabBooks'))
+const Projects = lazy(() => import('./pages/projects/Projects'))
+const TrainingPage = lazy(() => import('./pages/projects/RoleHome').then((m) => ({ default: m.TrainingPage })))
+const CharacterisationQueue = lazy(() => import('./pages/projects/Compounds').then((m) => ({ default: m.CharacterisationQueue })))
+const DailyWork = lazy(() => import('./pages/projects/DailyWork'))
+const IdeasPage = lazy(() => import('./pages/projects/Ideas').then((m) => ({ default: m.IdeasPage })))
+const ProjectPage = lazy(() => import('./pages/projects/Projects').then((m) => ({ default: m.ProjectPage })))
 const LabBookPage = lazy(() => import('./pages/eln/LabBooks').then((m) => ({ default: m.LabBookPage })))
 const Notebook = lazy(() => import('./pages/eln/Notebook'))
 const Import = lazy(() => import('./pages/Import'))
@@ -72,6 +78,12 @@ export default function App() {
         element={loggedIn ? <Layout config={config.data} /> : <Navigate to="/login" replace />}
       >
         <Route index element={<Dashboard />} />
+        <Route path="projects" element={<Projects />} />
+        <Route path="projects/ideas" element={<IdeasPage />} />
+        <Route path="projects/today" element={<DailyWork />} />
+        <Route path="projects/characterisation" element={<CharacterisationQueue />} />
+        <Route path="projects/training" element={<TrainingPage />} />
+        <Route path="projects/:id" element={<ProjectPage />} />
         <Route path="labbooks" element={<LabBooks />} />
         <Route path="labbooks/:id" element={<LabBookPage />} />
         <Route path="eln" element={<Notebook />} />

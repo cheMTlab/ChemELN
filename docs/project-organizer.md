@@ -1,0 +1,209 @@
+# Project Organizer
+
+The Project Organizer follows a group's research projects: who works on what, what to do
+today, which compounds still need data, and how far along each project is, as a percentage.
+It is built on the lab books, the comp-chem studio, the instruments and the inventory, so the
+data are entered once.
+
+It comes from **Lab Organizer**, a personal app; here it is shared by the group and follows
+each person's role. The design and the decisions behind it are in
+[Project Organizer: design](roadmap/project-organizer-design.md).
+
+## Who sees what
+
+| | PI | PostDoc / PhD | Student | Technician | IT technician |
+|---|---|---|---|---|---|
+| Projects of the group | all, and changes them | all (read) | only theirs | | |
+| Write in a project (ideas, tasks, compounds…) | ✓ | where the PI assigned them | their tasks, their proposals | | |
+| Give work to | anyone on the project | themselves and the students of their projects | nobody (they propose) | | |
+| First page | overview of every open project | their day, projects, ideas, characterisation queue | their day, tasks, training | inventory | people |
+
+The PI assigns people to a project under **Projects → a project → People**. A student can have a
+**supervisor** there, a PhD or PostDoc of the same project, who gives them work and approves
+their procedures. See also [People & permissions](permissions.md).
+
+## Projects and progress
+**Projects** lists the projects with their percentage and their health. A project page has tabs:
+- Overview
+- Tasks
+- Ideas
+- Compounds
+- SI
+- Route
+- Scope
+- Literature
+- Milestones & samples
+
+**The percentage** is a weighted mean, as in Lab Organizer:
+- tasks, in hours done of all hours (weight 3);
+- compounds complete for the journal (weight 2);
+- papers read (weight 1);
+- milestones and steps of the synthetic route, both weight 0 until the PI turns them on under
+  **Settings**.
+
+A part with nothing in it does not count. The PI can also set the percentage by hand, with a
+note: the computed value stays visible next to it.
+
+**Health** is the first of these that applies:
+- Completed or On hold;
+- Past deadline;
+- *N* overdue;
+- No activity for 14 days or more;
+- Tight (the hours left will not fit before the deadline);
+- On track.
+
+Badges also warn about accepted ideas never started and characterisation requests waiting for
+more than a week.
+
+The **Overview** also has:
+- the trend of the percentage, with one point a day;
+- the screening campaigns of the project, with the best condition found so far;
+- **Weekly report**: per person, what was done, what failed and what comes next, plus the new
+  compounds. It is ready to copy into the group-meeting slides.
+
+## Ideas
+The **Ideas** tab and the **Ideas** page are a board with three columns:
+- new and under discussion;
+- accepted and in progress;
+- done, failed, parked or rejected.
+
+An idea has:
+- a kind: synthesis, computational, characterisation, analysis, literature or other;
+- a text;
+- optionally a structure (drawn or SMILES), DOIs, a priority and a due date.
+
+**Work goes down, proposals go up.**
+- You can hand an idea, as work, only to someone you may give work to.
+- Anyone can send a proposal upward.
+- Whoever could give the work decides on it: Accept, Park, or Reject. Reject needs a reason.
+- Rejected and failed ideas stay on the board, with their reason or outcome.
+- The first comment on a new idea opens the discussion.
+- The people involved are notified at each step.
+
+**When an idea is accepted**, CheMTlab creates what it stands for:
+- **synthesis**: a *planned* experiment in the lab book of whoever does it, with the structure,
+  the references and the template if one was chosen. The safety check runs on it.
+- **computational**: a calculation ready in the studio. It starts only when you press
+  **Start calculation**.
+- **characterisation**: a request in the characterisation queue.
+- **always**: a task, with the usual duration of its kind.
+
+The idea then follows what it created: it goes to in progress when the experiment starts, and to
+done or failed with its result (yield, energy, file) when it ends.
+
+## Tasks and Daily work
+Tasks are added in the project's **Tasks** tab.
+- The kind is guessed from the title, as Lab Organizer did ("Column of crude 3" →
+  purification), and gives the usual duration. Kinds and durations are under
+  **Daily work → ⚙**: the PI sets the group's, and anyone can add their own.
+- A task can wait for others: **After**.
+- ★ marks a task that must be done today.
+
+**Daily work** plans your day from the tasks of all your projects:
+- **Priority** comes from Lab Organizer: priority, due date, the ★, how long the task has been
+  waiting, and the project's deadline.
+- **Filling the day**: the plan takes the most important tasks that fit into your hours.
+  Reactions come first, so they run while you work; desk work comes last.
+- **Hands-on time only**: a reaction, a calculation or a drying takes only its hands-on time. A
+  16 h reaction is not a 16 h task.
+- **Meetings and seminars** are left free. Add yours under ⚙; the PI adds the group's.
+- **Waiting tasks**: a task that waits for another comes after it, for example a work-up after
+  its reaction.
+- **Overnight**: a reaction that cannot finish today is suggested at the end of the day.
+- **Re-plan** plans the rest of the day from now. A **pinned** task stays where it is; ✕ takes a
+  task out of today. Unfinished tasks come back the next day.
+- **Reagents**: for a synthesis, *reagents* tells you what is in stock. Something missing can
+  become a **draft order**, which you complete and submit on the Orders page.
+
+Daily work is on the phone too: from Home, or with the PWA's *Daily work* shortcut.
+
+## Compounds, characterisation and the SI
+**Compounds** is the project's register:
+- **Add products from experiments** puts each product of the project's experiments in it, once
+  per structure.
+- Number the compounds as in the paper (1, 2a…) and move them up or down. **Renumber** numbers
+  them 1, 2, 3… in the order shown.
+- Say whether each compound is new or known.
+- Search by substructure or formula.
+
+**The checklist** follows the project's journal, chosen by the PI under **SI**. The built-in
+profiles were read from each journal's author guidelines (the date is shown):
+- *J. Org. Chem.* and *Org. Lett.*
+- *Angewandte* and *Chem. Eur. J.*
+- *Org. Biomol. Chem.* and *Chem. Sci.*
+- *Nature Chemistry*
+
+Journals change their rules, so check before submitting. For each compound the checklist shows:
+- what is missing (¹H, ¹³C, HRMS or elemental analysis, melting point for solids, rotation and
+  ee for enantioenriched compounds…);
+- whether HRMS is within the tolerance (in ppm or m/z) and elemental analysis within ±0.4%;
+- spectra without a linked file;
+- warnings when the ¹H integrations or ¹³C signals do not match the formula.
+
+**Request data** asks for techniques on a compound. Each request becomes a task for whoever
+measures it and appears in their **Characterisation** queue. A request closes itself when the
+instrument agent sends a file named with the experiment code and the technique, for example
+`AB-12_13C.jdx`. When the file name is not clear, the request waits for **Confirm file**.
+
+**SI** compiles the Supporting Information:
+- general information (your text, plus the NMR frequencies and solvents taken from the data);
+- general procedures (GP A, GP B…: each written from one experiment and chosen per compound);
+- every compound in number order, in the same journal style as the experiment page;
+- the copies of the spectra.
+
+It exports to **Word** (with the spectra drawn from their data files), **LaTeX** and
+**Markdown**. Before exporting, it lists what is still missing.
+
+## More for organic chemists
+- **Route**: the synthetic route as a tree, from the target down to the starting materials. Each
+  step has a status (to try, tried, works, optimised, scaled up), the experiments that made it
+  and the best yield.
+- **Scope**: the substrate table with yield, ee, dr and status. An empty entry becomes a task or
+  an idea in one click.
+- **Literature**: DOIs and titles, to read / read / key. Nothing is looked up online.
+- **Milestones & samples**:
+  - The PI's milestones. A *manuscript* milestone shows how ready the SI data are.
+  - Samples sent to collaborators (X-ray, biology, external measurements), with a reminder in
+    your daily e-mail.
+- **Supervised students**: a student with a supervisor cannot start a planned experiment until
+  the supervisor (or the PI) approves the procedure. Supervisors see *Procedures to approve*
+  on their Home.
+- **Training & safety**: the PI's checklist for new people. Students tick what they have done,
+  and the supervisor signs it off.
+
+## Coming from Lab Organizer
+Download Lab Organizer's `data.json` from its private GitHub repository, then:
+- **a PI**: import it for anyone in the group;
+- **anyone else**: import it into projects that already exist (the PI creates projects).
+
+```
+python manage.py import_lab_organizer data.json --group "Synthesis Lab" --user you@uni.edu --dry-run
+```
+
+There is also an API, `POST /api/organizer/import-lab-organizer/`, which takes the file, the
+group, the person and `dry_run`.
+
+**What comes across:**
+- projects, with their colour, goal and deadline;
+- tasks, with hours, due date, priority, ★ and done date;
+- ideas, in their state;
+- compounds, with their code and data (as notes; link them to the product rows to use them in
+  the SI);
+- papers;
+- collaborators;
+- the log and links;
+- your working day and activity kinds.
+
+**What does not:** files (spectra and structure pictures are not in `data.json`), and the saved
+plans of past days.
+
+**Running it again** adds nothing twice. `--dry-run` only reports.
+
+## For administrators
+- **Moving to the new roles**: `python manage.py roles_report` lists who to check after the
+  upgrade, for example former group admins (now IT technicians) and PostDocs who were moved to
+  PhD.
+- **Daily snapshots**: the Celery beat task `projects.snapshot_progress` takes them for the
+  trend chart. Without Celery, run it from cron.
+- **Time zone**: set the institution's time zone (`TIME_ZONE`). *Re-plan from now* and the date
+  of "today" use it.

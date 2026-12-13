@@ -15,7 +15,7 @@ from apps.chemistry.common_names import common_name
 from apps.chemistry.models import Compound
 from apps.inventory.models import Container, ContainerEvent, EventKind
 from apps.orgs.models import Role
-from apps.orgs.permissions import has_group_role
+from apps.orgs.permissions import can_read_research
 
 from .models import ComponentRole, Experiment, ReactionComponent, Signature, SignatureKind
 
@@ -652,8 +652,8 @@ def witness(experiment: Experiment, user, meaning: str = "") -> Signature:
         raise ElnError("Already witnessed.")
     if user.id == experiment.owner_id:
         raise ElnError("You cannot witness your own experiment.")
-    if not has_group_role(user, experiment.group, Role.MEMBER):
-        raise ElnError("Witnesses must be members of the experiment's group.")
+    if not can_read_research(user, experiment.group):
+        raise ElnError("Witnesses must be a PI, PostDoc or PhD of the experiment's group.")
     sig = _append_signature(
         experiment,
         SignatureKind.WITNESS,
@@ -702,3 +702,18 @@ def verify_ledger() -> dict:
             return {"intact": False, "broken_at": s.seq}
         prev = s.hash
     return {"intact": True, "length": Signature.objects.count()}
+
+
+def apply_template(exp: Experiment) -> None:
+    """Fill a new experiment from its template: aim, procedure and reaction rows."""
+    tpl = exp.template
+    if not tpl:
+        return
+    exp.aim = exp.aim or tpl.aim
+    exp.procedure = exp.procedure or tpl.procedure
+    exp.save()
+    keep = {"role", "name", "smiles", "mw", "density", "equivalents", "molarity"}
+    for i, row in enumerate(tpl.components or []):
+        ReactionComponent.objects.create(
+            experiment=exp, position=i + 1, **{k: v for k, v in row.items() if k in keep}
+        )

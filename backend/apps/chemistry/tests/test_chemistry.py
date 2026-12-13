@@ -99,9 +99,9 @@ def test_duplicate_structure_is_rejected(api, contributor, compound):
     assert res.json()["existing_id"] == [str(existing.id)]
 
 
-def test_viewer_only_user_cannot_create(api, make_user, member_of):
+def test_it_technician_cannot_create(api, make_user, member_of):
     viewer = make_user("viewer@example.org")
-    member_of(viewer, "viewer")
+    member_of(viewer, "it")
     api.force_authenticate(viewer)
     assert api.post("/api/compounds/", {"name": "X"}, format="json").status_code == 403
     assert api.get("/api/compounds/").status_code == 200
