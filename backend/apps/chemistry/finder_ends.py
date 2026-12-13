@@ -192,15 +192,41 @@ def after_end(job: ComputeJob) -> None:
         # bonds the complex should not have yet: those the scan forms (apart at its start)
         sym0, pos0 = reactpath.parse_xyz(job.input_xyz)
         formed = [p for p in bonds if _formed(sym, pos, *p) and not _formed(sym0, pos0, *p)]
-        if formed:
+        far = None if formed == [] or o.get("far_of") else pushed_apart(job.input_xyz, formed)
+        if far:
+            # the start may lie inside the bond's pull: once more from FAR_PUSH Å further apart,
+            # where a loose (van der Waals) complex can be a minimum of its own
+            job.options = {**o, "role": "rc_bonded"}
+            job.results = {
+                **(job.results or {}),
+                "finder_note": "Optimised freely, the complex formed the picked bond; it is "
+                f"optimised again from {FAR_PUSH:.1f} Å further apart.",
+            }
+            job.save(update_fields=["options", "results"])
+            start_end(
+                job.user,
+                job.title,
+                _base(o),
+                "rc_opt",
+                far,
+                bonds,
+                o.get("end_of", ""),
+                extra={"far_of": str(job.id), "held_from": job.input_xyz},
+            )
+        elif formed:
+            if o.get("held_from"):
+                # held from the scan's first point, not from the pushed-apart start
+                sym0, pos0 = reactpath.parse_xyz(o["held_from"])
             held = [
                 {"atoms": list(p), "value": round(math.dist(pos0[p[0]], pos0[p[1]]), 3)}
                 for p in bonds
             ]
             note = (
-                "Optimised freely, the complex formed the picked bond (no barrier keeps it "
-                "apart at this level), so it was optimised again with the picked bonds held at "
-                "their starting length."
+                "Optimised freely, the complex formed the picked bond"
+                + (f", also from {FAR_PUSH:.1f} Å further apart" if o.get("far_of") else "")
+                + ": no complex is a minimum at this level (nothing keeps the molecules apart), "
+                "so it was optimised again with the picked bonds held at their starting length. "
+                "The held structure is not a minimum: read barriers from the separated reactants."
             )
             job.results = {**(job.results or {}), "finder_note": note}
             job.save(update_fields=["results"])
@@ -209,7 +235,7 @@ def after_end(job: ComputeJob) -> None:
                 job.title,
                 _base(o),
                 "rc_held",
-                job.input_xyz,
+                o.get("held_from") or job.input_xyz,
                 bonds,
                 o.get("end_of", ""),
                 extra={"held_of": str(job.id), "constraints": held},
@@ -225,6 +251,39 @@ def after_end(job: ComputeJob) -> None:
             }
             job.save(update_fields=["results"])
         start_fragments(job, sym, pos)
+
+
+FAR_PUSH = 1.0  # Å: how much further apart a bonded complex is optimised once more
+
+
+def pushed_apart(xyz: str, formed: list[list[int]], delta: float = FAR_PUSH) -> str:
+    """The structure with the molecule of each formed bond's second atom moved `delta` Å
+    further away along the bond ("" when the two atoms are in the same molecule)."""
+    sym, pos = reactpath.parse_xyz(xyz)
+    frags = reactpath.fragments(sym, pos)
+    where = {i: k for k, f in enumerate(frags) for i in f}
+    moved: dict[int, list[float]] = {}
+    for a, b in formed:
+        if where[a] == where[b]:
+            return ""
+        d = [pos[b][i] - pos[a][i] for i in range(3)]
+        n = math.sqrt(sum(x * x for x in d)) or 1.0
+        acc = moved.setdefault(where[b], [0.0, 0.0, 0.0])
+        for i in range(3):
+            acc[i] += d[i] / n
+    if not moved:
+        return ""
+    new = [list(p) for p in pos]
+    for k, v in moved.items():
+        n = math.sqrt(sum(x * x for x in v)) or 1.0
+        for i in frags[k]:
+            for c in range(3):
+                new[i][c] += delta * v[c] / n
+    lines = [str(len(sym)), "pushed apart"]
+    lines += [
+        f"{s:<2} {x:>12.6f} {y:>12.6f} {z:>12.6f}" for s, (x, y, z) in zip(sym, new, strict=True)
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def electrons(sym: list[str], charge: int) -> int:
