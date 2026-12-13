@@ -116,6 +116,8 @@ def main() -> None:
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--methods", nargs="*", default=["gfn2", "gfn1"])
     ap.add_argument("--no-rescore", action="store_true")
+    # help a slow worker: take worker K's share from the end, skipping what K has written
+    ap.add_argument("--help-worker", type=int)
     a = ap.parse_args()
     scratch = Path(a.scratch)
     setup(scratch, a.worker, a.of, Path(a.backend))
@@ -135,15 +137,23 @@ def main() -> None:
     if a.only:
         cases = [c for c in cases if any(o.lower() in c["name"].lower() for o in a.only)]
     work = [(c, m) for c in cases for m in a.methods]
-    work = [w for k, w in enumerate(work) if k % a.of == a.worker]
+    share = a.worker if a.help_worker is None else a.help_worker
+    work = [w for k, w in enumerate(work) if k % a.of == share]
+    if a.help_worker is not None:
+        work.reverse()
     out = scratch / f"twenty-{a.worker}.jsonl"
-    done = set()
-    if out.exists():  # resume: skip what is already there
-        for line in out.read_text(encoding="utf-8").splitlines():
-            d = json.loads(line)
-            done.add((d["name"], d.get("method")))
+
+    def finished() -> set:
+        done = set()
+        for f in {out, scratch / f"twenty-{share}.jsonl"}:
+            if f.exists():  # resume: skip what is already there
+                for line in f.read_text(encoding="utf-8").splitlines():
+                    d = json.loads(line)
+                    done.add((d["name"], d.get("method")))
+        return done
+
     for c, method in work:
-        if (c["name"], method) in done:
+        if (c["name"], method) in finished():
             continue
         case = {**c, "method": method}
         t0 = time.time()

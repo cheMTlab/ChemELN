@@ -3,7 +3,8 @@
 
 Barriers in kcal/mol, measured from the reaction complex (ΔE‡) unless a reference is measured
 from the separated reactants ("overall"). Columns: the search at GFN2-xTB and at GFN1-xTB (each
-its own geometries), then OMNI-P3x and g-xTB single points on the GFN2 geometries.
+its own geometries), then OMNI-P3x and g-xTB single points on the GFN2 geometries. ✗: that
+search did not pass its checks (wrong TS, no profile): no barrier, left out of the errors.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from analyse import problems
+from cases_more import REFS
 
 
 def load(d: Path, pattern: str) -> list[dict]:
@@ -42,7 +44,7 @@ def ref_mid(r: dict | None) -> float | None:
 
 
 def fmt(x) -> str:
-    return "" if x is None else f"{x:.1f}"
+    return "" if x is None else x if isinstance(x, str) else f"{x:.1f}"
 
 
 def barriers(rows: list[dict]) -> list[str]:
@@ -65,16 +67,25 @@ def barriers(rows: list[dict]) -> list[str]:
         for name in cats[cat]:
             m = by[name]
             g2, g1 = m.get("gfn2") or {}, m.get("gfn1") or {}
-            ref = g2.get("ref") or g1.get("ref")
+            ref = g2.get("ref") or g1.get("ref") or REFS.get(name)
             key = "overall" if ref and "overall" in ref else "barrier"
             f2, f1 = g2.get("first") or {}, g1.get("first") or {}
             rs = g2.get("rescore") or {}
+            if (g2 or g1).get("family") == "rotation":  # a scan only: its highest point
+                key = "scan_barrier"
             vals = {
                 "gfn2": f2.get(key),
                 "gfn1": f1.get(key),
                 "omnip3x": (rs.get("omnip3x") or {}).get(key),
                 "gxtb": (rs.get("gxtb") or {}).get(key),
             }
+            bad = {"gfn2": bool(g2) and bool(problems(g2)), "gfn1": bool(g1) and bool(problems(g1))}
+            if bad["gfn2"]:  # the re-scored structures are the GFN2 search's: wrong TS, no barrier
+                vals["omnip3x"] = vals["gxtb"] = None
+            if bad["gfn2"]:
+                vals["gfn2"] = None
+            if bad["gfn1"]:
+                vals["gfn1"] = None
             mid = ref_mid(ref)
             for k, v in vals.items():
                 if v is not None and mid is not None:
@@ -91,7 +102,9 @@ def barriers(rows: list[dict]) -> list[str]:
                     passed += 1
                 else:
                     notes.append(f"{meth}: {p[0][:90]}")
-            result = "; ".join(notes) or "TS found and checked (both)"
+            done = "scan barrier (both)" if key == "scan_barrier" else "TS found and checked (both)"
+            result = "; ".join(notes) or done
+            vals = {k: ("✗" if v is None and bad.get(k) else v) for k, v in vals.items()}
             lines.append(
                 f"| {name} | {fmt(vals['gfn2'])} | {fmt(vals['gfn1'])} | {fmt(vals['omnip3x'])} "
                 f"| {fmt(vals['gxtb'])} | {ref_text(ref)} | {result} |"
@@ -188,6 +201,7 @@ def main() -> None:
     out = ["# Twenty-category benchmark\n", "## Barriers (Find a TS)\n"]
     out += barriers(load(d, "twenty-*.jsonl"))
     out += ["\n## Properties\n"] + props(load(d, "props*.jsonl"))
+    sys.stdout.reconfigure(encoding="utf-8")
     print("\n".join(out))
 
 

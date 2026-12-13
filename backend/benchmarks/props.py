@@ -301,7 +301,8 @@ def run_item(api, it: dict) -> dict:
         if r.status_code != 201:
             return {"error": f"POST {r.status_code}: {r.content[:300]!r}"}
         d = wait_results(api, f"/api/chem/photoredox/{r.json()['workflow']}/")
-        return {k: d.get(k) for k in ("e_ox", "e_red", "e_t", "e_ox_excited", "e_red_excited")}
+        out = {k: d.get(k) for k in ("e_ox", "e_red", "e_t", "e_ox_excited", "e_red_excited")}
+        return out
     if cat.startswith("15."):
         mol = compchem.read_any(it["smiles"])[0]
         sites = [s for s in descriptors.sites(mol) if s["kind"] == it["kind"]]
@@ -318,11 +319,16 @@ def run_item(api, it: dict) -> dict:
         return {"pka": d.get("pka"), "warning": d.get("warning"), "site": site["what"],
                 "ref_used": site["ref_pka"]}  # fmt: skip
     if cat.startswith("20."):
-        mol = compchem.read_any(it["smiles"])[0]
+        # a 3D structure with its hydrogens, so the bond is given by atom numbers as on the page
+        from rdkit import Chem
+        from rdkit.Chem import AllChem
+
+        mol = Chem.AddHs(Chem.MolFromSmiles(it["smiles"]))
+        AllChem.EmbedMolecule(mol, randomSeed=7)
         a = mol.GetAtomWithIdx(it["atom"])
         h = next(n.GetIdx() for n in a.GetNeighbors() if n.GetSymbol() == "H")
-        r = api.post("/api/chem/bde/", {"structure": it["smiles"], "bonds": [[it["atom"], h]],
-                     "title": it["name"]}, format="json")  # fmt: skip
+        r = api.post("/api/chem/bde/", {"structure": Chem.MolToMolBlock(mol),
+                     "bonds": [[it["atom"], h]], "title": it["name"]}, format="json")  # fmt: skip
         if r.status_code != 201:
             return {"error": f"POST {r.status_code}: {r.content[:300]!r}"}
         d = wait_results(api, f"/api/chem/bde/{r.json()['workflow']}/")
@@ -338,7 +344,10 @@ def run_item(api, it: dict) -> dict:
         if r.status_code != 201:
             return {"error": f"POST {r.status_code}: {r.content[:300]!r}"}
         body = r.json()
-        ids = body.get("jobs") or [j["id"] for j in body.get("steps", [])] or []
+        # the workflow's jobs, as a list (or under "jobs" / "steps")
+        if isinstance(body, dict):
+            body = body.get("jobs") or body.get("steps") or []
+        ids = [j["id"] if isinstance(j, dict) else j for j in body]
         jobs = ComputeJob.objects.filter(id__in=ids) if ids else ComputeJob.objects.none()
         out = []
         for j in jobs:
@@ -349,7 +358,7 @@ def run_item(api, it: dict) -> dict:
                 "s1_ev": res.get("s1_ev"), "opt_steps": res.get("opt_steps"),
                 "uncertain": res.get("uncertain"),
             })  # fmt: skip
-        return {"jobs": out, "response_keys": sorted(body)}
+        return {"jobs": out}
     return {"error": "unknown item"}
 
 

@@ -250,6 +250,31 @@ MORE: list[dict] = [
 
 # references for cases already in cases.py
 REFS: dict[str, dict] = {
+    # rotations: experimental (or high-level) barriers, textbook values
+    "Rotation ethane": {"value": 2.9, "kind": "experiment", "source": "textbook value (unchecked)"},
+    "Rotation butane C2-C3": {
+        "low": 4.5,
+        "high": 6.0,
+        "kind": "syn barrier",
+        "source": "experiment / CCSD(T) estimates (unchecked)",
+    },  # fmt: skip
+    "Rotation biphenyl": {
+        "value": 2.0,
+        "kind": "0° and 90° barriers both about 2",
+        "source": "CCSD(T) (unchecked)",
+    },  # fmt: skip
+    "Rotation formamide": {
+        "low": 16.0,
+        "high": 18.0,
+        "kind": "C-N rotation",
+        "source": "experiment (unchecked)",
+    },  # fmt: skip
+    "Rotation DMF amide": {
+        "low": 20.5,
+        "high": 21.0,
+        "kind": "ΔG‡, NMR",
+        "source": "experiment (unchecked)",
+    },  # fmt: skip
     "[4+2] butadiene + ethylene": {
         "value": 22.9,
         "kind": "ΔE‡, CBS-QB3 (experiment: ΔH‡ about 23.5-25.8)",

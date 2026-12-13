@@ -26,6 +26,10 @@ def problems(d: dict) -> list[str]:
         # the 2D map's lowest path never rises: the search ends with "no barrier", a result
         # (singlet dihalocarbenes and triplet carbenes adding to an alkene at GFN2-xTB)
         return []
+    if d.get("family") == "rotation" and f.get("complete") and not f.get("failed"):
+        # a rotation is a relaxed dihedral scan: its barrier is the scan's highest point,
+        # there is no TS optimisation or frequency job to check
+        return [] if f.get("scan_barrier") is not None else ["no scan barrier"]
     if not f.get("complete"):
         out.append("did not finish")
     for x in f.get("failed") or []:
