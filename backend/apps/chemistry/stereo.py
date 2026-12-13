@@ -377,6 +377,44 @@ def check_geometry(xyz: str, smiles: str, charge: int = 0, keep: list | None = N
     return _verdict(changes + conf_changes)
 
 
+def changes_3d(xyz_a: str, xyz_b: str, charge: int = 0, skip: set[int] | None = None) -> list[str]:
+    """E/Z and R/S that changed between two geometries of the same molecule (same atoms, same
+    order; bonds read from the first), e.g. a double bond that turned while a structure was
+    optimised. Elements touching `skip` (atoms of the bonds a search changes) are left out."""
+    from rdkit import Geometry
+    from rdkit.Chem import rdDetermineBonds
+
+    skip = skip or set()
+    try:
+        m = Chem.MolFromXYZBlock(xyz_a)
+        rdDetermineBonds.DetermineBonds(m, charge=charge)
+        mb = Chem.Mol(m)
+        lines = xyz_b.strip().splitlines()[2:]
+        conf = mb.GetConformer()
+        for i, ln in enumerate(lines[: mb.GetNumAtoms()]):
+            x, y, z = (float(v) for v in ln.split()[1:4])
+            conf.SetAtomPosition(i, Geometry.Point3D(x, y, z))
+        for x in (m, mb):
+            Chem.AssignStereochemistryFrom3D(x)
+        a_at, a_bd = _labels(m)
+        b_at, b_bd = _labels(mb)
+    except Exception:  # noqa: BLE001 - unusual bonding: no verdict
+        return []
+    sym = lambda i: f"{m.GetAtomWithIdx(i).GetSymbol()}{i + 1}"  # noqa: E731
+    out = []
+    for i, lab in a_at.items():
+        if i not in skip and b_at.get(i) != lab:
+            out.append(f"{sym(i)}: {lab} → {b_at.get(i) or '?'}")
+    for bi, lab in a_bd.items():
+        b = m.GetBondWithIdx(bi)
+        i, j = sorted((b.GetBeginAtomIdx(), b.GetEndAtomIdx()))
+        if i in skip or j in skip:
+            continue
+        if b_bd.get(bi) != lab:
+            out.append(f"{sym(i)}={sym(j)}: {lab} → {b_bd.get(bi) or '?'}")
+    return out
+
+
 def geometry_report(mol: Chem.Mol, mol3d: Chem.Mol) -> list[dict]:
     """Every stereo element of the drawing, measured again on its 3D geometry (same atom order,
     hydrogens appended): what was drawn, what the 3D structure has, and whether they agree."""

@@ -347,6 +347,8 @@ An atom may be in more than one bond, which is what carbenes, nitrenes and other
 | 1,2-shift / rearrangement | migrating atom···new partner (forms), migrating atom–old partner (breaks) |
 | C–H insertion (carbene) | carbene C···C, carbene C···H (the same carbene atom twice) |
 
+**Forms or breaks.** Each picked bond is labelled and coloured from the distances: a bond that is there now **breaks** (orange), one that is not **forms** (blue). This is right almost always, but not for a bond that is long now and should still break (a stretched bond in a complex), or a short contact that should form. Tap the label of a bond to switch it: it then says *(switched)*, the scan runs that bond the other way (to +1.6 Å when it breaks, to its bond length when it forms), and the checks, the automatic retries and **Search again with these bonds held** all follow your choice. The same works in Edit and re-run.
+
 ### Search settings
 Two settings on the last step (and in Edit and re-run), remembered between searches:
 - **Search depth.**
@@ -369,6 +371,20 @@ For photochemistry that runs on S₁ (for example when the triplet biradical is 
 - Frequencies (for the TS check and ΔG) come from a numerical S₁ Hessian, because the program's own Hessian falls back to S₀. That takes 6 × atoms S₁ gradients per structure: allow several minutes for each one, and expect the TS search to be slower than on S₀ (the Hessian is computed once and then updated).
 - At every structure S₀ is also computed. If S₁ comes within 0.05 eV of S₀, the calculation has fallen back to the ground state (near a conical intersection, or HOMO→LUMO is not the lowest excitation): it stops and says so.
 - The energies in the profile are S₁ energies. The S₁ setting is kept in Edit and re-run and in the next step.
+
+### The S₀/T₁ crossing (MECP)
+A triplet (a carbene, a biradical, a ketone in its T₁ state) goes on as a singlet only after intersystem crossing. The crossing happens near the **minimum-energy crossing point (MECP)**: the lowest point where the singlet (S₀) and the triplet (T₁) have the same energy. For one molecule drawn as a triplet (multiplicity 3), **Find the S₀/T₁ crossing (MECP)** is one of the ways to search:
+1. the triplet is optimised with frequencies (the **T₁ minimum**);
+2. from there, the crossing: at each step both states' energies and gradients are computed with xtb at the same geometry, and the structure moves along Harvey's effective gradient (the energy gap is closed along the difference of the two gradients; the energy is minimised along the seam, with the part along that difference projected out). It ends when the gap is below 0.03 kcal/mol and the forces along the seam are below the usual thresholds;
+3. the singlet is optimised with frequencies from the crossing (**S₀ after the crossing**), to show where the molecule goes next.
+
+The result gives both energies at the crossing, the gap and the number of steps, and adds the crossing (as a barrier-like point) and the singlet to the energy profile.
+
+On any finished search that runs on the triplet (for example the first bond of a photochemical [2+2] or Paternò–Büchi reaction), the same crossing is offered from the product (the triplet biradical) or the start.
+- **Singlet electronic temperature.** The triplet is open shell (spin-polarised, GFN2-xTB with tblite). A closed-shell singlet describes a singlet biradical badly. A higher electronic temperature for S₀ (500 to 1000 K, Fermi smearing) spreads its electrons over the frontier orbitals and gives an open-shell-like singlet. 300 K is the closed-shell singlet. Use 1000 K for a biradical, and try a higher temperature if the crossing does not converge.
+- **Spin–orbit coupling** is not computed (xtb has none). The MECP is where the crossing is most likely, not its rate.
+- **CREST has no MECP mode.** This search uses xtb directly, with its own optimiser.
+- Validated on methylene (CH₂): the crossing converges in 8 steps with a gap of 0.001 kcal/mol and an HCH angle of 96°, between the singlet's and the triplet's.
 
 ### Energy scheme from your calculations
 At the bottom of the page, **Energy scheme from your calculations** draws a diagram from finished calculations you pick (opt + freq, TS, optimisation or single point), up to 12, in reaction order:
@@ -494,6 +510,29 @@ It adapts to what the intermediate is:
 The form opens ready to pick bonds: tap two atoms for each bond that forms or breaks next, then **Start the next search**. Choosing "Product found (next step)" by hand in Edit and re-run also clears the old bonds, so you pick the new ones.
 
 The new search has its own scan, TS and profile, starting from the intermediate. The same button is offered on any finished search ("A further step?") for a product that reacts on.
+
+**The bonds of the steps before stay made.** The bonds an earlier step formed or broke are held through the next scan (they are listed in the form). Without this, a stepwise closure from an intermediate could undo the first step instead (the intermediate falls back apart to the reactants).
+
+**From a triplet biradical (photochemistry).** When the intermediate is a triplet biradical in one piece (the 1,4-biradical of a Paternò–Büchi or photo [2+2] reaction), the ring can only close on the singlet, after intersystem crossing. The form then says so, names the two radical centres and starts the next step:
+- as a **singlet** (multiplicity 1);
+- with a **singlet electronic temperature of 1000 K** (see the crossing above), so the singlet biradical is described as open shell instead of falling apart as a closed-shell structure;
+- with the first step's bond held.
+
+Use **Find the S₀/T₁ crossing** on the triplet search for where the crossing itself lies.
+
+### Structures that change their bonds when optimised
+The complex and the product are optimised freely. When that changes bonds you did not pick (a complex whose partners bond, a biradical that falls back apart, a ring that opens), the free structure is not the one the scan describes:
+- **the start or complex**: it is optimised again with those bonds (and the picked ones) held as they were, and the card says which bonds changed and that they are held;
+- **the product**: when it loses a picked bond, or a bond an earlier step made, it is optimised again with those bonds held as at the end of the scan, labelled *(held)*. The free structure stays in the list as *product, bonded*. A product that only splits into molecules (a leaving group goes) is normal and is not held.
+
+**E/Z and R/S.** The 3D start keeps the configuration you drew: double bonds keep their E/Z while drawn conformations (s-cis, s-trans) are imposed, and a conformer whose E/Z or R/S changed is not used. If the optimisation of the start still changes a configuration (away from the bonds that react), the start card says which one (for example *C3=C4: Z → E*).
+
+### Several TS attempts, soft modes and the IRC check
+A thorough search can end with several TS attempts with exactly one imaginary mode each, for example the first one set aside because its mode did not move the picked bonds, and the next one accepted.
+- When there is more than one, a **TS attempts** selector appears above the structures. Each is listed with its code, imaginary frequency, whether the mode is off the picked bonds, its IRC check and its energy relative to the one in use. Choose one: the TS card, the energy profile and the barrier use it, and the choice is saved with the search.
+- **An attempt with one imaginary mode is never thrown away.** If it was set aside and no better one comes, it is still used (its energy goes into the profile), with a warning. When the mode is soft (below 100i cm⁻¹), the warning reads: *Only a soft imaginary mode was found (23i cm⁻¹). This may be a low-barrier TS or a conformational saddle point: use it with care.*
+- **The IRC check always runs**, on every attempt with one imaginary mode, also on those set aside. It is a check only: it flags, and never rejects a TS.
+
 
 ## Exporting
 - **Charts** (profiles, plots): *Export* gives the numbers as CSV (every energy type for profiles) or the picture as PNG or SVG.
