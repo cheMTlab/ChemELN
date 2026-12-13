@@ -21,7 +21,7 @@ from rdkit import Chem
 from . import reactpath
 from .models import ComputeJob, Mechanism
 
-END_ROLES = ("rc_opt", "rc_held", "pc_opt", "pc_frag")
+END_ROLES = ("rc_opt", "rc_held", "pc_opt", "pc_held", "pc_frag")
 
 
 def _chain(user, specs, title, base):
@@ -182,6 +182,24 @@ def start_end(user, title, base, role, xyz, bonds, end_of, edited=False, extra=N
 # --- when an end finishes -------------------------------------------------------------------
 
 
+def _names(sym, pairs) -> str:
+    return ", ".join(f"{sym[a]}{a + 1}–{sym[b]}{b + 1}" for a, b in pairs)
+
+
+def _held_at(xyz: str, pairs) -> list[dict]:
+    _sym, pos = reactpath.parse_xyz(xyz)
+    return [{"atoms": list(p), "value": round(math.dist(pos[p[0]], pos[p[1]]), 3)} for p in pairs]
+
+
+def _merge(*groups) -> list[list[int]]:
+    out: list[list[int]] = []
+    for g in groups:
+        for p in g:
+            if sorted(p) not in [sorted(q) for q in out]:
+                out.append(list(p))
+    return out
+
+
 def after_end(job: ComputeJob) -> None:
     o = job.options or {}
     role = o.get("role")
@@ -189,12 +207,35 @@ def after_end(job: ComputeJob) -> None:
         return
     bonds = [p for p in o.get("bonds") or [] if len(p) == 2]
     sym, pos = reactpath.parse_xyz(job.result_xyz)
-    if role == "rc_opt" and bonds:
+    sym0, pos0 = reactpath.parse_xyz(job.input_xyz)
+    # bonds outside the picked ones that a free optimisation made or broke: the structure is not
+    # a minimum as it is on this surface (a biradical that falls apart, a complex that reacts)
+    others = (
+        [c["atoms"] for c in reactpath.other_changes(job.input_xyz, job.result_xyz, bonds)]
+        if role in ("rc_opt", "pc_opt") and not o.get("held_of")
+        else []
+    )
+    if role in ("rc_opt", "rc_held") and not o.get("inversion"):
+        # the start must keep the configuration it was drawn with (E/Z, R/S), away from the
+        # atoms that react
+        from . import stereo
+
+        turned = stereo.changes_3d(
+            job.input_xyz, job.result_xyz, int(o.get("charge", 0)), {i for p in bonds for i in p}
+        )
+        if turned:
+            job.results = {
+                **(job.results or {}),
+                "stereo_note": "The optimisation changed the configuration of the start: "
+                + ", ".join(turned)
+                + ". Check the drawn structure (or start from a conformer that keeps it).",
+            }
+            job.save(update_fields=["results"])
+    if role == "rc_opt" and (bonds or others):
         # bonds the complex should not have yet: those the scan forms (apart at its start)
-        sym0, pos0 = reactpath.parse_xyz(job.input_xyz)
         formed = [p for p in bonds if _formed(sym, pos, *p) and not _formed(sym0, pos0, *p)]
         far = None if formed == [] or o.get("far_of") else pushed_apart(job.input_xyz, formed)
-        if far:
+        if far and not others:
             # the start may lie inside the bond's pull: once more from FAR_PUSH Å further apart,
             # where a loose (van der Waals) complex can be a minimum of its own
             job.options = {**o, "role": "rc_bonded"}
@@ -214,21 +255,32 @@ def after_end(job: ComputeJob) -> None:
                 o.get("end_of", ""),
                 extra={"far_of": str(job.id), "held_from": job.input_xyz},
             )
-        elif formed:
-            if o.get("held_from"):
-                # held from the scan's first point, not from the pushed-apart start
-                sym0, pos0 = reactpath.parse_xyz(o["held_from"])
-            held = [
-                {"atoms": list(p), "value": round(math.dist(pos0[p[0]], pos0[p[1]]), 3)}
-                for p in bonds
-            ]
-            note = (
-                "Optimised freely, the complex formed the picked bond"
-                + (f", also from {FAR_PUSH:.1f} Å further apart" if o.get("far_of") else "")
-                + ": no complex is a minimum at this level (nothing keeps the molecules apart), "
-                "so it was optimised again with the picked bonds held at their starting length. "
-                "The held structure is not a minimum: read barriers from the separated reactants."
-            )
+        elif formed or others:
+            start = o.get("held_from") or job.input_xyz
+            # the picked bonds too (as at the scan's start): with the others held, nothing else
+            # should change, but a closure could run on in a structure that is not a minimum
+            held = _held_at(start, _merge(bonds, others))
+            if formed:
+                note = (
+                    "Optimised freely, the complex formed the picked bond"
+                    + (f", also from {FAR_PUSH:.1f} Å further apart" if o.get("far_of") else "")
+                    + ": no complex is a minimum at this level (nothing keeps the molecules "
+                    "apart), so it was optimised again with the picked bonds held at their "
+                    "starting length."
+                )
+            else:
+                note = "Optimised freely, the starting structure did not stay as it was"
+            if others:
+                note += (
+                    (" Also" if formed else ":")
+                    + f" {_names(sym0, others)} "
+                    + ("changed" if formed else "changed (it is not a minimum on this surface)")
+                    + "; "
+                    + ("held" if formed else "optimised again with")
+                    + " those bonds at their starting length."
+                )
+            note += " The held structure is not a minimum: read barriers from the separated "
+            note += "reactants." if formed else "structure with care."
             job.results = {**(job.results or {}), "finder_note": note}
             job.save(update_fields=["results"])
             start_end(
@@ -236,21 +288,52 @@ def after_end(job: ComputeJob) -> None:
                 job.title,
                 _base(o),
                 "rc_held",
-                o.get("held_from") or job.input_xyz,
+                start,
                 bonds,
                 o.get("end_of", ""),
                 extra={"held_of": str(job.id), "constraints": held},
             )
     elif role == "pc_opt":
-        sym0, pos0 = reactpath.parse_xyz(job.input_xyz)
         lost = [p for p in bonds if _formed(sym0, pos0, *p) and not _formed(sym, pos, *p)]
-        if lost:
+        if o.get("held_of"):
+            lost = []
+        # a product that splits into molecules is normal (a leaving group goes): only the bonds
+        # an earlier step made or broke must stay as they are
+        kept = [sorted(h["atoms"]) for h in o.get("keep_bonds") or []]
+        others = [q for q in others if sorted(q) in kept]
+        if lost or others:
+            # the product does not keep its bonds on its own: held at the scan's end, as the
+            # complex is held at its start
+            changed = _merge(lost, others)
+            job.options = {**o, "role": "pc_bonded"}
             job.results = {
                 **(job.results or {}),
-                "finder_note": "Optimised freely, the product comes apart again: the picked "
-                "bond does not hold on its own at this charge and multiplicity.",
+                "finder_note": "Optimised freely, the product "
+                + ("comes apart again" if lost else "does not stay as it was")
+                + f" ({_names(sym0, changed)} changed): it is not a minimum at this charge and "
+                "multiplicity. It was optimised again with those bonds held at their length at "
+                "the end of the scan; the held structure is not a minimum."
+                + (
+                    " For two radicals coupling, the product is a singlet (multiplicity 1)."
+                    if lost and int(o.get("multiplicity", 1)) > 1
+                    else ""
+                ),
             }
-            job.save(update_fields=["results"])
+            job.save(update_fields=["options", "results"])
+            start_end(
+                job.user,
+                job.title,
+                _base(o),
+                "pc_opt",
+                job.input_xyz,
+                bonds,
+                o.get("end_of", ""),
+                extra={
+                    "held_of": str(job.id),
+                    "constraints": _held_at(job.input_xyz, _merge(bonds, changed)),
+                },
+            )
+            return
         start_fragments(job, sym, pos)
 
 
@@ -403,6 +486,28 @@ def complex_job(e: dict) -> ComputeJob | None:
     return rc if rc is not None and rc.status == "done" else None
 
 
+def product_job(e: dict) -> ComputeJob | None:
+    """The product used (held at the scan's end when it does not keep its bonds freely)."""
+    pc = e.get("pc")
+    return pc if pc is not None and pc.status == "done" else None
+
+
+def mecp_jobs(jobs: list[ComputeJob]) -> tuple[ComputeJob | None, ComputeJob | None]:
+    """The latest S0/T1 crossing of a search and the S0 structure it relaxed to."""
+    mecp = next((j for j in reversed(jobs) if (j.options or {}).get("role") == "mecp"), None)
+    s0 = None
+    if mecp is not None:
+        s0 = next(
+            (
+                j
+                for j in jobs
+                if (j.options or {}).get("role") == "mecp_s0" and j.parent_id == mecp.id
+            ),
+            None,
+        )
+    return mecp, s0
+
+
 # --- the IRC as a check ---------------------------------------------------------------------
 
 
@@ -479,7 +584,9 @@ def build_profile(finder: str, user) -> Mechanism | None:
     rc, pc = complex_job(e), e["pc"] if e["pc"] and e["pc"].status == "done" else None
     if rc is None and pc is None:
         return None  # a search with no scan: the IRC gives the profile (finder.after_irc)
-    ts = accepted_ts(jobs)
+    from .finder import chosen_ts
+
+    ts = chosen_ts(jobs)  # the user's pick among the attempts, else the accepted TS
     reactants = [
         j for j in jobs if (j.options or {}).get("role") == "reactant" and j.status == "done"
     ]
@@ -494,11 +601,12 @@ def build_profile(finder: str, user) -> Mechanism | None:
             }
         )
     inversion = bool(((rc or pc).options or {}).get("inversion"))
+    crossing_only = ts is None and pc is None and mecp_jobs(jobs)[0] is not None
     if rc is not None:
         species.append(
             {
                 "id": "rc",
-                "label": rc_label(rc, inversion),
+                "label": "T₁ minimum" if crossing_only else rc_label(rc, inversion),
                 "kind": "int",
                 "terms": [{"job": str(rc.id), "coef": 1}],
             }
@@ -508,12 +616,13 @@ def build_profile(finder: str, user) -> Mechanism | None:
             {"id": "ts", "label": "TS", "kind": "ts", "terms": [{"job": str(ts.id), "coef": 1}]}
         )
     if pc is not None:
+        held = bool((pc.options or {}).get("constraints"))
         species.append(
             {
                 "id": "pc",
                 "label": "inverted pyramid"
                 if inversion
-                else ("product complex" if e["frags"] else "product"),
+                else ("product complex" if e["frags"] else "product") + (" (held)" if held else ""),
                 "kind": "int",
                 "terms": [{"job": str(pc.id), "coef": 1}],
             }
@@ -528,6 +637,26 @@ def build_profile(finder: str, user) -> Mechanism | None:
                 "terms": [{"job": str(j.id), "coef": 1} for j in frags],
             }
         )
+    # the S0/T1 crossing from the triplet and the singlet structure it relaxes to
+    mecp, s0 = mecp_jobs(jobs)
+    if mecp is not None and mecp.status == "done":
+        species.append(
+            {
+                "id": "mecp",
+                "label": "S₀/T₁ crossing (MECP)",
+                "kind": "ts",
+                "terms": [{"job": str(mecp.id), "coef": 1}],
+            }
+        )
+        if s0 is not None and s0.status == "done":
+            species.append(
+                {
+                    "id": "s0",
+                    "label": "S₀ after the crossing",
+                    "kind": "int",
+                    "terms": [{"job": str(s0.id), "coef": 1}],
+                }
+            )
     data = {"species": species, "cycle": False}
     holder = next((j for j in reversed(jobs) if (j.results or {}).get("profile_mechanism")), None)
     mech = None

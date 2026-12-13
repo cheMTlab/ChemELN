@@ -15,7 +15,7 @@ import { notifyError, notifyOk } from '../../components/pickers'
 import EnergyScheme from './EnergyScheme'
 import ReactionProfile from './ReactionProfile'
 import { type Reactant, ReactantCard, useGeometry } from './ReactionBuilder'
-import { type Mol, type Move, NO_MOVE, parseXyzMol, pairChanges, type Pair, placeBeside, placeForPairs, RADII, moveFragments, splitPieces, toXyz, type Vec } from './rxngeom'
+import { type Mol, type Move, NO_MOVE, parseXyzMol, pairChanges, type Pair, placeBeside, placeForPairs, RADII, moveFragments, splitPieces, toggleSwitch, toXyz, type Vec, withSwitches } from './rxngeom'
 import Viewer3D, { ModeViewer } from './Viewer3D'
 import type { Locked } from './locked'
 import { type Approach, type FinderRequest, GridOption, type NextStep, RerunForm, ScanProfile, SearchSettings, SOLVENTS, useSearchPrefs } from './TsRerun'
@@ -90,6 +90,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const [excited, setExcited] = useState(false)
   const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ gxtb?: boolean }>('/api/chem/compute/availability/') })
   const [taps, setTaps] = useState<number[]>([])
+  // picked bonds the user switched between forming and breaking (by pair key)
+  const [switched, setSwitched] = useState<string[]>([])
   const [d0, setD0] = useState(3.2)
   const [deg, setDeg] = useState(0)
   const [ends, setEnds] = useState<Record<number, number | ''>>({})
@@ -101,6 +103,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const [rotStep, setRotStep] = useState('10')
   const [rotDir, setRotDir] = useState<Direction>('both')
   const [follow, setFollow] = useState<number[]>([])
+  // the S0 electronic temperature (K) of a crossing search
+  const [etemp, setEtemp] = useState('300')
   const [pickFollow, setPickFollow] = useState(false)
   const [finder, setFinderState] = useState<string | null>(() => localStorage.getItem('ct-ts-finder'))
   const setFinder = (f: string | null) => { setFinderState(f); if (f) localStorage.setItem('ct-ts-finder', f); else localStorage.removeItem('ct-ts-finder') }
@@ -111,7 +115,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const D = useMemo<Mol | null>(() => (extras >= 2 && gd.xyz ? parseXyzMol(gd.xyz, gd.charge, gd.mult) : null), [extras, gd.xyz, gd.charge, gd.mult])
   const nA = A?.sym.length ?? 0
   const nB = B?.sym.length ?? 0
-  useEffect(() => { setTaps([]); setEnds({}) }, [start, approach, ga.xyz, gb.xyz])
+  useEffect(() => { setTaps([]); setEnds({}); setSwitched([]) }, [start, approach, ga.xyz, gb.xyz])
   // atom numbers belong to one structure: another structure, other atoms
   useEffect(() => { setFollow([]); setPickFollow(false) }, [start, ga.xyz, gb.xyz, gc.xyz, gd.xyz, extras])
   const inversion = approach === 'inversion'
@@ -181,8 +185,12 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
     }
     setTaps(next)
   }
-  // each bond: forming or breaking, and a sensible end distance
-  const changes = useMemo(() => (structure ? pairChanges(structure.sym, structure.pos, pairs, RADII) : []), [structure, pairs])
+  // each bond: forming or breaking (from the geometry, or as the user switched it), and a
+  // sensible end distance
+  const changes = useMemo(() => (structure ? withSwitches(pairChanges(structure.sym, structure.pos, pairs, RADII), structure.sym, pairs, switched, RADII) : []), [structure, pairs, switched])
+  const switchBond = (k: number) => { setSwitched((sw) => toggleSwitch(sw, pairs[k])); setEnds((e) => ({ ...e, [k]: '' })) }
+  // the picked bonds in the 3D view: blue forms, orange breaks
+  const bondColours = pairs.flatMap((pr, k) => pr.map((index) => ({ index, colour: changes[k]?.breaking ? '#ff9500' : '#0071e3', radius: 0.4 })))
   const coord = changes[0] ?? null
   const endOf = (k: number) => Number(ends[k] || changes[k]?.target)
   const partners = start === 'pair' ? [ga, gb, ...(C ? [gc] : []), ...(D ? [gd] : [])] : [ga]
@@ -192,14 +200,19 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const mult = highSpin ? unpaired + 1 : (unpaired % 2) + 1
   const s1Possible = mult === 1 && start !== 'pair'
   const s1 = excited && s1Possible
+  // one molecule drawn as a triplet: its S0/T1 crossing can be found
+  const isMecp = approach === 'mecp'
+  const mecpPossible = start === 'single' && ga.mult === 3
   const nudge = (k: keyof Move, v: number) => setMoves((ms) => pieces.map((_, i) => { const m = ms[i] ?? NO_MOVE; return i === Number(frag) ? { ...m, [k]: m[k] + v } : m }))
   const label = (i: number) => (structure ? `${structure.sym[i]}${i + 1}` : '')
-  const ready = !!xyz && taps.length >= minTaps && (isPairs ? taps.length % 2 === 0 : taps.length === 4)
+  const ready = isMecp ? !!xyz && mecpPossible : !!xyz && taps.length >= minTaps && (isPairs ? taps.length % 2 === 0 : taps.length === 4)
   const gridOk = approach !== 'direct' && isPairs && pairs.length === 2
   const dihNow = !isPairs && structure && taps.length === 4 ? dihedralDeg(...(taps.map((t) => structure.pos[t]) as [Vec, Vec, Vec, Vec])) : null
   const grid = useGrid && gridOk ? gridN : null
   const describe = (k: number) => `${label(pairs[k][0])}···${label(pairs[k][1])} ${changes[k]?.breaking ? 'stretched' : 'brought together'} ${changes[k]?.now}→${endOf(k)} Å`
-  const plan = !ready ? '' : inversion
+  const plan = !ready ? '' : isMecp
+    ? `Optimise the triplet (T₁), then find the lowest point where the singlet (S₀) and the triplet have the same energy, the minimum-energy crossing point (MECP), with xtb gradients of both states and Harvey's projected gradient. S₀ uses an electronic temperature of ${etemp} K. Then the singlet is optimised from the crossing, to show where the molecule goes after intersystem crossing.`
+    : inversion
     ? `Turn the pyramid at ${label(taps[3])} inside out: the out-of-plane angle ${taps.map(label).join('–')} goes from ${dihNow?.toFixed(0)}° through 0° (planar) to ${(-(dihNow ?? 0)).toFixed(0)}° (the mirror image), everything else relaxed. Then optimise the planar TS following the mode that moves ${label(taps[3])} through the plane of ${taps.slice(0, 3).map(label).join(', ')} (the pyramidalization), check it has one imaginary mode, optimise both pyramids, and check the TS leads down to each of them.`
     : approach === 'dihedral'
     ? `Turn the dihedral ${taps.map(label).join('–')} through 360° in ${rotStep}° steps from the structure as drawn (${rotDir === 'both' ? 'both ways from that same structure, +360° and −360°, to see any hysteresis' : rotDir === 'reverse' ? 'in − steps' : 'in + steps'}), everything else relaxed. Then you pick the ground states and transition states on the curve; each is optimised with frequencies and checked, and the barriers between them come with their half-lives.`
@@ -210,7 +223,11 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
         : `Scan ${pairs.length > 1 ? 'together: ' : ''}${pairs.map((_, k) => describe(k)).join('; ')}. Then optimise the TS at the top, check it, and follow it down to the reaction complex and the product.`
 
   const run = useMutation({
-    mutationFn: () => post<{ finder: string; note?: string }>('/api/chem/ts-finder/', {
+    mutationFn: () => post<{ finder: string; note?: string }>('/api/chem/ts-finder/', isMecp ? {
+      title: title || `${ga.label || 'Triplet'} S0/T1 crossing`, complex_xyz: xyz, reactants: [], approach: 'mecp', atoms: [],
+      charge: ga.charge, multiplicity: 3, solvent: solvent ?? '', etemp: Number(etemp),
+      ...(ra.source === 'job' && ra.jobId ? { start_job: ra.jobId } : {}),
+    } : {
       title: title || (start === 'pair' ? `${ga.label} + ${gb.label}` : ga.label || 'Reaction'),
       complex_xyz: xyz,
       reactants: start === 'pair' ? partners.map((g) => ({ xyz: g.xyz, charge: g.charge, multiplicity: g.mult, label: g.label, smiles: g.smiles, keep_conformations: g.keep })) : [],
@@ -288,16 +305,18 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
             <BigChoice icon={<IconRotate360 />} title="Rotate around a bond" text="Atropisomers, amide or biaryl rotation: tap four atoms (a dihedral)." active={approach === 'dihedral'} onClick={() => setApproach('dihedral')} disabled={start === 'pair' || start === 'guess'} />
             <BigChoice icon={<IconPyramid />} title="Invert a pyramid" text="Amines, phosphines, sulfoxides, carbanions: tap the three atoms at the base, then the top." active={inversion} onClick={() => setApproach('inversion')} disabled={start === 'pair' || start === 'guess'} />
             <BigChoice icon={<IconBolt />} title="Optimise my guess directly" text="Skip the scan. Tap the two atoms of the bond that forms or breaks." active={approach === 'direct'} onClick={() => setApproach('direct')} disabled={start === 'pair'} />
+            <BigChoice icon={<IconArrowsJoin />} title="Find the S₀/T₁ crossing (MECP)" text={mecpPossible ? 'A triplet (a carbene, a biradical, a photo-excited triplet): where it crosses to the singlet, and where the singlet goes next.' : 'For one molecule drawn as a triplet (multiplicity 3).'}
+              active={isMecp} onClick={() => setApproach('mecp')} disabled={!mecpPossible} />
           </SimpleGrid>
           <Group justify="space-between" mt="md">
             <Button size="md" variant="default" onClick={() => setActive(0)}>Back</Button>
-            <Button size="md" onClick={() => setActive(2)}>Next</Button>
+            <Button size="md" onClick={() => setActive(isMecp ? 3 : 2)}>Next</Button>
           </Group>
         </Stepper.Step>
 
         <Stepper.Step label="Tap the atoms">
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" mt="md">
-            <Box>{xyz ? <Viewer3D xyz={xyz} labels highlight={taps} colours={followColours(follow)} onPick={onTap} height={420} name={title || 'reaction complex'}
+            <Box>{xyz ? <Viewer3D xyz={xyz} labels highlight={!isPairs ? taps : taps.length % 2 ? [taps[taps.length - 1]] : []} colours={[...(isPairs ? bondColours : []), ...followColours(follow)]} onPick={onTap} height={420} name={title || 'reaction complex'}
               onEdit={(x) => { setHand(parseXyzMol(x).pos); setMoves([]) }} /> : <Alert>Choose the structure first.</Alert>}</Box>
             <Stack gap="sm">
               <Text fw={600} component="div">
@@ -310,14 +329,20 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
               </Text>
               <Group gap={6}>
                 {isPairs
-                  ? [...pairs.map((pr, k) => <Badge key={k} size="lg" variant="filled" color={changes[k]?.breaking ? 'orange' : 'blue'} style={{ textTransform: 'none' }}>{label(pr[0])}···{label(pr[1])} {changes[k]?.breaking ? 'breaks' : 'forms'}</Badge>),
+                  ? [...pairs.map((pr, k) => (
+                    <Badge key={k} size="lg" variant="filled" color={changes[k]?.breaking ? 'orange' : 'blue'} style={{ textTransform: 'none', cursor: 'pointer' }}
+                      component="button" type="button" onClick={() => switchBond(k)} title="Tap to switch between forms and breaks">
+                      {label(pr[0])}···{label(pr[1])} {changes[k]?.breaking ? 'breaks' : 'forms'}{changes[k]?.switched ? ' (switched)' : ''} ⇄
+                    </Badge>
+                  )),
                     ...(taps.length % 2 ? [<Badge key="open" size="lg" variant="outline" style={{ textTransform: 'none' }}>{label(taps[taps.length - 1])}···?</Badge>] : [])]
                   : taps.map((t, k) => <Badge key={k} size="lg" variant="filled" color={inversion && k === 3 ? 'grape' : undefined} style={{ textTransform: 'none' }}>{label(t)}{inversion ? (k === 3 ? ' · top' : ' · base') : ''}</Badge>)}
               </Group>
               <Group gap={4}>
-                <Button size="sm" variant="subtle" leftSection={<IconRefresh size={16} />} onClick={() => { setTaps([]); setEnds({}) }}>Start again</Button>
+                <Button size="sm" variant="subtle" leftSection={<IconRefresh size={16} />} onClick={() => { setTaps([]); setEnds({}); setSwitched([]) }}>Start again</Button>
                 {taps.length > 0 && <Button size="sm" variant="subtle" color="gray" onClick={() => setTaps(taps.slice(0, taps.length % 2 ? -1 : -2))}>Undo last</Button>}
               </Group>
+              {isPairs && pairs.length > 0 && <Text size="xs" c="dimmed">Blue forms, orange breaks, set from the distances (a bond present now breaks, one absent forms). Tap a bond to switch it: the scan, the checks and a re-run with bonds held follow your choice.</Text>}
               {isPairs && approach !== 'direct' && (
                 <Accordion variant="contained" radius="md">
                   <Accordion.Item value="guide">
@@ -422,18 +447,19 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 {start === 'pair' && <Text size="sm" c="dimmed" mt={4}>The separated reactants are optimised too, so the profile starts from A + B.</Text>}
                 <Text size="sm" c="dimmed" mt={4}>Every structure is checked: no imaginary mode for minima, exactly one for the TS.{prefs.depth === 'thorough' ? ' If the search fails, it retries by itself once with other settings or slightly moved geometries (up to 10 min).' : ''}</Text>
               </Paper>
-              {structure && <SearchSettings prefs={prefs} setPrefs={setPrefs} nAtoms={structure.sym.length} grid={grid} direct={approach === 'direct'} />}
+              {structure && !isMecp && <SearchSettings prefs={prefs} setPrefs={setPrefs} nAtoms={structure.sym.length} grid={grid} direct={approach === 'direct'} />}
+              {isMecp && <EtempSelect value={etemp} onChange={setEtemp} />}
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
                 <Select size="md" label="Solvent" placeholder="gas phase" clearable data={SOLVENTS} value={solvent} onChange={setSolvent} />
                 <Select size="md" label="Name" searchable placeholder={start === 'pair' ? `${ga.label} + ${gb.label}` : 'my reaction'} data={title ? [title] : []} value={title || null} onSearchChange={setTitle} />
               </SimpleGrid>
               <Refs ids={[...xtbRefs('gfn2', solvent), ...TS_REFS, s1 && 'mom']} />
               <Group justify="space-between">
-                <Button size="md" variant="default" onClick={() => setActive(2)}>Back</Button>
-                <Button size="lg" radius="xl" leftSection={<IconTarget size={20} />} disabled={!ready} loading={run.isPending} onClick={() => run.mutate()}>Find the TS</Button>
+                <Button size="md" variant="default" onClick={() => setActive(isMecp ? 1 : 2)}>Back</Button>
+                <Button size="lg" radius="xl" leftSection={<IconTarget size={20} />} disabled={!ready} loading={run.isPending} onClick={() => run.mutate()}>{isMecp ? 'Find the crossing' : 'Find the TS'}</Button>
               </Group>
             </Stack>
-          ) : <FinderProgress finder={finder} onRerun={setFinder} onNew={() => { setFinder(null); setActive(0); setTaps([]); setEnds({}); setFollow([]); setPickFollow(false) }} />}
+          ) : <FinderProgress finder={finder} onRerun={setFinder} onNew={() => { setFinder(null); setActive(0); setTaps([]); setEnds({}); setSwitched([]); setFollow([]); setPickFollow(false) }} />}
         </Stepper.Step>
       </Stepper>
       <Accordion variant="contained" radius="lg">
@@ -457,9 +483,92 @@ type Status = {
   codes?: { ts?: string; rc?: string; pc?: string }
   ends?: Ends | null; irc?: { agrees: boolean; note: string } | null; rotation?: Rotation | null; caution?: string
   check?: Check | null; rc_fix?: { status: 'running' | 'done' | 'failed'; note?: string; auto?: boolean } | null; next_step?: NextStep | null
+  ts_warning?: string; ts_attempts?: Attempt[]; mecp?: Mecp | null; mecp_only?: boolean
 }
 
 const END_ROLE: Record<string, string> = { irc_plus: 'IRC end', irc_minus: 'IRC end', rc_opt: 'complex / start', rc_held: 'complex (held apart)', pc_opt: 'product', pc_frag: 'product molecule', reactant: 'reactant' }
+
+/** The singlet's electronic temperature for a crossing search. */
+function EtempSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <Select size="sm" label="Singlet electronic temperature" value={value} onChange={(v) => onChange(v ?? '300')} allowDeselect={false}
+      data={[{ value: '300', label: '300 K (default: a closed-shell singlet)' }, { value: '500', label: '500 K' }, { value: '750', label: '750 K' }, { value: '1000', label: '1000 K (an open-shell singlet biradical)' }]}
+      description="A higher temperature lets the singlet's electrons spread over the frontier orbitals, which describes a singlet biradical better. If the crossing does not converge, try a higher one." />
+  )
+}
+
+type Mecp = {
+  job: string; code: string; status: string; error: string; from: string; e_s0: number | null; e_t1: number | null; gap_kcal: number | null
+  converged: boolean | null; iterations: number | null; etemp: number | null; xyz: string
+  s0: { job: string; code: string; status: string; energy_eh: number | null; xyz: string; smiles: string } | null
+}
+
+/** The S0/T1 crossing: the offer on a triplet search, then the crossing and the singlet after it. */
+function MecpCard({ finder, mecp, from, title }: { finder: string; mecp?: Mecp | null; from?: 'rc' | 'pc'; title: string }) {
+  const qc = useQueryClient()
+  const [etemp, setEtemp] = useState('1000')
+  const [which, setWhich] = useState<'rc' | 'pc'>(from ?? 'pc')
+  const start = useMutation({
+    mutationFn: () => post<{ job: string }>(`/api/chem/ts-finder/${finder}/mecp/`, { which, etemp: Number(etemp) }),
+    onSuccess: () => { notifyOk('Looking for the S₀/T₁ crossing…'); qc.invalidateQueries({ queryKey: ['finder', finder] }); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
+    onError: notifyError,
+  })
+  const running = !!mecp && ['queued', 'waiting', 'running'].includes(mecp.status)
+  const kcal = (eh: number | null | undefined, ref: number | null | undefined) => (eh != null && ref != null ? `${((eh - ref) * 627.509).toFixed(1)} kcal/mol` : '')
+  return (
+    <Card withBorder radius="lg" bg="var(--mantine-color-violet-light)">
+      <Text fw={600}>S₀/T₁ crossing (MECP)</Text>
+      {!mecp || mecp.status === 'failed' ? (
+        <Stack gap="xs" mt={4}>
+          <Text size="sm">This search runs on the triplet. A triplet reacts on as a singlet only after intersystem crossing: find the lowest point where the two states meet, the minimum-energy crossing point (MECP), and where the singlet goes from there.</Text>
+          {mecp?.status === 'failed' && <Alert color="orange" p="xs">{mecp.error || 'The last crossing search failed.'}</Alert>}
+          <Group align="flex-end" gap="xs">
+            {from === undefined && <SegmentedControl size="xs" value={which} onChange={(v) => setWhich(v as 'rc' | 'pc')} data={[{ value: 'pc', label: 'From the product' }, { value: 'rc', label: 'From the start' }]} />}
+            <Box style={{ flex: 1, minWidth: 220 }}><EtempSelect value={etemp} onChange={setEtemp} /></Box>
+            <Button color="violet" loading={start.isPending} onClick={() => start.mutate()}>Find the S₀/T₁ crossing</Button>
+          </Group>
+        </Stack>
+      ) : running ? <Text size="sm" mt={4}>Looking for the crossing{mecp.code ? ` (${mecp.code})` : ''}: both states' gradients, step by step, until their energies meet…</Text> : (
+        <Stack gap="xs" mt={4}>
+          <Text size="sm">
+            {mecp.converged ? 'Found' : 'Not converged'}{mecp.iterations ? ` in ${mecp.iterations} steps` : ''}: T₁ {mecp.e_t1?.toFixed(6)} Eh, S₀ {mecp.e_s0?.toFixed(6)} Eh, gap {mecp.gap_kcal?.toFixed(3)} kcal/mol (S₀ at {mecp.etemp ?? 300} K).
+            {mecp.s0?.status === 'done' && ` From the crossing the singlet relaxes ${kcal(mecp.s0.energy_eh, mecp.e_s0)} further${mecp.s0.smiles ? `, to ${mecp.s0.smiles}` : ''}.`}
+          </Text>
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+            {mecp.xyz && <Box><Text size="xs" fw={600}>{mecp.code ? `${mecp.code} · ` : ''}The crossing</Text><Viewer3D xyz={mecp.xyz} height={220} name={`${title} MECP`} /></Box>}
+            {mecp.s0?.xyz && <Box><Text size="xs" fw={600}>{mecp.s0.code ? `${mecp.s0.code} · ` : ''}S₀ after the crossing</Text><Viewer3D xyz={mecp.s0.xyz} height={220} name={`${title} S0`} /></Box>}
+          </SimpleGrid>
+          <Text size="xs" c="dimmed">The crossing is in the energy profile. Both energies at one geometry: the crossing is the top of the way from the triplet to the singlet when no spin–orbit coupling is computed (xtb has none).</Text>
+        </Stack>
+      )}
+    </Card>
+  )
+}
+
+type Attempt = { id: string; code: string; freq: number | null; energy_eh: number | null; mode_on_bond: boolean | null; note: string; chosen: boolean; irc: string; irc_agrees: boolean | null }
+
+/** Several TS attempts with one imaginary mode each: the user picks the one the profile uses. */
+function AttemptPicker({ finder, attempts }: { finder: string; attempts: Attempt[] }) {
+  const qc = useQueryClient()
+  const choose = useMutation({
+    mutationFn: (job: string) => post(`/api/chem/ts-finder/${finder}/choose-ts/`, { job }),
+    onSuccess: () => { notifyOk('The profile now uses that TS'); qc.invalidateQueries({ queryKey: ['finder', finder] }); qc.invalidateQueries({ queryKey: ['mechanism'] }) },
+    onError: notifyError,
+  })
+  const ref = attempts.find((a) => a.chosen)?.energy_eh ?? null
+  const name = (a: Attempt, k: number) => {
+    const de = a.energy_eh != null && ref != null && !a.chosen ? ` (${((a.energy_eh - ref) * 627.509 >= 0 ? '+' : '')}${((a.energy_eh - ref) * 627.509).toFixed(1)} kcal/mol)` : ''
+    const irc = a.irc === 'running' ? ', IRC …' : a.irc_agrees === true ? ', IRC ✓' : a.irc_agrees === false ? ', IRC ✗' : ''
+    return `${a.code || `Attempt ${k + 1}`} · ${Math.abs(a.freq ?? 0).toFixed(0)}i${a.mode_on_bond === false ? ' (off the bonds)' : ''}${irc}${de}`
+  }
+  return (
+    <Box>
+      <Text size="sm" fw={600}>TS attempts with one imaginary mode: the profile uses the one chosen</Text>
+      <Select size="sm" mt={4} value={attempts.find((a) => a.chosen)?.id ?? null} allowDeselect={false} disabled={choose.isPending}
+        data={attempts.map((a, k) => ({ value: a.id, label: name(a, k) }))} onChange={(v) => v && choose.mutate(v)} />
+    </Box>
+  )
+}
 
 /** The reaction complex or the product (an end of the scan, optimised): edit it in the
  * full-page viewer and optimise it again; the profile follows. */
@@ -560,8 +669,9 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
     ...(rotation ? [['scan_back', 'Backward scan', s.scan_back] as [string, string, Brief[] | undefined]] : []),
     ...(rotation ? [] : [['ends', q.data?.request?.approach === 'inversion' ? 'Both pyramids' : 'Complex & product', s.ends] as [string, string, Brief[] | undefined]]),
     ...(s.planar_confs?.length ? [['planar_confs', 'Planar conformers', s.planar_confs] as [string, string, Brief[] | undefined]] : []),
-    ...(!rotation || s.ts?.length ? [['ts', 'Transition state', s.ts] as [string, string, Brief[] | undefined]] : []),
-    ...(rotation ? [] : [['irc', 'IRC check', [...(s.irc_plus ?? []), ...(s.irc_minus ?? [])]] as [string, string, Brief[] | undefined]]),
+    ...((!rotation && !q.data?.mecp_only) || s.ts?.length ? [['ts', 'Transition state', s.ts] as [string, string, Brief[] | undefined]] : []),
+    ...(rotation || q.data?.mecp_only ? [] : [['irc', 'IRC check', [...(s.irc_plus ?? []), ...(s.irc_minus ?? [])]] as [string, string, Brief[] | undefined]]),
+    ...(s.mecp?.length ? [['mecp', 'S₀/T₁ crossing', [...s.mecp, ...(s.mecp_s0 ?? [])]] as [string, string, Brief[] | undefined]] : []),
   ]
   const colour = (b: Brief[] | undefined) => (!b?.length ? 'gray' : b.some((x) => x.status === 'failed') ? 'red' : b.every((x) => x.status === 'done') ? 'teal' : 'blue')
   const tsB = s.ts?.[s.ts.length - 1]
@@ -589,7 +699,12 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const rcLabel = placed ? `${startName} (as placed, not optimised)` : coded(codes.rc, `${startName}${FROM[q.data?.rc_from ?? ''] ?? ''}`)
   const pcLabel = coded(q.data?.pc_from === 'scan' ? undefined : codes.pc, `${inv ? 'Inverted pyramid' : products.length ? 'Product complex' : 'Product'}${q.data?.pc_from === 'scan' ? ' (lowest scan point, not optimised)' : q.data?.pc_from === 'irc' ? ' (from the IRC)' : ''}`)
   const canEdit = !!ends && !ends.running && (!!q.data?.complete || !!q.data?.stopped) && !!onRerun
-  const tsLabel = coded(codes.ts, tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : 'Transition state')
+  const tsWarning = q.data?.ts_warning
+  const tsLabel = coded(codes.ts, tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : tsWarning ? 'Transition state (use with care)' : 'Transition state')
+  const attempts = q.data?.ts_attempts ?? []
+  const mecpOnly = !!q.data?.mecp_only
+  // a search on the triplet: its crossing to the singlet can be found
+  const triplet = req?.multiplicity === 3 && req?.state !== 'S1' && !rotation && !inv
   const atomsOf = (xyz?: string) => (xyz ? parseXyzMol(xyz).sym : [])
   const symTs = atomsOf(q.data?.geometries.ts ?? req?.complex_xyz)
   const bondName = (ab: number[]) => `${symTs[ab[0]] ?? ''}${ab[0] + 1}–${symTs[ab[1]] ?? ''}${ab[1] + 1}`
@@ -599,7 +714,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       <Group gap="xs">
         {busy && <Button size="xs" color="red" variant="light" leftSection={<IconPlayerStop size={14} />} loading={stop.isPending}
           onClick={() => { if (window.confirm('Stop this search? The running calculations end now and nothing more starts.')) stop.mutate() }}>Stop this search</Button>}
-        {steps.filter(([k, , b]) => b?.length || k === 'ts' || k === 'irc').map(([k, l, b]) => (
+        {steps.filter(([k, , b]) => b?.length || ((k === 'ts' || k === 'irc') && !q.data?.mecp_only)).map(([k, l, b]) => (
           <Badge key={k} size="xl" radius="md" variant="light" color={colour(b)} style={{ textTransform: 'none' }}>
             {l}{b?.length ? (b.every((x) => x.status === 'done') ? ' ✓' : b.some((x) => x.status === 'failed') ? ' ✗' : ' …') : ''}
           </Badge>
@@ -615,7 +730,8 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       {!tsB && scanDone?.note && <Alert color="gray" radius="lg">{scanDone.note}</Alert>}
       {!tsB && s.product?.map((b) => b.note && <Alert key={b.id} color="orange" radius="lg">{b.note}</Alert>)}
       {ends?.running && <Text size="sm" c="dimmed">Optimising the two ends of the scan: {q.data?.request?.approach === 'inversion' ? 'the pyramid and its mirror image, the inverted pyramid' : 'the reaction complex and the product'}{products.length ? ' (and its separate molecules)' : ''}…</Text>}
-      {tsB?.status === 'done' && !(rotation && tsB.imaginary === 1 && !tsB.note) && (
+      {tsWarning && q.data?.ts_ok && <Alert color="yellow" radius="lg" title="Check this TS">{tsWarning}</Alert>}
+      {tsB?.status === 'done' && !(rotation && tsB.imaginary === 1 && !tsB.note) && !(tsWarning && q.data?.ts_ok) && (
         <Alert color={tsB.imaginary === 1 && !tsB.note ? 'teal' : 'orange'} radius="lg">
           {tsB.imaginary === 1 && !tsB.note ? `Transition state found: one imaginary mode at ${Math.abs(tsB.imaginary_freqs[0] ?? 0).toFixed(0)}i cm⁻¹.` : tsB.note || 'The TS search did not give a clean saddle point.'}
         </Alert>
@@ -626,7 +742,9 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
         <RotationResult rot={rotation} tsXyz={geo.ts} g98={ts.data?.files?.['normal-modes.g98.out']} tsFreq={tsB?.imaginary_freqs[0]} tsOk={!!q.data?.ts_ok}
           name={req?.title ?? 'rotation'} running={!q.data?.complete} finder={finder} />
       )}
-      {!rotation && (geo.rc || geo.ts || geo.pc) && (
+      {!rotation && attempts.length > 1 && <AttemptPicker finder={finder} attempts={attempts} />}
+      {mecpOnly && <MecpCard finder={finder} mecp={q.data?.mecp} from="rc" title={req?.title ?? 'triplet'} />}
+      {!rotation && !mecpOnly && (geo.rc || geo.ts || geo.pc) && (
         <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
           {(['rc', 'ts', 'pc'] as const).map((k) => k === 'ts' ? (
             <Card key={k} withBorder padding="xs" radius="lg">
@@ -641,6 +759,7 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
           ))}
         </SimpleGrid>
       )}
+      {triplet && !mecpOnly && (q.data?.complete || q.data?.mecp) && (geo.pc || geo.rc) && <MecpCard finder={finder} mecp={q.data?.mecp} from={geo.pc ? undefined : 'rc'} title={req?.title ?? 'reaction'} />}
       {products.length > 0 && (
         <Card withBorder padding="xs" radius="lg">
           <Text fw={600} mb={4}>The products, separated (each optimised on its own)</Text>

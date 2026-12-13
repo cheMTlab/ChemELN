@@ -64,6 +64,8 @@ BASE_KEYS = (
     "follow_atoms",  # atoms the user wants the TS's imaginary mode to move (every TS attempt)
     "inversion",  # a pyramidal inversion: no bonds; the IRC sides are told apart by the pyramid
     "state",  # "S1": every calculation on the first excited singlet (excited-state g-xTB)
+    "etemp",  # Fermi smearing (K) for every calculation: a singlet biradical after a crossing
+    "keep_bonds",  # bonds made or broken by an earlier step: held if a free optimisation undoes them
 )
 
 
@@ -100,16 +102,28 @@ def jitter(xyz: str, amplitude: float = 0.06, seed: int = 1) -> str:
     return _write(sym, pos, "moved slightly")
 
 
-def nudge_bonds(xyz: str, bonds: list[list[int]], delta: float) -> str:
-    """Shorten (delta < 0) or lengthen each forming/breaking bond by moving its two atoms
-    apart or together symmetrically: a guess a little further along the reaction."""
+def bond_directions(o: dict, bonds: list[list[int]]) -> list[int]:
+    """For each bond: -1 when the scan shortens it (it forms), +1 when it lengthens it (it
+    breaks), as the user set it (a bond can be switched either way); -1 when not scanned."""
+    ranges = {}
+    for (a, b), start, end in compute.scan_pairs(o) if o.get("scan_start") is not None else []:
+        ranges[tuple(sorted((a, b)))] = 1 if end > start else -1
+    return [ranges.get(tuple(sorted(p)), -1) for p in bonds]
+
+
+def nudge_bonds(xyz: str, bonds: list[list[int]], delta: float, dirs: list[int] | None = None) -> str:
+    """Move each bond's two atoms apart or together symmetrically: a guess a little further
+    along the reaction (delta < 0: a later TS, the forming bonds shorter and the breaking ones
+    longer), or a little earlier (delta > 0)."""
     sym, pos = _parse(xyz)
-    for a, b in bonds:
+    dirs = dirs or [-1] * len(bonds)
+    for (a, b), d in zip(bonds, dirs, strict=False):
+        delta_k = delta if d < 0 else -delta
         v = [pos[b][k] - pos[a][k] for k in range(3)]
         n = math.sqrt(sum(c * c for c in v)) or 1.0
         for k in range(3):
-            pos[a][k] -= v[k] / n * delta / 2
-            pos[b][k] += v[k] / n * delta / 2
+            pos[a][k] -= v[k] / n * delta_k / 2
+            pos[b][k] += v[k] / n * delta_k / 2
     return _write(sym, pos, "bonds nudged")
 
 
@@ -136,6 +150,7 @@ def rescue_seconds(finder: str) -> float:
 def _strategies(o: dict, scan: ComputeJob | None, best_xyz: str) -> list[tuple[str, str, dict]]:
     """(what, geometry, extra options) for each rescue attempt, in order."""
     bonds = o.get("bonds") or []
+    dirs = bond_directions((scan.options or {}) if scan else {}, bonds)
     out: list[tuple[str, str, dict]] = [
         (
             "the best point moved slightly, following the lowest mode instead of the bond",
@@ -146,15 +161,15 @@ def _strategies(o: dict, scan: ComputeJob | None, best_xyz: str) -> list[tuple[s
     if bonds:
         out.append(
             (
-                "forming bonds shortened by 0.1 Å (a later TS)",
-                nudge_bonds(best_xyz, bonds, -0.1),
+                "forming bonds shortened (breaking ones stretched) by 0.1 Å (a later TS)",
+                nudge_bonds(best_xyz, bonds, -0.1, dirs),
                 {"ts_max_iter": 150},
             )
         )
         out.append(
             (
-                "forming bonds lengthened by 0.1 Å (an earlier TS)",
-                nudge_bonds(best_xyz, bonds, 0.1),
+                "forming bonds lengthened (breaking ones shortened) by 0.1 Å (an earlier TS)",
+                nudge_bonds(best_xyz, bonds, 0.1, dirs),
                 {"ts_max_iter": 150},
             )
         )
@@ -553,6 +568,8 @@ def after_ts(ts: ComputeJob) -> None:
         return
     above = above_scan(ts)
     if above is not None and above > ABOVE_SCAN:
+        ts.results = {**r, "above_scan_kcal": round(above, 1)}
+        ts.save(update_fields=["results"])
         why = (
             f"The optimised TS lies {above:.0f} kcal/mol above the highest point of the scan: "
             "the optimiser went to another, higher saddle point."
@@ -580,13 +597,38 @@ def after_ts(ts: ComputeJob) -> None:
                 "bond: a conformational saddle point, not the reaction's TS."
             )
             if _retry_ts(ts, why + " Trying the next candidate point of the scan."):
+                # set aside, not thrown away: one imaginary mode, so it can still be chosen;
+                # its IRC runs as a check
+                start_irc(ComputeJob.objects.get(id=ts.id))
                 return
+            # no more candidates: kept as the TS, with a warning (its energy is used)
             ts.options = {**(ts.options or {}), "role": "ts"}
-            ts.results = {**(ts.results or {}), "finder_note": why + " No more candidates."}
+            kept = {k: v for k, v in (ts.results or {}).items() if k != "finder_note"}
+            ts.results = {**kept, "set_aside": why}
             ts.save(update_fields=["options", "results"])
-            return
     if o.get("rotation"):
         return  # a rotation has two rotamers, no complex or product: no IRC
+    start_irc(ts, mode)
+
+
+def start_irc(ts: ComputeJob, mode: dict | None = None) -> bool:
+    """The quasi-IRC of a TS (or of an attempt set aside, as a check): its imaginary mode
+    followed both ways and optimised. False when it has no imaginary mode to follow or its IRC
+    has started already."""
+    o = ts.options or {}
+    if o.get("_irc_running") or ComputeJob.objects.filter(options__irc_of=str(ts.id)).exists():
+        return False
+    if mode is None:
+        g98 = (ts.files or {}).get("normal-modes.g98.out", "")
+        modes = [m for m in compute.parse_g98_modes(g98) if m["freq"] < -10]
+        if not modes:
+            return False
+        mode = min(modes, key=lambda m: m["freq"])
+    geom = ts.result_xyz or ts.input_xyz
+    bonds = o.get("bonds") or []
+    # marked first: in inline mode (tests, benchmarks) the IRC runs inside _chain
+    ts.options = {**o, "_irc_started": True, "_irc_running": True}
+    ts.save(update_fields=["options"])
     specs = []
     for sign, role in ((1, "irc_plus"), (-1, "irc_minus")):
         specs.append(
@@ -603,8 +645,7 @@ def after_ts(ts: ComputeJob) -> None:
             }
         )
     _chain(ts.user, specs, ts.title, _base(o))
-    ts.options = {**(ts.options or {}), "_irc_started": True}
-    ts.save(update_fields=["options"])
+    return True
 
 
 _sides_lock = threading.Lock()
@@ -627,6 +668,12 @@ def after_irc(job: ComputeJob) -> None:
         ts.options = {**(ts.options or {}), "_sides_judged": True}
         ts.save(update_fields=["options"])
     done = [s for s in sides if s.status == "done"]
+    if (ts.options or {}).get("role") != "ts":
+        # an attempt set aside (or a spare): its IRC is only a check, recorded for the page
+        _record_check(ts, done, o.get("bonds") or [])
+        if (ts.options or {}).get("chosen_ts"):
+            apply_choice(ts)
+        return
     bonds = o.get("bonds") or []
     rc = pc = None
     check = None
@@ -753,6 +800,136 @@ def after_irc(job: ComputeJob) -> None:
 
 
 SOFT_MODE = 100.0  # cm⁻¹: below this a saddle whose two sides agree is a soft mode, not the TS
+
+
+def _record_check(ts: ComputeJob, done: list[ComputeJob], bonds: list) -> None:
+    """The IRC of an attempt set aside: which side is which, by the picked bonds (no retry, no
+    profile of its own)."""
+    rc = pc = None
+    check = None
+    ref = reference_geometry(ts)
+    if len(done) == 2 and bonds and ref:
+        a, b = done
+        check = reactpath.classify_sides(
+            ref, a.result_xyz or a.input_xyz, b.result_xyz or b.input_xyz, bonds
+        )
+        rc, pc = (a, b) if check["rc"] == "a" else (b, a)
+        check["same_sides"] = same_sides(check)
+    elif len(done) == 2:
+        rc, pc = sorted(done, key=lambda j: j.energy_eh or 0, reverse=True)
+    ts.results = {
+        **(ts.results or {}),
+        "irc_rc": str(rc.id) if rc else None,
+        "irc_pc": str(pc.id) if pc else None,
+        **({"irc_check": check} if check else {}),
+    }
+    ts.save(update_fields=["results"])
+
+
+# --- several TS attempts: the one the profile uses --------------------------------------------
+
+
+def ts_attempts(jobs: list[ComputeJob]) -> list[ComputeJob]:
+    """Every finished TS optimisation of a search with exactly one imaginary mode: the TS, the
+    attempts set aside and the spares, in the order they ran."""
+    return [
+        j
+        for j in jobs
+        if j.kind == "xtb_ts"
+        and j.status == "done"
+        and (j.options or {}).get("role") in ("ts", "ts_rejected", "ts_spare")
+        and (j.results or {}).get("imaginary") == 1
+    ]
+
+
+def chosen_ts(jobs: list[ComputeJob]) -> ComputeJob | None:
+    """The TS the profile uses: the user's choice; else the accepted TS; else, when every
+    attempt was set aside, the best of those with one imaginary mode (the one that moves the
+    picked bonds most), used with a warning. None when no attempt has one imaginary mode."""
+    attempts = ts_attempts(jobs)
+    picked = next((j for j in attempts if (j.options or {}).get("chosen_ts")), None)
+    if picked is not None:
+        return picked
+    accepted = finder_ends.accepted_ts(jobs)
+    if accepted is not None:
+        return accepted
+    usable = [j for j in attempts if not (j.results or {}).get("above_scan_kcal")]
+    if not usable:
+        return None
+    return max(
+        usable,
+        key=lambda j: (
+            float((j.results or {}).get("mode_on_bond") or 0),
+            abs(((j.results or {}).get("imaginary_freqs") or [0])[0]),
+        ),
+    )
+
+
+def ts_warning(ts: ComputeJob | None, jobs: list[ComputeJob]) -> str:
+    """What to keep in mind about the TS used: a soft mode, or an attempt the search set aside."""
+    if ts is None:
+        return ""
+    r = ts.results or {}
+    freq = abs((r.get("imaginary_freqs") or [0])[0])
+    if freq and freq < SOFT_MODE:
+        return (
+            f"Only a soft imaginary mode was found ({freq:.0f}i cm⁻¹). This may be a low-barrier "
+            "TS or a conformational saddle point: use it with care."
+        )
+    accepted = finder_ends.accepted_ts(jobs)
+    if accepted is None or accepted.id != ts.id:
+        why = r.get("set_aside") or r.get("finder_note") or ""
+        why = why.split(" Trying")[0].split(" Retrying")[0].split(" No more")[0]
+        return (
+            "The search set this attempt aside"
+            + (f" ({why.rstrip('.')})" if why else "")
+            + ": its energy is used, but check its imaginary mode before trusting it."
+        )
+    return ""
+
+
+def choose_ts(job: ComputeJob) -> None:
+    """The user's pick among the TS attempts of a search: the profile follows, and the IRC
+    check runs for it if it has none yet."""
+    finder = (job.options or {}).get("finder")
+    for j in ComputeJob.objects.filter(options__finder=finder, user=job.user, kind="xtb_ts"):
+        want = j.id == job.id
+        if bool((j.options or {}).get("chosen_ts")) != want:
+            o = {k: v for k, v in (j.options or {}).items() if k != "chosen_ts"}
+            j.options = {**o, "chosen_ts": True} if want else o
+            j.save(update_fields=["options"])
+    job.refresh_from_db()
+    if not (job.results or {}).get("irc_check") and not (job.results or {}).get("irc_rc"):
+        start_irc(job)
+        job.refresh_from_db()
+    apply_choice(job)
+
+
+def apply_choice(ts: ComputeJob) -> None:
+    """Put the chosen TS in the search's profile (and, for a search with no scan behind it, the
+    two minima its IRC reached)."""
+    o = ts.options or {}
+    finder = o.get("finder")
+    if not finder:
+        return
+    if finder_ends.build_profile(finder, ts.user) is not None:
+        return
+    jobs = list(ComputeJob.objects.filter(options__finder=finder, user=ts.user))
+    holder = next((j for j in jobs if (j.results or {}).get("profile_mechanism")), None)
+    mech = (
+        Mechanism.objects.filter(id=holder.results["profile_mechanism"]).first() if holder else None
+    )
+    if mech is None:
+        return
+    r = ts.results or {}
+    data = dict(mech.data or {})
+    for sp in data.get("species", []):
+        if sp.get("id") == "ts":
+            sp["terms"] = [{"job": str(ts.id), "coef": 1}]
+        elif sp.get("id") in ("rc", "pc") and r.get(f"irc_{sp['id']}"):
+            sp["terms"] = [{"job": r[f"irc_{sp['id']}"], "coef": 1}]
+    mech.data = data
+    mech.save(update_fields=["data", "updated_at"])
 
 
 def same_sides(check: dict) -> bool:
@@ -1062,6 +1239,8 @@ def original_request(jobs: list) -> dict | None:
         "on_bonded": o.get("on_bonded") or "ask",
         "follow_atoms": o.get("follow_atoms") or [],
         "hold_bonds": [h["atoms"] for h in o.get("hold_bonds") or []],
+        "keep_bonds": [h["atoms"] for h in o.get("keep_bonds") or []],
+        "etemp": o.get("etemp") or None,
         "reactants": [
             {
                 "xyz": j.input_xyz,
@@ -1193,7 +1372,10 @@ def status(finder: str, user) -> dict:
             "energy_eh": j.energy_eh,
         }
 
-    ts = (by_role.get("ts") or [None])[-1]
+    # the TS shown and used: the user's pick among the attempts, the accepted one, or the best
+    # attempt set aside; else the last attempt (to show what went wrong)
+    chosen = chosen_ts(jobs)
+    ts = chosen or (by_role.get("ts") or [None])[-1]
     holder = next((j for j in reversed(jobs) if (j.results or {}).get("profile_mechanism")), None)
     mech = holder.results["profile_mechanism"] if holder else None
     stages = {k: [brief(j) for j in v] for k, v in by_role.items()}
@@ -1251,14 +1433,21 @@ def status(finder: str, user) -> dict:
             )
         if pc_job:
             geoms["pc"] = pc_job.result_xyz or pc_job.input_xyz
-            pc_from = "opt"
+            pc_from = "held" if (pc_job.options or {}).get("constraints") else "opt"
         frags = [x for x in e["frags"] if x.status == "done" and x.result_xyz]
         if frags:
             geoms["products"] = [x.result_xyz for x in frags]
         ends_info = {
             "rc_job": str(e["rc"].id) if e["rc"] else None,
             "pc_job": str(e["pc"].id) if e["pc"] else None,
-            "rc_note": ((e["rc"].results or {}).get("finder_note", "") if e["rc"] else ""),
+            "rc_note": " ".join(
+                x
+                for x in (
+                    (e["rc"].results or {}).get("finder_note", "") if e["rc"] else "",
+                    ((rc_job.results or {}).get("stereo_note", "") if rc_job else ""),
+                )
+                if x
+            ),
             "pc_note": ((e["pc"].results or {}).get("finder_note", "") if e["pc"] else ""),
             "rc_edited": bool(e["rc"] and (e["rc"].options or {}).get("edited")),
             "pc_edited": bool(e["pc"] and (e["pc"].options or {}).get("edited")),
@@ -1289,8 +1478,41 @@ def status(finder: str, user) -> dict:
             k = sr.get("product_index", sr.get("min_index"))
             if isinstance(k, int) and 0 < k < len(scan.ensemble):
                 geoms["pc"], pc_from = scan.ensemble[k]["xyz"], "scan"
+    mecp_job, s0_job = finder_ends.mecp_jobs(jobs)
+    mecp = None
+    if mecp_job is not None:
+        m = (mecp_job.results or {}).get("mecp") or {}
+        mecp = {
+            "job": str(mecp_job.id),
+            "code": mecp_job.code,
+            "status": mecp_job.status,
+            "error": mecp_job.error,
+            "from": (mecp_job.options or {}).get("mecp_from") or "start",
+            "e_s0": m.get("e_s0"),
+            "e_t1": m.get("e_t1"),
+            "gap_kcal": m.get("gap_kcal"),
+            "converged": m.get("converged"),
+            "iterations": m.get("iterations"),
+            "etemp": m.get("etemp") or (mecp_job.options or {}).get("etemp"),
+            "xyz": mecp_job.result_xyz if mecp_job.status == "done" else "",
+            "s0": {
+                "job": str(s0_job.id),
+                "code": s0_job.code,
+                "status": s0_job.status,
+                "energy_eh": s0_job.energy_eh,
+                "xyz": s0_job.result_xyz if s0_job.status == "done" else "",
+                "smiles": _smiles_of(s0_job.result_xyz, int((s0_job.options or {}).get("charge", 0)))
+                if s0_job.status == "done"
+                else "",
+            }
+            if s0_job
+            else None,
+        }
     ts_r = (ts.results or {}) if ts else {}
-    ts_ok = bool(ts) and ts_r.get("imaginary") == 1 and not ts_r.get("finder_note")
+    ts_ok = bool(ts) and ts_r.get("imaginary") == 1 and (
+        not ts_r.get("finder_note") or (chosen is not None and ts.id == chosen.id)
+    )
+    attempts = ts_attempts(jobs)
     return {
         "stages": stages,
         "mechanism": mech,
@@ -1312,8 +1534,38 @@ def status(finder: str, user) -> dict:
             "seconds": round(rescue_seconds(finder)),
             "budget": RESCUE_BUDGET,
         },
+        "mecp": mecp,
+        # a crossing search on its own (no scan, no TS): T1 minimum → MECP → S0
+        "mecp_only": mecp is not None and not by_role.get("scan") and not by_role.get("ts"),
         "ts_id": str(ts.id) if ts else None,
         "ts_ok": ts_ok,
+        # what to keep in mind about the TS used (a soft mode, an attempt set aside)
+        "ts_warning": ts_warning(ts, jobs) if ts_ok else "",
+        # every attempt with one imaginary mode, to choose from when there are several
+        "ts_attempts": [
+            {
+                "id": str(j.id),
+                "code": j.code,
+                "freq": abs(((j.results or {}).get("imaginary_freqs") or [0])[0]),
+                "energy_eh": j.energy_eh,
+                "mode_on_bond": (j.results or {}).get("mode_on_bond"),
+                "note": (j.results or {}).get("set_aside")
+                or (j.results or {}).get("finder_note")
+                or "",
+                "chosen": bool(ts) and j.id == ts.id,
+                "irc": "done"
+                if (j.results or {}).get("irc_rc") or (j.results or {}).get("irc_check")
+                else "running"
+                if any(
+                    (x.options or {}).get("irc_of") == str(j.id)
+                    and x.status not in ("done", "failed")
+                    for x in jobs
+                )
+                else "",
+                "irc_agrees": _irc_agrees(j),
+            }
+            for j in attempts
+        ],
         "rc_from": rc_from,
         # one molecule: the reaction starts from the molecule itself (no complex of partners)
         "one_molecule": finder_ends.one_molecule(
@@ -1337,6 +1589,30 @@ def status(finder: str, user) -> dict:
             e["rc"].input_xyz if scan_backed and e["rc"] else "",
         ),
     }
+
+
+def _smiles_of(xyz: str | None, charge: int = 0) -> str:
+    """What a structure is, as SMILES (connectivity from the geometry): '' when it cannot be
+    told."""
+    if not xyz:
+        return ""
+    try:
+        from rdkit import Chem
+        from rdkit.Chem import rdDetermineBonds
+
+        m = Chem.MolFromXYZBlock(xyz)
+        rdDetermineBonds.DetermineBonds(m, charge=charge)
+        return Chem.MolToSmiles(Chem.RemoveHs(m))
+    except Exception:  # noqa: BLE001 - unusual bonding: no name
+        return ""
+
+
+def _irc_agrees(ts) -> bool | None:
+    """Did the IRC of this attempt change the picked bonds one way and not the other?"""
+    c = (ts.results or {}).get("irc_check")
+    if not c or c.get("inversion"):
+        return None
+    return not same_sides(c) and not c.get("rc_changed")
 
 
 def _check_summary(ts) -> dict | None:
@@ -1366,19 +1642,53 @@ def _next_step(ts, jobs, product=None, start: str = "") -> dict | None:
     c = r.get("irc_check") or {}
     o = pc.options or {}
     bonds = [q for q in o.get("bonds") or [] if len(q) == 2]
+    geom = pc.result_xyz or pc.input_xyz
+    sym, pos = reactpath.parse_xyz(geom)
+    changed = [q["atoms"] for q in c.get("pc_pairs", []) if q.get("change")]
     if product is not None and bonds and start:
         # judged on the product itself against the start of the scan
-        states = reactpath.pair_states(start, pc.result_xyz or pc.input_xyz, bonds)
-        sym, pos = reactpath.parse_xyz(pc.result_xyz or pc.input_xyz)
+        states = reactpath.pair_states(start, geom, bonds)
+        changed = [q["atoms"] for q in states if q["change"]]
         c = {
             "pc_unchanged": [q for q in states if not q["change"]],
             "pc_fragments": len(reactpath.fragments(sym, pos)),
         }
+    mult = int(o.get("multiplicity", 1))
+    fragments = c.get("pc_fragments") or 1
+    # a triplet biradical (two radical centres in one molecule): the bond between them can only
+    # close on the singlet surface, after intersystem crossing (an S0/T1 crossing on the way)
+    centres = reactpath.radical_centres(sym, pos) if mult == 3 and fragments == 1 else []
+    isc = len(centres) >= 2
     return {
         "job": str(pc.id),
         "intermediate": bool(c.get("pc_unchanged")),
         "pairs": [p["atoms"] for p in c.get("pc_unchanged", [])],
-        "fragments": c.get("pc_fragments") or 1,
+        "fragments": fragments,
         "charge": int(o.get("charge", 0)),
-        "multiplicity": int(o.get("multiplicity", 1)),
+        "multiplicity": 1 if isc else mult,
+        # the bonds this search (and the steps before it) made or broke: the next search keeps
+        # them (held when a free optimisation would undo them)
+        "keep": _merge_pairs([h["atoms"] for h in o.get("keep_bonds") or []], changed),
+        **(
+            {
+                "isc": True,
+                "from_multiplicity": mult,
+                "radical_centres": centres,
+                "etemp": ISC_ETEMP,
+            }
+            if isc
+            else {}
+        ),
     }
+
+
+ISC_ETEMP = 1000  # K: Fermi smearing for a singlet biradical after the crossing
+
+
+def _merge_pairs(*groups) -> list[list[int]]:
+    out: list[list[int]] = []
+    for g in groups:
+        for p in g:
+            if sorted(p) not in [sorted(q) for q in out]:
+                out.append([int(p[0]), int(p[1])])
+    return out

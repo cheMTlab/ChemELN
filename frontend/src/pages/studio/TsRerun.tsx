@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, post } from '../../api/client'
 import type { ComputeJob } from '../../api/modules'
 import { notifyError, notifyOk } from '../../components/pickers'
-import { fragments, type Move, moveFragments, NO_MOVE, type Pair, pairChanges, parseXyzMol, RADII, shiftToDistance, toXyz, type Vec } from './rxngeom'
+import { fragments, type Move, moveFragments, NO_MOVE, type Pair, pairChanges, parseXyzMol, RADII, shiftToDistance, toggleSwitch, toXyz, type Vec, withSwitches } from './rxngeom'
 import { type Depth, estimateSeconds, formatDuration } from './searchtime'
 import GridMap, { type Grid, type GridAnalysis, KIND_TEXT } from './GridMap'
 import Viewer3D from './Viewer3D'
@@ -18,7 +18,7 @@ import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
 import { Refs } from './Refs'
 import { TS_REFS, xtbRefs } from './refsFor'
 
-export type Approach = 'bond' | 'concerted' | 'dihedral' | 'inversion' | 'direct'
+export type Approach = 'bond' | 'concerted' | 'dihedral' | 'inversion' | 'direct' | 'mecp'
 export type ScanPair = { atoms: number[]; start?: number | null; end?: number | null }
 export type FinderRequest = {
   title: string; complex_xyz: string; charge: number; multiplicity: number; solvent: string; method: 'gfn2' | 'gfn1'
@@ -27,6 +27,10 @@ export type FinderRequest = {
   grid?: number | null; depth?: Depth; on_bonded?: OnBonded; follow_atoms?: number[]
   // bonds held at their starting length through the scan (a side reaction kept from happening)
   hold_bonds?: number[][]
+  // bonds made or broken by the step before, held through the scan (a closure from an intermediate)
+  keep_bonds?: number[][]
+  // electronic temperature (K) for a smeared, open-shell-like singlet (biradicals); null is 300 K
+  etemp?: number | null
   // '' the ground state of the multiplicity, 'S1' the first excited singlet
   state?: '' | 'S1'
 }
@@ -201,7 +205,13 @@ export function ScanProfile({ scanId, finder, req, tsFrame, failed, onStarted, o
 
 type From = 'original' | 'rc' | 'ts' | 'scan' | 'pc'
 /** A further search from the product side of a TS (an intermediate, or a product that reacts on). */
-export type NextStep = { job: string; intermediate: boolean; pairs: number[][]; fragments: number; charge: number; multiplicity: number }
+export type NextStep = {
+  job: string; intermediate: boolean; pairs: number[][]; fragments: number; charge: number; multiplicity: number
+  // bonds the steps so far changed: held through the next scan
+  keep?: number[][]
+  // from a triplet biradical: the next step runs on the singlet after intersystem crossing
+  isc?: boolean; from_multiplicity?: number; radical_centres?: number[]; etemp?: number
+}
 
 /** "Map both bonds (2D scan)": every combination of the two distances is optimised (n × n points),
  * which shows whether the reaction is concerted, asynchronous or stepwise. */
@@ -279,6 +289,9 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
   const [solvent, setSolvent] = useState<string | null>(req.solvent || null)
   const [charge, setCharge] = useState(next?.charge ?? req.charge)
   const [mult, setMult] = useState(next?.multiplicity ?? req.multiplicity)
+  const [etemp, setEtemp] = useState<string>(String(next?.etemp ?? req.etemp ?? 300))
+  // picked bonds switched between forming and breaking
+  const [switched, setSwitched] = useState<string[]>([])
   const [steps, setSteps] = useState(req.steps ?? 20)
   const [prefs, setPrefs] = useSearchPrefs({ ...(req.depth ? { depth: req.depth } : {}), ...(req.on_bonded ? { on_bonded: req.on_bonded } : {}) })
   const [from, setFrom] = useState<From>(next ? 'pc' : scanPoint ? 'scan' : 'original')
@@ -318,7 +331,8 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
   const edited = !!hand || moves.some((m) => m && m !== NO_MOVE && Object.values(m).some((v) => v !== 0))
   const xyz = mol ? (edited ? toXyz(mol.sym, pos, `${req.title} edited`) : startXyz!) : ''
   const pairs: Pair[] = four ? [] : Array.from({ length: Math.floor(taps.length / 2) }, (_, k) => [taps[2 * k], taps[2 * k + 1]] as Pair)
-  const changes = mol ? pairChanges(mol.sym, pos, pairs, RADII) : []
+  const changes = mol ? withSwitches(pairChanges(mol.sym, pos, pairs, RADII), mol.sym, pairs, switched, RADII) : []
+  const switchBond = (k: number) => { setSwitched((sw) => toggleSwitch(sw, pairs[k])); setRanges((rg) => ({ ...rg, [k]: {} })) }
   const fragOf = (i: number) => frags.findIndex((f) => f.includes(i))
   const label = (i: number) => (mol ? `${mol.sym[i]}${i + 1}` : '')
   const bondsChanged = JSON.stringify(four ? taps : pairs) !== JSON.stringify(four ? req.atoms.slice(0, 4) : requestPairs(req))
@@ -360,6 +374,9 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
         depth: prefs.depth, on_bonded: prefs.on_bonded,
         follow_atoms: follow,
         hold_bonds: req.hold_bonds ?? [],
+        // the bonds earlier steps made stay made (the closure of an intermediate)
+        keep_bonds: onward ? next?.keep ?? [] : req.keep_bonds ?? [],
+        ...(Number(etemp) !== 300 ? { etemp: Number(etemp) } : {}),
         // the same electronic state (S1 stays S1; the next step from a product too)
         ...(req.state === 'S1' && mult === 1 ? { state: 'S1' } : {}),
         // a guess from this search keeps its scan and ends, unless the level changed
@@ -403,12 +420,19 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
             A new search starting from the {next?.intermediate ? 'intermediate' : 'product'}: its own scan, TS and profile.
             {next && next.pairs.length > 0 ? ' The bonds still to change are picked already; change them if you like.' : ' Tap the bonds that change in the next step.'}
             {frags.length > 1 ? ` It is ${frags.length} separate molecules: move them, or bring two together with the distance slider, before scanning.` : ' It is one molecule (an intramolecular step).'}
+            {!!next?.keep?.length && ` The bonds the steps so far made or broke (${next.keep.map(([a, b]) => `${label(a)}–${label(b)}`).join(', ')}) are held through the scan, so the structure cannot fall back apart.`}
+          </Alert>
+        )}
+        {onward && next?.isc && (
+          <Alert color="violet" p="xs" title="From the triplet to the singlet">
+            The {next.intermediate ? 'intermediate' : 'product'} is a triplet biradical{next.radical_centres?.length ? ` (unpaired electrons on ${next.radical_centres.map(label).join(' and ')})` : ''}. It closes only after intersystem crossing, on the singlet: this step runs as a singlet (multiplicity 1) with a higher electronic temperature ({next.etemp ?? 1000} K), so the open-shell biradical is described instead of falling apart to closed-shell pieces. Use “Find the S₀/T₁ crossing” on the triplet search for where the crossing happens.
           </Alert>
         )}
         {mol && (
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
             <Box>
-              <Viewer3D xyz={xyz} labels highlight={mode === 'move' ? frags[piece] ?? [] : taps} colours={followColours(follow)} onPick={onTap} height={380} name={title}
+              <Viewer3D xyz={xyz} labels highlight={mode === 'move' ? frags[piece] ?? [] : four ? taps : taps.length % 2 ? [taps[taps.length - 1]] : []}
+                colours={[...(mode !== 'move' && !four ? pairs.flatMap((pr, k) => pr.map((index) => ({ index, colour: changes[k]?.breaking ? '#ff9500' : '#0071e3', radius: 0.4 }))) : []), ...followColours(follow)]} onPick={onTap} height={380} name={title}
                 onEdit={(x) => { setHand(parseXyzMol(x).pos); setMoves(frags.map(() => NO_MOVE)) }} />
               <Text size="xs" c="dimmed" mt={4}>{mode === 'move' ? 'Tap an atom to choose the piece to move.' : mode === 'follow' ? 'Tap the atoms the imaginary mode should move (violet).' : inversion ? 'Tap the three atoms at the base of the pyramid, then the top (the atom that inverts).' : dihedral ? 'Tap the four atoms of the dihedral.' : 'Tap two atoms for each bond that forms or breaks (up to four bonds).'}</Text>
             </Box>
@@ -420,9 +444,14 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
                 <Group gap={6}>
                   {four
                     ? taps.map((t, k) => <Badge key={k} size="lg" style={{ textTransform: 'none' }}>{label(t)}{inversion ? (k === 3 ? ' · top' : ' · base') : ''}</Badge>)
-                    : [...pairs.map((pr, k) => <Badge key={k} size="lg" color={changes[k]?.breaking ? 'orange' : 'blue'} style={{ textTransform: 'none' }}>{label(pr[0])}···{label(pr[1])} {changes[k]?.breaking ? 'breaks' : 'forms'}</Badge>),
+                    : [...pairs.map((pr, k) => (
+                      <Badge key={k} size="lg" color={changes[k]?.breaking ? 'orange' : 'blue'} style={{ textTransform: 'none', cursor: 'pointer' }}
+                        component="button" type="button" onClick={() => switchBond(k)} title="Tap to switch between forms and breaks">
+                        {label(pr[0])}···{label(pr[1])} {changes[k]?.breaking ? 'breaks' : 'forms'}{changes[k]?.switched ? ' (switched)' : ''} ⇄
+                      </Badge>
+                    )),
                       ...(taps.length % 2 ? [<Badge key="open" size="lg" variant="outline" style={{ textTransform: 'none' }}>{label(taps[taps.length - 1])}···?</Badge>] : [])]}
-                  <Button size="compact-sm" variant="subtle" onClick={() => setTaps([])}>Start again</Button>
+                  <Button size="compact-sm" variant="subtle" onClick={() => { setTaps([]); setSwitched([]) }}>Start again</Button>
                   {bondsChanged && <Button size="compact-sm" variant="subtle" color="gray" onClick={() => setTaps(dihedral ? req.atoms.slice(0, 4) : requestPairs(req).flat())}>Back to the original</Button>}
                 </Group>
               )}
@@ -490,6 +519,11 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
           <NumberInput label="Charge" value={charge} onChange={(v) => setCharge(Number(v) || 0)} />
           <NumberInput label="Multiplicity" min={1} value={mult} onChange={(v) => setMult(Math.max(1, Number(v) || 1))} />
         </Group>
+        {mult === 1 && (next?.isc || (req.etemp ?? 300) !== 300 || etemp !== '300') && (
+          <Select label="Electronic temperature (singlet biradical)" value={etemp} onChange={(v) => setEtemp(v ?? '300')} allowDeselect={false}
+            data={['300', '500', '750', '1000'].map((v) => ({ value: v, label: `${v} K` }))}
+            description="Above 300 K the singlet's electrons spread over the frontier orbitals, so an open-shell singlet biradical is described instead of a closed-shell structure that falls apart." />
+        )}
         <Refs ids={[...xtbRefs(method, solvent), ...TS_REFS]} />
         {req.reactants.length > 0 && !onward && (
           <Checkbox checked={reuse && canReuse} disabled={!canReuse} onChange={(e) => setReuse(e.currentTarget.checked)}

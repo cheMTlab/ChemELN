@@ -139,6 +139,10 @@ def continue_body(prev_body: dict, nxt: dict) -> dict | None:
         "solvent": prev_body.get("solvent", ""),
         "steps": prev_body.get("steps", 20),
         "reactants": [],
+        # the bonds earlier steps changed stay as they are; a triplet biradical goes on as a
+        # (smeared, open-shell-like) singlet
+        "keep_bonds": nxt.get("keep") or [],
+        **({"etemp": nxt["etemp"]} if nxt.get("etemp") else {}),
     }
     if len(pairs) == 1:
         p = pairs[0]

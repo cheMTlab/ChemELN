@@ -205,4 +205,6 @@ def test_conformational_saddle_is_rejected_and_retried(api, make_user, monkeypat
     # the next candidate (started as a spare alongside the first) takes over
     retry = ComputeJob.objects.get(options__finder=fid, kind="xtb_ts", options__attempt=1)
     assert retry.options["attempt"] == 1 and retry.options["frame"] != first
-    assert not ComputeJob.objects.filter(options__irc_of=str(ts.id)).exists()
+    # set aside, not thrown away: it has one imaginary mode, so its IRC runs as a check and it
+    # can still be chosen as the TS
+    assert ComputeJob.objects.filter(options__irc_of=str(ts.id)).count() == 2

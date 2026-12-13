@@ -67,6 +67,35 @@ def fragments(sym, pos) -> list[list[int]]:
     return out
 
 
+VALENCE = {"H": 1, "B": 3, "C": 4, "N": 3, "O": 2, "F": 1, "Si": 4, "P": 3, "S": 2, "Cl": 1,
+           "Br": 1, "I": 1, "Se": 2}  # fmt: skip
+
+
+def radical_centres(sym, pos) -> list[int]:
+    """Atoms left with an unpaired electron: each atom's missing valence (usual valence minus
+    its bonds) is paired with a bonded neighbour's as a π bond, greedily, most constrained
+    first; what stays unpaired are the radical centres (a carbene counts once). For a
+    delocalised radical the centre named is one of the atoms it spreads over."""
+    bond_set = bonds(sym, pos)
+    nbr: dict[int, list[int]] = {i: [] for i in range(len(sym))}
+    for i, j in bond_set:
+        nbr[i].append(j)
+        nbr[j].append(i)
+    left = {i: max(0, VALENCE.get(s, 0) - len(nbr[i])) for i, s in enumerate(sym)}
+    left = {i: d for i, d in left.items() if d and sym[i] in VALENCE}
+    while True:
+        open_ = [i for i in left if left[i] > 0 and any(left.get(j, 0) > 0 for j in nbr[i])]
+        if not open_:
+            break
+        # the atom with the fewest partners pairs first (a chain end before its middle)
+        i = min(open_, key=lambda a: (sum(1 for j in nbr[a] if left.get(j, 0) > 0), a))
+        j = min((j for j in nbr[i] if left.get(j, 0) > 0),
+                key=lambda b: (sum(1 for k in nbr[b] if left.get(k, 0) > 0), b))  # fmt: skip
+        left[i] -= 1
+        left[j] -= 1
+    return sorted(i for i, d in left.items() if d > 0)
+
+
 def symmetry_classes(sym: list[str], bond_set: set[tuple[int, int]]) -> list[int]:
     """Topologically equivalent atoms share a class: the element, refined by the classes of
     the neighbours until nothing changes (the three methyls of a tert-butyl group, their nine

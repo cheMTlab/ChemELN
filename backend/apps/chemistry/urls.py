@@ -33,6 +33,16 @@ urlpatterns = [
         name="ts-finder-keep-complex",
     ),
     path(
+        "chem/ts-finder/<uuid:finder>/choose-ts/",
+        studio_views.finder_choose_ts,
+        name="ts-finder-choose-ts",
+    ),
+    path(
+        "chem/ts-finder/<uuid:finder>/mecp/",
+        studio_views.finder_mecp,
+        name="ts-finder-mecp",
+    ),
+    path(
         "chem/ts-finder/<uuid:finder>/reoptimise/",
         studio_views.finder_reoptimise,
         name="ts-finder-reoptimise",

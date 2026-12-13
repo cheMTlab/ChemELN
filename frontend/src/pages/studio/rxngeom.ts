@@ -290,3 +290,24 @@ export function splitPieces(parts: { name: string; mol: { sym: string[]; pos: Ve
   }
   return out
 }
+
+/** A picked bond's key, the same whichever atom was tapped first. */
+export const pairKey = ([a, b]: Pair) => (a < b ? `${a}-${b}` : `${b}-${a}`)
+
+/** pairChanges with the user's switches: a picked bond tapped to switch is scanned the other
+ * way (a forming bond breaks, to +1.6 Å; a breaking bond forms, to 1.05 × its usual length). */
+export function withSwitches(changes: { now: number; target: number; breaking: boolean }[], sym: string[], pairs: Pair[], switched: string[], radii: Record<string, number>) {
+  return changes.map((c, k) => {
+    if (!pairs[k] || !switched.includes(pairKey(pairs[k]))) return { ...c, switched: false }
+    const [a, b] = pairs[k]
+    const bonded = (radii[sym[a]] ?? 0.8) + (radii[sym[b]] ?? 0.8)
+    const breaking = !c.breaking
+    return { ...c, breaking, switched: true, target: breaking ? +(c.now + 1.6).toFixed(2) : +(1.05 * bonded).toFixed(2) }
+  })
+}
+
+/** Switch a picked bond between forming and breaking. */
+export const toggleSwitch = (switched: string[], pair: Pair) => {
+  const k = pairKey(pair)
+  return switched.includes(k) ? switched.filter((x) => x !== k) : [...switched, k]
+}
