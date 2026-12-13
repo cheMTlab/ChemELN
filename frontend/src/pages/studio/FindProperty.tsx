@@ -1,6 +1,6 @@
 /** Find a property: instant descriptors (RDKit), logP from water vs octanol and isodesmic pKa
  * (GFN2-xTB, ALPB water). */
-import { Alert, Badge, Button, Group, Loader, NumberInput, Paper, SegmentedControl, SimpleGrid, Stack, Switch, Text } from '@mantine/core'
+import { Alert, Badge, Button, Group, Loader, NumberInput, Paper, SegmentedControl, SimpleGrid, Stack, Switch, Text, Tooltip } from '@mantine/core'
 import { IconPlayerPlay } from '@tabler/icons-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
@@ -14,7 +14,11 @@ import { untilComplete } from './resultState'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 
-export type Site = { kind: 'acid' | 'base'; atom: number; label: string; what: string; other_form: string; ref_acid: string; ref_base: string; ref_pka: number }
+export type Site = {
+  kind: 'acid' | 'base'; atom: number; label: string; what: string; other_form: string; ref_acid: string | null; ref_base: string | null; ref_pka: number | null
+  // carbon acids: DMSO scale, approximate; typical_error from the benchmark, reliable false = not offered
+  ch?: boolean; scale?: string; typical_error?: number | null; reliable?: boolean; note?: string
+}
 type Quick = {
   mw: number; logp_crippen: number; mr_crippen: number; tpsa: number; hbd: number; hba: number; rotatable_bonds: number; rings: number; aromatic_rings: number
   fsp3: number; heavy_atoms: number; charge: number; qed: number | null; lipinski_violations: string[]; veber_ok: boolean; log_s_esol: number; solubility_mg_ml: number
@@ -192,8 +196,11 @@ export function PkaCard({ molfile, charge, mult, locked }: { molfile?: string; c
     enabled: !!wf,
     refetchInterval: untilComplete(5000),
   })
-  const sites = quick.data?.acid_sites ?? []
+  const all = quick.data?.acid_sites ?? []
+  const sites = all.filter((s) => !s.ch)
+  const chSites = all.filter((s) => s.ch)
   const d = res.data
+  const ch = !!(d?.site ?? site)?.ch
   return (
     <Stack gap={6}>
       <Text size="sm">Pick a site: the molecule and its other protonation state are compared with a reference of the same kind and known pKa (HA + Ref⁻ → A⁻ + HRef), every species optimised with frequencies in water.</Text>
@@ -211,19 +218,35 @@ export function PkaCard({ molfile, charge, mult, locked }: { molfile?: string; c
           {site.kind === 'acid' ? 'Conjugate base' : 'Conjugate acid'}: <Text span ff={MONO} size="xs">{site.other_form}</Text> · reference: <Text span ff={MONO} size="xs">{site.ref_acid}</Text> (pKa {site.ref_pka})
         </Text>
       )}
+      {chSites.length > 0 && (
+        <>
+          <Text size="xs" fw={600} mt={4}>C–H acids (approximate, pKa in DMSO)</Text>
+          <Group gap={6} wrap="wrap">
+            {chSites.map((s) => (
+              <Tooltip key={`ch${s.atom}`} label={s.reliable ? `typical error ±${s.typical_error} pKa units for this class (benchmark in the docs)` : s.note} multiline maw={320}>
+                <Button size="compact-sm" variant={site === s ? 'filled' : 'light'} color="grape" disabled={!s.reliable} onClick={() => setSite(s)}>
+                  {s.label} · {s.what}{s.reliable ? '' : ' (not offered)'}
+                </Button>
+              </Tooltip>
+            ))}
+          </Group>
+          {chSites.filter((s) => !s.reliable).map((s) => <Text key={`n${s.atom}`} size="xs" c="orange">{s.label}: {s.note}</Text>)}
+        </>
+      )}
+      {site?.ch && <Text size="xs" c="dimmed">Carbon acid: compared with {site.ref_acid} (pKa {site.ref_pka} in DMSO, Bordwell), every species in DMSO (ALPB) after a conformer search; eight calculations, several minutes. Approximate: about ±{site.typical_error} pKa units for this class.</Text>}
       <Group gap="xs">
         <Button size="xs" leftSection={<IconPlayerPlay size={14} />} disabled={!site || !molfile} loading={run.isPending} onClick={() => site && run.mutate(site)}>Compute pKa</Button>
       </Group>
-      {wf && !d?.complete && <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">Four optimisations with frequencies in water…</Text></Group>}
+      {wf && !d?.complete && <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">{ch ? 'Conformer searches, then optimisations with frequencies in DMSO…' : 'Four optimisations with frequencies in water…'}</Text></Group>}
       {d?.pka != null && (
         <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
-          <Tile label={d.site.kind === 'acid' ? `pKa (${d.site.label}, ${d.site.what})` : `pKaH (${d.site.label}, ${d.site.what})`} value={d.pka.toFixed(1)} hint={`reference ${d.site.ref_acid}: ${d.site.ref_pka}`} />
+          <Tile label={d.site.ch ? `pKa in DMSO, approximate (${d.site.label}, ${d.site.what})` : d.site.kind === 'acid' ? `pKa (${d.site.label}, ${d.site.what})` : `pKaH (${d.site.label}, ${d.site.what})`} value={d.site.ch ? `${d.pka.toFixed(1)} ± ${d.site.typical_error}` : d.pka.toFixed(1)} hint={`reference ${d.site.ref_acid}: ${d.site.ref_pka}${d.site.ch ? ' (DMSO)' : ''}`} />
           <Tile label="ΔG of the exchange" value={`${d.dg_kcal?.toFixed(2)} kcal/mol`} hint="1.36 kcal/mol = 1 pKa unit" />
         </SimpleGrid>
       )}
       {d?.warning && <Alert color="orange" p="xs">{d.warning}</Alert>}
       {d?.states.filter((s) => s.status === 'failed').map((s) => <Alert key={s.role} color="red" p="xs">{s.role}: {s.error}</Alert>)}
-      <Refs ids={['pkaIsodesmic', 'gfn2', 'alpb']} />
+      <Refs ids={ch ? ['pkaIsodesmic', 'bordwell', 'gfn2', 'alpb'] : ['pkaIsodesmic', 'gfn2', 'alpb']} />
       <Text size="10px" c="dimmed">Errors of the method cancel against a matched reference: tested here within 0.2–0.7 units for benzoic acid, p-cresol, 3-picoline and ethylamine, but several units off for formic acid and nitro compounds (flagged). One conformer per species; zwitterions and multiple sites interact (each site is computed on its own).</Text>
     </Stack>
   )

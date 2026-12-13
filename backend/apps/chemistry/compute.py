@@ -1303,6 +1303,27 @@ def _fresh_connections() -> None:
         close_old_connections()
 
 
+def _run_registered(job, work: Path) -> bool:
+    """A single point or optimisation with a method from the registry rather than xtb's own
+    levels: OMNI-P3x, g-xTB, or one an administrator added (methods.py). True if it ran."""
+    from . import methods
+
+    key = (job.options or {}).get("method")
+    if key == "omnip3x":
+        from . import mlp
+
+        job.options = {**job.options, "task": "opt" if job.kind == "xtb_opt" else "sp"}
+        mlp.run(job, work, ground_only=True)
+    else:
+        spec = methods.external(key)
+        if spec is None:
+            return False
+        methods.run_external(job, work, spec, timeout=TIMEOUT[job.kind])
+    if job.status == "done":
+        _stereo_check(job)
+    return True
+
+
 def run_job(job_id) -> None:
     from .models import ComputeJob
 
@@ -1317,6 +1338,8 @@ def run_job(job_id) -> None:
     work = Path(tempfile.mkdtemp(prefix=f"chemtlab-{job.kind}-"))
     try:
         (work / "input.xyz").write_text(job.input_xyz, encoding="utf-8")
+        if job.kind in ("xtb_sp", "xtb_opt") and _run_registered(job, work):
+            return
         if job.kind == "xtb_ts":
             _run_ts_optimisation(job, work)
         if job.kind == "uvvis":

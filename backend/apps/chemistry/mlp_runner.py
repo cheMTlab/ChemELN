@@ -49,7 +49,10 @@ def main() -> dict:
         )
         mol = opt.optimized_molecule
         mol.charge, mol.multiplicity = int(inp.get("charge", 0)), 1
-        out["xyz"] = mol.get_xyz_string()
+        # the comment line names what the geometry is (MLatom keeps the input's, e.g. "MMFF94")
+        lines = mol.get_xyz_string().strip().splitlines()
+        lines[1] = "OMNI-P3x optimised (wB97M-D3(BJ)/def2-TZVPP level)"
+        out["xyz"] = chr(10).join(lines) + chr(10)
         out["opt_steps"] = (
             len(getattr(opt, "optimization_trajectory", []).steps)
             if hasattr(opt, "optimization_trajectory")
@@ -69,6 +72,10 @@ def main() -> dict:
             out["dipole_debye"] = round((x * x + y * y + z * z) ** 0.5, 2)
         except Exception:  # noqa: BLE001, S110 - a missing dipole never fails the job
             pass
+    if inp.get("ground_only"):
+        out["excitations"] = []
+        out["level"] = "OMNI-P3x (ωB97M-D3(BJ)/def2-TZVPP level)"
+        return out
     n = max(2, min(int(inp.get("nstates", 6)), 31))
     exc = mol.copy()
     model.predict(molecule=exc, nstates=n, current_state=0, calculate_energy=True)

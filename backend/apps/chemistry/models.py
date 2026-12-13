@@ -243,3 +243,48 @@ class Mechanism(BaseModel):
 
     def __str__(self) -> str:
         return self.title
+
+
+class ComputeMethod(BaseModel):
+    """A fast method added by an administrator, without code changes (a new tight-binding
+    level, a machine-learning potential with a command-line driver...). It is offered in the
+    method pickers once a test run on water has passed; methods.py runs it."""
+
+    OUTPUTS = [
+        ("xtb", "xtb style: xtbopt.xyz, 'TOTAL ENERGY … Eh' in the output"),
+        ("extxyz", "XYZ / extended XYZ file with energy=… (Eh) in its comment line"),
+        ("orca", "ORCA style: 'FINAL SINGLE POINT ENERGY' in the output, <name>.xyz"),
+    ]
+    CAPABILITIES = ("energy", "opt", "solvent")
+
+    key = models.SlugField(max_length=40, unique=True)
+    name = models.CharField(max_length=120)
+    executable = models.CharField(max_length=500, help_text="Program path, or a .cmd/.sh launcher")
+    template = models.CharField(
+        max_length=1000,
+        help_text="Arguments, with {xyz} {charge} {uhf} {mult} {nprocs} {opt} {solvent}",
+    )
+    opt_flag = models.CharField(max_length=200, blank=True, default="--opt")
+    solvent_flag = models.CharField(
+        max_length=200, blank=True, default="", help_text="e.g. --alpb {name}; empty: no solvent"
+    )
+    output_format = models.CharField(max_length=10, choices=OUTPUTS, default="xtb")
+    output_file = models.CharField(
+        max_length=200, blank=True, default="", help_text="Optimised geometry file (format default)"
+    )
+    capabilities = models.JSONField(default=list, blank=True)
+    reference = models.CharField(max_length=500, blank=True, default="")
+    reference_url = models.URLField(blank=True, default="")
+    enabled = models.BooleanField(default=True)
+    validated = models.BooleanField(default=False)
+    validation_log = models.TextField(blank=True, default="")
+    validated_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
