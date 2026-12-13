@@ -337,6 +337,10 @@ How CheMTlab avoids false TSs:
 - **A TS far above the scan** (more than 15 kcal/mol above its highest point) is another saddle point, not the scanned reaction's, and the next candidate is tried. A relaxed scan's top is close to an upper bound of the barrier along that path.
 - **The TS optimiser gives up early** when it has lost the saddle point: no negative curvature for 30 steps in a row (it slid into a minimum). Without this, such runs went on to 120–150 steps; in the benchmark they used 38% of all compute.
 - **No barrier**: a 2D map whose lowest path never rises above the start ends the search with "no barrier". A kept complex that lies above the TS is labelled the same way. Both are common for singlet dihalocarbenes and radical–radical steps at the GFN2-xTB level.
+- **How well it works:** the [twenty-category benchmark](benchmark-twenty.md) (December 2026) ran 84 reactions at GFN2- and GFN1-xTB.
+  - 107 of the 168 searches ended with a checked TS.
+  - GFN2-xTB barriers were 3.8 kcal/mol from the references on average.
+  - The page lists what fails and the plans to fix it.
 
 Worked example, the 5-hexenyl radical 5-exo cyclisation (open shell):
 - **TS:** C···C 2.47 Å, 168i cm⁻¹, the mode on the forming bond.

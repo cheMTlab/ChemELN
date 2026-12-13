@@ -16,6 +16,7 @@ from pathlib import Path
 
 from analyse import problems
 from cases_more import REFS
+from props import ITEMS
 
 
 def load(d: Path, pattern: str) -> list[dict]:
@@ -189,7 +190,15 @@ def fmt2(x) -> str:
     return "" if x is None else f"{x:.2f}"
 
 
+# property items with no result: why (shown in the table instead of a value)
+NOT_DONE = {
+    "ibuprofen": "stopped on request after 3 h 40 min (CREST in WSL, 4 threads): no result",
+}
+
+
 def note(d: dict) -> str:
+    if d.get("not_done"):
+        return d["not_done"]
     if d.get("error"):
         return "error: " + d["error"].strip().splitlines()[-1][:120]
     f = d.get("failed") or []
@@ -200,7 +209,13 @@ def main() -> None:
     d = Path(sys.argv[1])
     out = ["# Twenty-category benchmark\n", "## Barriers (Find a TS)\n"]
     out += barriers(load(d, "twenty-*.jsonl"))
-    out += ["\n## Properties\n"] + props(load(d, "props*.jsonl"))
+    rows = load(d, "props*.jsonl")
+    have = {(r["cat"], r["name"]) for r in rows}
+    for it in ITEMS:  # every planned item gets a row, run or not
+        if (it["cat"], it["name"]) not in have:
+            rows.append({"cat": it["cat"], "name": it["name"], "ref": it.get("ref"),
+                         "not_done": NOT_DONE.get(it["name"], "not run")})  # fmt: skip
+    out += ["\n## Properties\n"] + props(rows)
     sys.stdout.reconfigure(encoding="utf-8")
     print("\n".join(out))
 
