@@ -3,7 +3,7 @@ is made up from a scan's noise, and a soft leftover mode is never taken for the 
 
 import pytest
 
-from apps.chemistry import compute, finder
+from apps.chemistry import compute, finder, gxtb
 from apps.chemistry.models import ComputeJob, Mechanism
 
 from .test_finder import finish, xyz
@@ -28,6 +28,8 @@ def test_a_downhill_scan_is_barrierless():
 def test_a_barrierless_scan_starts_no_ts(api, make_user, monkeypatch):
     monkeypatch.setattr(compute, "binary", lambda name: f"/opt/{name}")
     monkeypatch.setattr(compute, "dispatch", lambda job: None)
+    # with g-xTB installed a downhill scan is first rescored with it: test the plain path here
+    monkeypatch.setattr(gxtb, "available", lambda: False)
     api.force_authenticate(make_user())
     r = api.post(
         "/api/chem/ts-finder/",
