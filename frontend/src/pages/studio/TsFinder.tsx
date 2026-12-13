@@ -20,6 +20,8 @@ import Viewer3D, { ModeViewer } from './Viewer3D'
 import type { Locked } from './locked'
 import { type Approach, type FinderRequest, GridOption, type NextStep, RerunForm, ScanProfile, SearchSettings, SOLVENTS, useSearchPrefs } from './TsRerun'
 import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
+import XyzImport from './XyzImport'
+import { jobLabel, useGeometryJobs } from './geometryJobs'
 import { dihedralDeg, type Direction, pointsFor, type Rotation, RotationOptions, RotationResult } from './RotationScan'
 import { Refs } from './Refs'
 import { GXTB_REFS, TS_REFS, xtbRefs } from './refsFor'
@@ -233,7 +235,9 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
     onError: notifyError,
   })
 
-  const done = jobs.filter((j) => j.status === 'done' && (j.result_xyz || j.input_xyz) && j.kind !== 'xtb_scan')
+  // every finished structure (not only the latest 100 calculations), with the server's labels
+  const geometries = useGeometryJobs()
+  const done = geometries.length ? geometries : jobs.filter((j) => j.status === 'done' && (j.result_xyz || j.input_xyz) && j.kind !== 'xtb_scan')
   const fromJob = start === 'complex' || start === 'guess'
   return (
     <Stack gap="md">
@@ -243,7 +247,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mt="md">
             <BigChoice icon={<IconArrowsJoin />} title="Two reactants" text="A + B: an addition, a substitution, a cycloaddition, a radical attack…" active={start === 'pair'} onClick={() => { setStart('pair'); setApproach('bond'); setRa({ ...ra, source: locked ? 'studio' : 'smiles' }) }} />
             <BigChoice icon={<IconAtom2 />} title="One molecule" text="Intramolecular: a cyclisation, a rearrangement, a rotation" active={start === 'single'} onClick={() => { setStart('single'); setRa(locked ? { source: 'studio', smiles: '', jobId: null, charge: null, mult: null } : { source: 'smiles', smiles: 'C=CCCC[CH2]', jobId: null, charge: null, mult: null }) }} />
-            <BigChoice icon={<IconBox />} title="A complex I already computed" text="Start from an optimised reaction complex in your calculations" active={start === 'complex'} onClick={() => { setStart('complex'); setRa({ ...ra, source: 'job' }) }} />
+            <BigChoice icon={<IconBox />} title="A complex I already have" text="An optimised reaction complex from your calculations, or imported as XYZ" active={start === 'complex'} onClick={() => { setStart('complex'); setRa({ ...ra, source: 'job' }) }} />
             <BigChoice icon={<IconFlask />} title="A TS guess" text="A structure near the top of the barrier: optimise it straight away" active={start === 'guess'} onClick={() => { setStart('guess'); setApproach('direct'); setRa({ ...ra, source: 'job' }) }} />
           </SimpleGrid>
           <Box mt="md">
@@ -260,8 +264,16 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 )}
               </SimpleGrid>
             ) : fromJob ? (
-              <Select size="md" label={start === 'guess' ? 'Your TS guess' : 'Your reaction complex'} placeholder="tap to choose" searchable value={ra.jobId} onChange={(v) => setRa({ ...ra, source: 'job', jobId: v, charge: null, mult: null })}
-                data={done.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.imaginary === 1 ? ' (1 imaginary)' : ''}` }))} />
+              <Stack gap="xs">
+                <SegmentedControl size="xs" value={ra.source === 'xyz' ? 'xyz' : 'job'} onChange={(v) => setRa({ ...ra, source: v as 'job' | 'xyz', charge: null, mult: null })}
+                  data={[{ value: 'job', label: 'From your calculations' }, { value: 'xyz', label: 'Import XYZ' }]} />
+                {ra.source === 'xyz' ? (
+                  <XyzImport value={ra.xyz ?? ''} label={`${start === 'guess' ? 'Your TS guess' : 'Your reaction complex'} as XYZ (paste it, or open a .xyz file)`} onChange={(p) => setRa({ ...ra, source: 'xyz', xyz: p.xyz, charge: null, mult: null })} />
+                ) : (
+                  <Select size="md" label={start === 'guess' ? 'Your TS guess' : 'Your reaction complex'} placeholder="tap to choose" searchable value={ra.jobId} onChange={(v) => setRa({ ...ra, source: 'job', jobId: v, charge: null, mult: null })}
+                    data={done.map((j) => ({ value: j.id, label: jobLabel(j, `${j.title || j.smiles || 'structure'} · ${j.kind.replace('xtb_', '')}${j.results?.imaginary === 1 ? ' (1 imaginary)' : ''}`) }))} />
+                )}
+              </Stack>
             ) : (
               <ReactantCard name="A" r={ra} set={setRa} geom={ga} jobs={jobs} editorKind={config.structure_editor} locked={locked} />
             )}
@@ -427,7 +439,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       <Accordion variant="contained" radius="lg">
         <Accordion.Item value="scheme">
           <Accordion.Control icon={<IconMathFunction size={18} />}>Energy scheme from your calculations</Accordion.Control>
-          <Accordion.Panel><EnergyScheme jobs={jobs} /></Accordion.Panel>
+          <Accordion.Panel><EnergyScheme jobs={geometries.length ? geometries : jobs} /></Accordion.Panel>
         </Accordion.Item>
       </Accordion>
     </Stack>
@@ -442,6 +454,7 @@ type Ends = { rc_job: string | null; pc_job: string | null; rc_note: string; pc_
 type Status = {
   stages: Record<string, Brief[]>; mechanism: string | null; geometries: { ts?: string; rc?: string; pc?: string; irc_rc?: string; irc_pc?: string; products?: string[] }; complete: boolean; ts_id: string | null; ts_ok?: boolean; rc_from?: string | null; pc_from?: string | null; one_molecule?: boolean; stopped?: boolean
   rescue?: { attempts: number; seconds: number; budget: number }; request?: FinderRequest | null
+  codes?: { ts?: string; rc?: string; pc?: string }
   ends?: Ends | null; irc?: { agrees: boolean; note: string } | null; rotation?: Rotation | null; caution?: string
   check?: Check | null; rc_fix?: { status: 'running' | 'done' | 'failed'; note?: string; auto?: boolean } | null; next_step?: NextStep | null
 }
@@ -460,14 +473,14 @@ function EndCard({ finder, which, label, xyz, name, note, edited, canEdit }: { f
     onError: notifyError,
   })
   // or put one of your calculations in its place: the same atoms in the same order
-  const jobsQ = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), enabled: canEdit })
+  const geometries = useGeometryJobs(canEdit)
   const atoms = (x?: string) => (x ? parseXyzMol(x).sym.join(',') : '')
   const mine = useMemo(() => {
     const here = atoms(xyz)
     // minima (an IRC end of this search too), not scans or TSs
-    return (jobsQ.data?.results ?? []).filter((j) => j.status === 'done' && ['xtb_hess', 'xtb_opt', 'xtb_sp'].includes(j.kind) && !j.results?.imaginary
+    return geometries.filter((j) => j.status === 'done' && ['xtb_hess', 'xtb_opt', 'xtb_sp'].includes(j.kind) && !j.results?.imaginary
       && (j.result_xyz || j.input_xyz) !== xyz && atoms(j.result_xyz || j.input_xyz) === here)
-  }, [jobsQ.data, xyz])
+  }, [geometries, xyz])
   const replace = useMutation({
     mutationFn: (job: string) => post<{ job: string; note?: string }>(`/api/chem/ts-finder/${finder}/reoptimise/`, { which, job }),
     onSuccess: (r) => { notifyOk(r.note || 'Replaced'); setDraft(null); qc.invalidateQueries({ queryKey: ['finder', finder] }) },
@@ -491,7 +504,7 @@ function EndCard({ finder, which, label, xyz, name, note, edited, canEdit }: { f
         <Select size="xs" mt={6} searchable clearable={false} value={null} disabled={replace.isPending}
           label={`Or use one of your calculations as the ${which === 'rc' ? 'complex' : 'product'}`}
           placeholder={mine.length ? 'tap to choose (same atoms, same order)' : 'none with the same atoms in the same order'}
-          data={mine.map((j) => ({ value: j.id, label: `${j.title || j.smiles || 'structure'} · ${END_ROLE[String(j.options?.role ?? '')] ?? j.kind.replace('xtb_', '')}` }))}
+          data={mine.map((j) => ({ value: j.id, label: jobLabel(j, `${j.title || j.smiles || 'structure'} · ${END_ROLE[String(j.options?.role ?? '')] ?? j.kind.replace('xtb_', '')}`) }))}
           onChange={(v) => { if (v) replace.mutate(v) }} />
       )}
     </Card>
@@ -509,6 +522,25 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const keep = useMutation({
     mutationFn: () => post<{ job: string }>(`/api/chem/ts-finder/${finder}/keep-complex/`, {}),
     onSuccess: () => { notifyOk('Holding the complex apart…'); qc.invalidateQueries({ queryKey: ['finder', finder] }) },
+    onError: notifyError,
+  })
+  // the same search again, the scan holding the bonds of a side reaction at their start
+  const holdRun = useMutation({
+    mutationFn: (held: number[][]) => {
+      const r = q.data?.request
+      if (!r) throw new Error('This search cannot be re-run.')
+      const key = (p: number[]) => [...p].sort((a, b) => a - b).join('-')
+      const all = [...(r.hold_bonds ?? []), ...held].filter((p, k, ps) => ps.findIndex((o) => key(o) === key(p)) === k)
+      const canReuse = r.reactants.length > 0 && r.reactants.every((x) => x.status === 'done')
+      return post<{ finder: string }>('/api/chem/ts-finder/', {
+        ...r,
+        title: `${r.title} (bonds held)`,
+        reactants: r.reactants.map(({ xyz, charge, multiplicity, label, smiles }) => ({ xyz, charge, multiplicity, label, smiles })),
+        reuse_from: canReuse ? finder : null,
+        hold_bonds: all,
+      })
+    },
+    onSuccess: (res) => { notifyOk('New search started, with those bonds held'); qc.invalidateQueries({ queryKey: ['compute-jobs'] }); onRerun?.(res.finder) },
     onError: notifyError,
   })
   const stop = useMutation({
@@ -552,10 +584,12 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
   const FROM: Record<string, string> = { held: ' (held apart)', scan: ' (start of the scan, not optimised)', irc: ' (from the IRC)', reused: ' (your optimisation, used as it is)' }
   const inv = req?.approach === 'inversion'
   const startName = inv ? 'Pyramid' : q.data?.one_molecule ? 'Starting structure' : 'Reaction complex'
-  const rcLabel = placed ? `${startName} (as placed, not optimised)` : `${startName}${FROM[q.data?.rc_from ?? ''] ?? ''}`
-  const pcLabel = `${inv ? 'Inverted pyramid' : products.length ? 'Product complex' : 'Product'}${q.data?.pc_from === 'scan' ? ' (lowest scan point, not optimised)' : q.data?.pc_from === 'irc' ? ' (from the IRC)' : ''}`
+  const codes = q.data?.codes ?? {}
+  const coded = (code: string | undefined, text: string) => (code ? `${code} · ${text}` : text)
+  const rcLabel = placed ? `${startName} (as placed, not optimised)` : coded(codes.rc, `${startName}${FROM[q.data?.rc_from ?? ''] ?? ''}`)
+  const pcLabel = coded(q.data?.pc_from === 'scan' ? undefined : codes.pc, `${inv ? 'Inverted pyramid' : products.length ? 'Product complex' : 'Product'}${q.data?.pc_from === 'scan' ? ' (lowest scan point, not optimised)' : q.data?.pc_from === 'irc' ? ' (from the IRC)' : ''}`)
   const canEdit = !!ends && !ends.running && (!!q.data?.complete || !!q.data?.stopped) && !!onRerun
-  const tsLabel = tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : 'Transition state'
+  const tsLabel = coded(codes.ts, tsBad ? `Last attempt: not a TS (${tsB?.imaginary ?? 0} imaginary modes)` : 'Transition state')
   const atomsOf = (xyz?: string) => (xyz ? parseXyzMol(xyz).sym : [])
   const symTs = atomsOf(q.data?.geometries.ts ?? req?.complex_xyz)
   const bondName = (ab: number[]) => `${symTs[ab[0]] ?? ''}${ab[0] + 1}–${symTs[ab[1]] ?? ''}${ab[1] + 1}`
@@ -645,6 +679,13 @@ export function FinderProgress({ finder, onNew, onRerun }: { finder: string; onN
       {check && (check.extra_rc.length > 0 || check.extra_pc.length > 0) && (
         <Alert color="yellow" radius="lg">
           Other bonds changed than the ones you picked: {[...check.extra_rc.map((b) => `${bondName(b.atoms)} ${b.change} (complex side)`), ...check.extra_pc.map((b) => `${bondName(b.atoms)} ${b.change} (product side)`)].join(', ')}. Check the structures: the TS may belong to another reaction.
+          {req && onRerun && req.approach !== 'direct' && (
+            <Group mt="xs" gap="xs">
+              <Button size="sm" color="yellow" variant="filled" loading={holdRun.isPending}
+                onClick={() => holdRun.mutate([...check.extra_rc, ...check.extra_pc].map((b) => b.atoms))}>Search again with these bonds held</Button>
+              <Text size="xs" c="dimmed" style={{ flex: 1, minWidth: 200 }}>A new search with the same settings, the scan holding those bonds at their starting length so the side reaction cannot run. The TS and both ends are then optimised freely, so check them again.</Text>
+            </Group>
+          )}
         </Alert>
       )}
       {nextStep && q.data?.mechanism && req && onRerun && req.approach !== 'inversion' && (

@@ -1,5 +1,5 @@
 /** xtb/CREST workflows: build a chain of steps, follow it, and take any geometry further. */
-import { ActionIcon, Alert, Badge, Box, Button, Card, Code, Drawer, Group, Loader, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Box, Button, Card, Checkbox, Code, Drawer, Group, Loader, Menu, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconArrowDown, IconArrowRight, IconArrowUp, IconDownload, IconFileExport, IconPin, IconPinFilled, IconPlayerPlay, IconPlayerStop, IconPlus, IconRoute, IconTrash, IconX } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -13,7 +13,7 @@ import { PhotoredoxResults } from './Photoredox'
 import { BdeResults, ExcitedResults } from './Properties'
 import ReactionProfile from './ReactionProfile'
 import { FinderProgress } from './TsFinder'
-import { byProfile, reactionColor, reactionOf, SPECIES, speciesLabel, speciesOf, withIrcSides } from './species'
+import { byProfile, reactionColor, reactionOf, roleLabel, SPECIES, speciesLabel, speciesOf, withIrcSides } from './species'
 import { scanAtoms, ScanStudy, StudyResults } from './Study'
 import Viewer3D, { ModeViewer, OrbitalPanel } from './Viewer3D'
 import { download, INPUTS, makeInput, trajectory } from './xyz'
@@ -23,15 +23,16 @@ import LabBookLink from './LabBookLink'
 import type { Locked } from './locked'
 import { Refs } from './Refs'
 import { STEP_REFS, xtbRefs } from './refsFor'
+import { methodOptions, methodProblem, useMethods, USES_METHOD } from './methods'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
 
 export const KIND_LABEL: Record<string, string> = {
   xtb_sp: 'Single point', xtb_opt: 'Optimisation', xtb_hess: 'Opt + frequencies', xtb_freq: 'Frequencies (TS check)', xtb_scan: 'Scan', crest: 'CREST conformers', xtb_confs: 'Conformer search',
-  xtb_ts: 'TS optimisation', xtb_fukui: 'Fukui indices', xtb_ipea: 'IP / EA', uvvis: 'UV-Vis (sTDA)',
+  xtb_ts: 'TS optimisation', xtb_fukui: 'Fukui indices', xtb_ipea: 'IP / EA', uvvis: 'UV-Vis (sTDA)', gxtb_st: 'S₁/T₁ (g-xTB)', mlp: 'OMNI-P3x (ML)',
 }
-const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' | 'stda' }[] = [
+const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' | 'stda' | 'mlp' }[] = [
   { value: 'xtb_opt', label: 'Optimisation', prog: 'xtb' },
   { value: 'xtb_hess', label: 'Opt + frequencies', prog: 'xtb' },
   { value: 'xtb_freq', label: 'Frequencies at this geometry (TS check)', prog: 'xtb' },
@@ -41,6 +42,7 @@ const KINDS: { value: JobKind; label: string; prog: 'xtb' | 'crest' | 'stda' }[]
   { value: 'xtb_fukui', label: 'Fukui indices (radical / nucleophilic / electrophilic sites)', prog: 'xtb' },
   { value: 'xtb_ipea', label: 'Vertical IP / EA (redox, electrophilicity)', prog: 'xtb' },
   { value: 'uvvis', label: 'UV-Vis spectrum (sTDA-xTB)', prog: 'stda' },
+  { value: 'mlp', label: 'OMNI-P3x machine-learning potential: optimise S₀ + 10 singlet excited states (closed shell)', prog: 'mlp' },
   { value: 'xtb_confs', label: 'Conformer search: RDKit sampling + xtb optimisation', prog: 'xtb' },
   { value: 'crest', label: 'CREST conformer search', prog: 'crest' },
 ]
@@ -53,19 +55,20 @@ const SOLVENTS = ['water', 'methanol', 'ethanol', 'acetonitrile', 'dmso', 'dmf',
 const STATUS_COLOR: Record<string, string> = { done: 'teal', failed: 'red', running: 'apple', queued: 'gray', waiting: 'gray' }
 
 type Step = { kind: JobKind; start_from: string; options: Record<string, unknown> }
-const TEMPLATES: { label: string; help: string; steps: Step[]; needs?: 'crest' }[] = [
+const TEMPLATES: { label: string; help: string; steps: Step[]; needs?: 'crest' | 'mlp' }[] = [
   { label: 'Opt → Freq', help: 'minimum with thermochemistry', steps: [{ kind: 'xtb_hess', start_from: 'best', options: {} }] },
   { label: 'Conformer search (xtb) → Opt → Freq', help: 'global minimum, no CREST needed', steps: [{ kind: 'xtb_confs', start_from: 'best', options: { n_confs: 20, ewin: 6 } }, { kind: 'xtb_hess', start_from: 'best', options: { level: 'vtight' } }] },
   { label: 'CREST conformers → Opt → Freq', help: 'global minimum, metadynamics', needs: 'crest', steps: [{ kind: 'crest', start_from: 'best', options: { ewin: 6 } }, { kind: 'xtb_opt', start_from: 'best', options: { level: 'vtight' } }, { kind: 'xtb_freq', start_from: 'best', options: {} }] },
   { label: 'Scan → TS check', help: 'rotation barrier, then frequencies at the maximum', steps: [{ kind: 'xtb_scan', start_from: 'best', options: { dihedral: '', scan_steps: 37 } }, { kind: 'xtb_freq', start_from: 'max', options: {} }] },
   { label: 'Bond scan → TS → Freq', help: 'forming/breaking bond: scan, then a P-RFO TS from the maximum', steps: [{ kind: 'xtb_scan', start_from: 'best', options: { atoms: '', scan_type: 'distance', scan_start: 3.0, scan_end: 1.6, scan_steps: 15 } }, { kind: 'xtb_ts', start_from: 'max', options: {} }] },
   { label: 'Opt → Fukui + IP/EA', help: 'reactive sites and redox descriptors', steps: [{ kind: 'xtb_opt', start_from: 'best', options: {} }, { kind: 'xtb_fukui', start_from: 'best', options: {} }, { kind: 'xtb_ipea', start_from: 'step:0', options: {} }] },
+  { label: 'OMNI-P3x: Opt → singlets (ML, DFT quality)', help: 'S₀ at ωB97M level, UV-Vis at TDA-ωB97X-D level, in seconds', needs: 'mlp', steps: [{ kind: 'mlp', start_from: 'best', options: { task: 'opt', nstates: 10 } }] },
   { label: 'Opt → Single point (GFN1)', help: 'cross-check with another method', steps: [{ kind: 'xtb_opt', start_from: 'best', options: {} }, { kind: 'xtb_sp', start_from: 'best', options: { method: 'gfn1' } }] },
 ]
 
 export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mult, avail, locked }: {
   molfile?: string; xyz?: string; start: { xyz: string; label: string } | null; onClearStart: () => void
-  charge: number; mult: number; avail: { xtb: boolean; crest: boolean; stda?: boolean }; locked?: Locked | null
+  charge: number; mult: number; avail: { xtb: boolean; crest: boolean; stda?: boolean; mlp?: boolean }; locked?: Locked | null
 }) {
   const qc = useQueryClient()
   // Find conformations: start with the conformer search (no CREST needed)
@@ -74,6 +77,11 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
   // follow the structure: a radical ion or triplet set above changes charge and multiplicity here
   useEffect(() => { setG((x) => ({ ...x, charge, multiplicity: mult, spinpol: mult > 1 ? true : x.spinpol })) }, [charge, mult])
   const [picking, setPicking] = useState(false)
+  // every registered method (xtb levels, g-xTB, OMNI-P3x, added ones); a step may use its own
+  const { methods } = useMethods()
+  const methodOf = (s: Step) => methods.find((m) => m.key === String(s.options.method ?? g.method))
+  const problems = steps.map((s) => (USES_METHOD.includes(s.kind) ? methodProblem(methodOf(s), s.kind, { solvent: g.solvent, multiplicity: g.multiplicity }) : null))
+  const custom = [...new Set(steps.map((s) => methodOf(s)).filter((m) => m && !m.builtin && m.reference))]
   const geom = start?.xyz ?? xyz ?? ''
   const scanIdx = steps.findIndex((x) => x.kind === 'xtb_scan')
   const toAtoms = (v: unknown) => String(v ?? '').split(/[-,\s]+/).filter(Boolean).map((x) => Number(x) - 1)
@@ -122,7 +130,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
     onSuccess: (jobs) => { notifyOk(`Workflow started: ${jobs.length} step${jobs.length > 1 ? 's' : ''}`); qc.invalidateQueries({ queryKey: ['compute-jobs'] }) },
     onError: notifyError,
   })
-  const missing = steps.some((s) => (s.kind === 'crest' ? !avail.crest : s.kind === 'uvvis' ? !avail.stda : !avail.xtb))
+  const missing = steps.some((s) => (s.kind === 'crest' ? !avail.crest : s.kind === 'uvvis' ? !avail.stda : s.kind === 'mlp' ? !avail.mlp : !avail.xtb))
   return (
     <Stack gap="xs">
       <Group justify="space-between">
@@ -131,8 +139,8 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
           <Menu.Target><Button size="compact-xs" variant="light">Templates</Button></Menu.Target>
           <Menu.Dropdown>
             {TEMPLATES.map((t) => (
-              <Menu.Item key={t.label} disabled={t.needs === 'crest' && !avail.crest} onClick={() => setSteps(t.steps.map((s) => ({ ...s, options: { ...s.options } })))}>
-                <Text size="sm">{t.label}</Text><Text size="xs" c="dimmed">{t.help}{t.needs === 'crest' && !avail.crest ? ' (needs CREST)' : ''}</Text>
+              <Menu.Item key={t.label} disabled={!!t.needs && !avail[t.needs]} onClick={() => setSteps(t.steps.map((s) => ({ ...s, options: { ...s.options } })))}>
+                <Text size="sm">{t.label}</Text><Text size="xs" c="dimmed">{t.help}{t.needs && !avail[t.needs] ? ` (needs ${t.needs === 'crest' ? 'CREST' : 'OMNI-P3x'})` : ''}</Text>
               </Menu.Item>
             ))}
           </Menu.Dropdown>
@@ -145,7 +153,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
         </Group>
       </Paper>
       <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
-        <Select size="xs" label="Method" data={[{ value: 'gfn2', label: 'GFN2-xTB' }, { value: 'gfn1', label: 'GFN1-xTB' }, { value: 'gfn0', label: 'GFN0-xTB' }, { value: 'gfnff', label: 'GFN-FF' }]} value={g.method} onChange={(x) => setG({ ...g, method: x ?? 'gfn2' })} allowDeselect={false} />
+        <Select size="xs" label="Method" data={methodOptions(methods)} value={g.method} onChange={(x) => setG({ ...g, method: x ?? 'gfn2' })} allowDeselect={false} />
         <Select size="xs" label="Solvent (ALPB)" placeholder="gas phase" clearable searchable data={SOLVENTS} value={g.solvent || null} onChange={(x) => setG({ ...g, solvent: x ?? '' })} />
         <NumberInput size="xs" label="Charge" value={g.charge} onChange={(x) => setG({ ...g, charge: Number(x) || 0 })} />
         <NumberInput size="xs" label="Multiplicity" min={1} value={g.multiplicity} onChange={(x) => setG({ ...g, multiplicity: Number(x) || 1 })} />
@@ -158,12 +166,13 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
           <Card key={i} withBorder padding="xs">
             <Group gap="xs" wrap="nowrap" align="end">
               <Badge variant="filled" color="dark" circle>{i + 1}</Badge>
-              <Select size="xs" style={{ flex: 1 }} data={KINDS.map((k) => ({ value: k.value, label: k.label, disabled: (k.prog === 'crest' && !avail.crest) || (k.prog === 'stda' && !avail.stda) }))} value={s.kind} onChange={(x) => x && setStep(i, { kind: x as JobKind })} allowDeselect={false} />
+              <Select size="xs" style={{ flex: 1 }} data={KINDS.map((k) => ({ value: k.value, label: k.label, disabled: (k.prog === 'crest' && !avail.crest) || (k.prog === 'stda' && !avail.stda) || (k.prog === 'mlp' && !avail.mlp) }))} value={s.kind} onChange={(x) => x && setStep(i, x === 'mlp' ? { kind: 'mlp', options: { task: 'opt', nstates: 10 } } : { kind: x as JobKind })} allowDeselect={false} />
               <ActionIcon size="sm" variant="subtle" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up"><IconArrowUp size={14} /></ActionIcon>
               <ActionIcon size="sm" variant="subtle" disabled={i === steps.length - 1} onClick={() => move(i, 1)} aria-label="Move down"><IconArrowDown size={14} /></ActionIcon>
               <ActionIcon size="sm" variant="subtle" color="red" disabled={steps.length === 1} onClick={() => setSteps(steps.filter((_, k) => k !== i))} aria-label="Remove step"><IconTrash size={14} /></ActionIcon>
             </Group>
             <Group gap="xs" mt={6} grow>
+              {USES_METHOD.includes(s.kind) && <Select size="xs" label="Method for this step" data={[{ value: '', label: 'as above' }, ...methodOptions(methods, s.kind)]} value={String(s.options.method ?? '')} onChange={(x) => setOpt(i, 'method', x || undefined)} allowDeselect={false} />}
               {i > 0 && <Select size="xs" label="Starts from the previous step's" data={START} value={s.start_from} onChange={(x) => setStep(i, { start_from: x ?? 'best' })} allowDeselect={false} />}
               {['xtb_opt', 'xtb_hess'].includes(s.kind) && <Select size="xs" label="Convergence" data={['loose', 'normal', 'tight', 'vtight', 'extreme']} value={String(s.options.level ?? 'tight')} onChange={(x) => setOpt(i, 'level', x)} />}
               {s.kind === 'xtb_scan' && <TextInput size="xs" label="Atoms: 2 = bond, 3 = angle, 4 = dihedral" placeholder="e.g. 3-9 or 2-7-8-13" value={String(s.options.atoms ?? s.options.dihedral ?? '')} onChange={(e) => setStep(i, { options: withAtoms(s.options, e.target.value) })} />}
@@ -178,10 +187,12 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
               {s.kind === 'xtb_confs' && <NumberInput size="xs" label="Candidates optimised with xtb" min={3} max={60} value={Number(s.options.n_confs ?? 20)} onChange={(x) => setOpt(i, 'n_confs', Number(x) || 20)} />}
               {(s.kind === 'crest' || s.kind === 'xtb_confs') && <NumberInput size="xs" label="Energy window (kcal/mol)" value={Number(s.options.ewin ?? 6)} onChange={(x) => setOpt(i, 'ewin', Number(x) || 6)} />}
             </Group>
+            {problems[i] && <Text size="xs" c="red" mt={4}>{problems[i]} Choose another method for this step.</Text>}
           </Card>
         ))}
       </Stack>
-      <Refs ids={[...xtbRefs(g.method, g.solvent), ...steps.flatMap((s) => STEP_REFS[s.kind] ?? [])]} />
+      <Refs ids={[...new Set([...xtbRefs(g.method, g.solvent), ...steps.flatMap((s) => (s.options.method ? xtbRefs(String(s.options.method), g.solvent) : [])), ...steps.flatMap((s) => STEP_REFS[s.kind] ?? [])])]} />
+      {custom.map((m) => <Text key={m!.key} size="xs" c="dimmed">{m!.name}: cite {m!.reference_url ? <a href={m!.reference_url} target="_blank" rel="noreferrer">{m!.reference}</a> : m!.reference}</Text>)}
       {scanIdx >= 0 && geom && (
         <Box>
           <Button size="compact-xs" variant="light" onClick={() => setPicking((x) => !x)}>{picking ? 'Hide 3D picker' : 'Pick the scan atoms in 3D'}</Button>
@@ -190,7 +201,7 @@ export function WorkflowBuilder({ molfile, xyz, start, onClearStart, charge, mul
       )}
       <Group justify="space-between">
         <Button size="xs" variant="subtle" leftSection={<IconPlus size={14} />} disabled={steps.length >= 6} onClick={() => setSteps([...steps, { kind: 'xtb_freq', start_from: 'best', options: {} }])}>Add step</Button>
-        <Button size="sm" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} disabled={missing || (!start && !molfile)} onClick={() => run.mutate()}>Run workflow</Button>
+        <Button size="sm" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} disabled={missing || (!start && !molfile) || problems.some(Boolean)} onClick={() => run.mutate()}>Run workflow</Button>
       </Group>
       {missing && <Text size="xs" c="orange">{!avail.xtb ? 'xtb' : steps.some((s) => s.kind === 'crest') && !avail.crest ? 'CREST' : 'sTDA-xTB'} is not installed on this server.</Text>}
       {missing && avail.xtb && <Refs label="About it" ids={steps.some((s) => s.kind === 'crest') && !avail.crest ? STEP_REFS.crest : STEP_REFS.uvvis} />}
@@ -227,6 +238,19 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
     onError: notifyError,
   })
   const [showBin, setShowBin] = useState(false)
+  // select mode: tick calculations (cards), then move them to the bin together
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const toggle = (k: string) => setPicked((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const toBin = useMutation({
+    mutationFn: (body: { ids: string[] } | { all: true }) => post<{ binned: number; kept_running: number; kept_pinned?: number }>('/api/compute-jobs/bin/', body),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['compute-jobs'] })
+      setPicked(new Set()); setSelecting(false)
+      notifyOk(`${r.binned} calculation${r.binned === 1 ? '' : 's'} moved to the bin (restorable for 48 hours)${r.kept_running ? `; ${r.kept_running} still running, left in place` : ''}${r.kept_pinned ? `; ${r.kept_pinned} pinned with Keep, left in place` : ''}`)
+    },
+    onError: notifyError,
+  })
   const all = jobs.data?.results ?? []
   const groups = new Map<string, ComputeJob[]>()
   for (const j of all) {
@@ -246,19 +270,47 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
     <Stack gap="xs">
       <Group justify="space-between">
         <Text fw={600}>Your calculations</Text>
-        <Button size="compact-xs" variant={showBin ? 'filled' : 'subtle'} color="gray" leftSection={<IconTrash size={12} />} onClick={() => setShowBin((x) => !x)}>
-          {showBin ? 'Close the bin' : 'Bin'}
-        </Button>
+        <Group gap={4}>
+          {all.length > 0 && (
+            <Button size="compact-xs" variant={selecting ? 'filled' : 'subtle'} color="gray" onClick={() => { setSelecting((x) => !x); setPicked(new Set()) }}>
+              {selecting ? 'Done' : 'Select'}
+            </Button>
+          )}
+          <Button size="compact-xs" variant={showBin ? 'filled' : 'subtle'} color="gray" leftSection={<IconTrash size={12} />} onClick={() => setShowBin((x) => !x)}>
+            {showBin ? 'Close the bin' : 'Bin'}
+          </Button>
+        </Group>
       </Group>
+      {selecting && (
+        <Paper withBorder p={6} radius="md">
+          <Group gap="xs" wrap="wrap">
+            <Checkbox size="xs" label={`Select all (${groups.size})`} checked={picked.size > 0 && picked.size === groups.size}
+              indeterminate={picked.size > 0 && picked.size < groups.size}
+              onChange={() => setPicked(picked.size === groups.size ? new Set() : new Set(groups.keys()))} />
+            <Button size="compact-xs" color="red" variant="light" leftSection={<IconTrash size={12} />} disabled={!picked.size} loading={toBin.isPending}
+              onClick={() => toBin.mutate({ ids: [...picked].flatMap((k) => (groups.get(k) ?? []).map((j) => j.id)) })}>
+              Move {picked.size || ''} to the bin
+            </Button>
+            <Button size="compact-xs" color="red" variant="subtle" loading={toBin.isPending}
+              onClick={() => { if (window.confirm('Move every calculation to the bin? Running ones and ones pinned with Keep stay. You can restore them from the bin for 48 hours.')) toBin.mutate({ all: true }) }}>
+              Delete all
+            </Button>
+            <Text size="xs" c="dimmed">Deleted calculations go to the bin with their whole search or workflow; running ones stay.</Text>
+          </Group>
+        </Paper>
+      )}
       {showBin && <CalculationBin />}
       {!all.length && <Text size="sm" c="dimmed">No calculations yet. Build a workflow on the left, or use a template.</Text>}
       {[...groups.entries()].map(([key, list]) => {
         if (key.startsWith('rxn:')) {
-          return <ReactionCard key={key} id={key.slice(4)} jobs={list} onOpen={setOpenId}
+          const card = <ReactionCard key={key} id={key.slice(4)} jobs={list} onOpen={setOpenId}
             onProfile={(kind, m, t) => setPanel({ kind, wf: m, title: t })}
             onKeep={(on) => keep.mutate({ id: list[0].id, on })}
             onStop={() => stop.mutate({ jobs: list, finder: list.map((j) => j.options?.finder).find(Boolean) as string | undefined })}
             onDelete={() => list.filter((j) => j.status !== 'running').forEach((j) => remove.mutate(j.id))} />
+          return selecting
+            ? <Group key={key} gap={6} wrap="nowrap" align="flex-start"><Checkbox mt={10} size="xs" checked={picked.has(key)} onChange={() => toggle(key)} aria-label="Select this reaction" /><Box style={{ flex: 1, minWidth: 0 }}>{card}</Box></Group>
+            : card
         }
         const sorted = [...list].sort((a, b) => a.step - b.step)
         const first = sorted[0]
@@ -270,7 +322,11 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
         return (
           <Card key={first.workflow ?? first.id} withBorder padding="xs">
             <Group justify="space-between" wrap="nowrap" mb={4}>
-              <Text size="sm" fw={600} style={{ wordBreak: 'break-word' }}>{first.title || first.smiles || 'structure'}</Text>
+              <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                {selecting && <Checkbox size="xs" checked={picked.has(key)} onChange={() => toggle(key)} aria-label="Select this calculation" />}
+                {first.calc_no && <Badge size="sm" variant="light" color="gray" style={{ textTransform: 'none' }}>{first.calc_no}</Badge>}
+                <Text size="sm" fw={600} style={{ wordBreak: 'break-word' }}>{first.title || first.smiles || 'structure'}</Text>
+              </Group>
               <Group gap={4} wrap="nowrap">
                 <Text size="xs" c="dimmed" className="ct-nowrap">{fmtDateTime(first.created_at)}</Text>
                 <KeepButton kept={sorted.some((j) => j.options?.keep)} onChange={(on) => keep.mutate({ id: first.id, on })} />
@@ -282,9 +338,11 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
               {sorted.map((j, i) => (
                 <Group key={j.id} gap={4} wrap="nowrap">
                   {i > 0 && <Tooltip label={j.start_from === 'max' ? 'from the highest-energy frame' : j.start_from?.startsWith('frame:') ? `from ${j.start_from}` : 'from the result'}><IconArrowRight size={12} color="#86868b" /></Tooltip>}
-                  <Button size="compact-xs" variant="light" color={STATUS_COLOR[j.status]} onClick={() => setOpenId(j.id)}>
-                    {speciesLabel(j) ? `${speciesLabel(j)} · ` : ''}{KIND_LABEL[j.kind] ?? j.kind}{j.status !== 'done' ? ` · ${j.status}` : ''}
-                  </Button>
+                  <Tooltip label={j.label ?? ''} disabled={!j.label} multiline maw={360}>
+                    <Button size="compact-xs" variant="light" color={STATUS_COLOR[j.status]} onClick={() => setOpenId(j.id)}>
+                      {j.code ? `${j.code} · ` : ''}{roleLabel(j) ? `${roleLabel(j)} · ` : ''}{KIND_LABEL[j.kind] ?? j.kind}{j.status !== 'done' ? ` · ${j.status}` : ''}
+                    </Button>
+                  </Tooltip>
                 </Group>
               ))}
             </Group>
@@ -297,7 +355,7 @@ export function JobsPanel({ onUseGeometry, onShowCurve }: { onUseGeometry: (xyz:
           </Card>
         )
       })}
-      <Drawer opened={!!open} onClose={() => setOpenId(null)} position="right" size="xl" title={open ? `${speciesOf(open) ? `${SPECIES[speciesOf(open)!].label} · ` : ''}${KIND_LABEL[open.kind] ?? open.kind} · ${open.title || open.smiles}` : ''}>
+      <Drawer opened={!!open} onClose={() => setOpenId(null)} position="right" size="xl" title={open ? (open.label ?? `${speciesOf(open) ? `${SPECIES[speciesOf(open)!].label} · ` : ''}${KIND_LABEL[open.kind] ?? open.kind} · ${open.title || open.smiles}`) : ''}>
         {open && <FullJob job={open}>{(full) => <JobDetail job={full} onUseGeometry={(x, l) => { setOpenId(null); onUseGeometry(x, l, Number(open.options?.charge ?? 0), Number(open.options?.multiplicity ?? 1)) }} onShowCurve={(r) => { setOpenId(null); onShowCurve(r) }} onStudy={(wf) => { setOpenId(null); setStudyId(wf) }} />}</FullJob>}
       </Drawer>
       <Drawer opened={!!panel} onClose={() => setPanel(null)} position="right" size="xl"
@@ -403,7 +461,7 @@ function ReactionCard({ id, jobs, onOpen, onProfile, onDelete, onKeep, onStop }:
     <Card withBorder padding="xs" style={{ borderLeft: `4px solid var(--mantine-color-${color}-6)` }}>
       <Group justify="space-between" wrap="nowrap" mb={4}>
         <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-          <Badge size="sm" color={color} variant="filled" style={{ textTransform: 'none' }}>Reaction</Badge>
+          <Badge size="sm" color={color} variant="filled" style={{ textTransform: 'none' }}>{sorted[0].calc_no ? `${sorted[0].calc_no} · Reaction` : 'Reaction'}</Badge>
           <Text size="sm" fw={600} style={{ wordBreak: 'break-word' }}>{title}</Text>
         </Group>
         <Group gap={4} wrap="nowrap">
@@ -421,10 +479,10 @@ function ReactionCard({ id, jobs, onOpen, onProfile, onDelete, onKeep, onStop }:
               const k = speciesOf(j) ?? 'scan'
               const sp = SPECIES[k]
               return (
-                <Tooltip key={j.id} label={`${sp.label} · ${KIND_LABEL[j.kind] ?? j.kind} · ${j.status}. ${sp.help}`} multiline maw={300}>
+                <Tooltip key={j.id} label={`${j.label ?? sp.label} · ${KIND_LABEL[j.kind] ?? j.kind} · ${j.status}. ${sp.help}`} multiline maw={360}>
                   <Button size="compact-xs" color={j.status === 'failed' ? 'red' : sp.color} variant={j.status === 'done' ? 'light' : 'outline'}
                     style={k === 'ts_rejected' ? { textDecoration: 'line-through' } : undefined} onClick={() => onOpen(j.id)}>
-                    {speciesLabel(j)}{j.status !== 'done' ? ` · ${j.status}` : j.results?.verified ? ' ✓' : ''}
+                    {j.code ? `${j.code} · ${speciesLabel(j)}` : speciesLabel(j)}{j.status !== 'done' ? ` · ${j.status}` : j.results?.verified ? ' ✓' : ''}
                   </Button>
                 </Tooltip>
               )
@@ -590,10 +648,26 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
       )}
 
       {geom && job.status === 'done' && (
-        <Group justify="space-between" p="xs" style={{ border: '1px solid var(--ct-line)', borderRadius: 10 }}>
-          <Text size="sm" fw={500}>{job.kind === 'xtb_sp' || job.kind === 'xtb_freq' ? 'Geometry used' : 'Final geometry'}</Text>
-          {exportMenu(geom, `${job.title || 'structure'} ${KIND_LABEL[job.kind]}`)}
-        </Group>
+        <Box p="xs" style={{ border: '1px solid var(--ct-line)', borderRadius: 10 }}>
+          <Group justify="space-between">
+            <Text size="sm" fw={500}>{job.kind === 'xtb_sp' || job.kind === 'xtb_freq' ? 'Geometry used' : 'Final geometry'}</Text>
+            {exportMenu(geom, `${job.title || 'structure'} ${KIND_LABEL[job.kind] ?? job.kind}`)}
+          </Group>
+          {/* every finished calculation shows its structure (an ML-potential optimisation too) */}
+          {!['crest', 'xtb_confs', 'xtb_scan'].includes(job.kind) && <Box mt={6}><Viewer3D xyz={geom} labels height={260} name={job.label ?? job.title ?? 'structure'} /></Box>}
+        </Box>
+      )}
+      {job.kind === 'mlp' && Array.isArray((r as { excitations?: unknown }).excitations) && (
+        <Box>
+          <Text fw={600} size="sm" mb={4}>Singlet excited states (OMNI-P3x, vertical at this geometry)</Text>
+          <Stack gap={0}>
+            {((r as { excitations: { state: string; ev: number; nm: number | null; f: number; spread_ev?: number }[] }).excitations).map((x) => (
+              <Text key={x.state} size="xs" ff={MONO} c={(x.nm ?? 0) < 200 ? 'dimmed' : undefined}>
+                {x.state}: {x.ev.toFixed(2)} eV{x.nm ? ` · ${x.nm.toFixed(0)} nm` : ''} · f {x.f.toFixed(3)}{x.spread_ev != null ? ` · ±${x.spread_ev.toFixed(2)} eV` : ''}
+              </Text>
+            ))}
+          </Stack>
+        </Box>
       )}
 
       {frames.length > 0 && (

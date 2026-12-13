@@ -1,7 +1,7 @@
 /** Ctrl/Cmd+K: jump to any experiment, bottle, campaign, tool or page from anywhere. */
 import { ActionIcon, Badge, Box, Group, Modal, ScrollArea, Stack, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core'
 import { useDebouncedValue, useHotkeys } from '@mantine/hooks'
-import { IconBox, IconCalculator, IconChartDots3, IconCompass, IconHexagons, IconNotebook, IconSearch, IconSparkles } from '@tabler/icons-react'
+import { IconBox, IconCalculator, IconChartDots3, IconCompass, IconHexagons, IconNotebook, IconSearch } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -12,9 +12,8 @@ import type { Compound, Container, Page } from '../api/types'
 import { looksLikeSmiles } from '../chem/smiles'
 import StructureEditorModal from './StructureEditorModal'
 import { TOOLS } from '../tools'
-import { askAssistant, looksLikeQuestion } from './assistantBus'
 
-type Item = { key: string; label: string; hint?: string; kind: string; icon: ReactNode; to?: string; run?: () => void }
+type Item = { key: string; label: string; hint?: string; kind: string; icon: ReactNode; to?: string }
 
 const PAGES: [string, string, string][] = [
   ['Home', '/', 'dashboard'],
@@ -102,17 +101,14 @@ export default function CommandPalette({ editorKind }: { editorKind: string }) {
     for (const c of camps.data?.results.filter((x) => x.title.toLowerCase().includes(s)).slice(0, 4) ?? []) out.push({ key: `c${c.id}`, label: c.title, hint: `${c.done_count ?? 0}/${c.run_count ?? 0} runs`, kind: 'Screening', icon: <IconChartDots3 size={16} />, to: `/screening/${c.id}` })
     for (const b of bottles.data?.results ?? []) out.push({ key: `b${b.id}`, label: `${b.compound_detail.name}`, hint: `${b.barcode} · ${Number(b.amount)} ${b.unit}${b.location_path ? ` · ${b.location_path.split(' / ').slice(-1)[0]}` : ''}`, kind: 'Bottle', icon: <IconBox size={16} />, to: `/containers/${b.id}` })
     for (const t of TOOLS.filter((t) => `${t.name} ${t.keywords ?? ''}`.toLowerCase().includes(s)).slice(0, 5)) out.push({ key: `t${t.id}`, label: t.name, hint: t.category, kind: 'Tool', icon: <IconCalculator size={16} />, to: `/tools?tool=${t.id}` })
-    const ask: Item = { key: 'ask', label: `Ask the lab assistant: “${q.trim()}”`, hint: 'looks up your notebooks, stock, orders, prices and structures', kind: 'Assistant', icon: <IconSparkles size={16} />, run: () => askAssistant(q.trim()) }
-    if (s.length < 3 || looksLikeSmiles(q.trim())) return [...out, ...pages]
-    return looksLikeQuestion(q) ? [ask, ...out, ...pages] : [...out, ...pages, ask]
+    return [...out, ...pages]
   }, [q, exps.data, bottles.data, camps.data, structs.data])
 
   useEffect(() => setSel(0), [items.length])
   const go = (it?: Item) => {
     if (!it) return
     setOpen(false)
-    if (it.run) it.run()
-    else if (it.to) navigate(it.to)
+    if (it.to) navigate(it.to)
   }
 
   return (
@@ -162,7 +158,7 @@ export default function CommandPalette({ editorKind }: { editorKind: string }) {
         <Text size="xs" c="dimmed"><span className="ct-kbd">↑</span> <span className="ct-kbd">↓</span> move</Text>
         <Text size="xs" c="dimmed"><span className="ct-kbd">Enter</span> open</Text>
         <Text size="xs" c="dimmed"><span className="ct-kbd">Esc</span> close</Text>
-        <Text size="xs" c="dimmed" ml="auto">SMILES or a drawing → structure search · a question → the assistant</Text>
+        <Text size="xs" c="dimmed" ml="auto">SMILES or a drawing → structure search</Text>
       </Group>
       <StructureEditorModal
         opened={drawing}

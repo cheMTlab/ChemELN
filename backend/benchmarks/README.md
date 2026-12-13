@@ -53,3 +53,26 @@ Where the time went, and what changed it:
   retries (one case ran ten rescue attempts). Fixed.
 - **SCF failures** were repeated at every step of a TS optimisation. Once one step needs the
   rescue settings, the rest of that optimisation now uses them.
+
+# Twenty-category benchmark (December 2026)
+
+Every computational workflow of the Studio on one set: 84 barriers in 15 reaction categories
+through **Find a TS**, and five property categories through their own pages.
+
+| Part | Script | What runs |
+|---|---|---|
+| Barriers | `run_twenty.py` | each case searched at GFN2-xTB and at GFN1-xTB; the GFN2 TS, complex, product and reactants re-scored with OMNI-P3x and g-xTB single points (closed-shell only) |
+| Properties | `props.py` | S1-T1 gaps and UV-Vis (excited states: sTDA-xTB, excited-state g-xTB ΔSCF, OMNI-P3x), redox potentials (photocatalyst profile), pKa (isodesmic, water), BDEs, CREST and OMNI-P3x optimisation checks |
+| Report | `report_twenty.py DIR` | markdown tables, errors against the references, agreement with OMNI-P3x |
+
+New cases (`cases_more.py`): identity SN2 with W1' references, photochemical [2+2] on T1
+(stepwise) and S1, enolate aldol and Michael additions in THF, Ireland-Claisen, more
+electrocyclic reactions, and pyramidal inversion of sulfoxide radical cations. References
+carry their kind (ΔE‡, ΔH‡, Ea, ΔG‡) and source; values marked "unchecked" are textbook
+numbers not looked up again.
+
+```
+python benchmarks/run_twenty.py --scratch DIR --backend PATH --worker 0 --of 4
+python benchmarks/props.py --scratch DIR --backend PATH
+python benchmarks/report_twenty.py DIR > report.md
+```

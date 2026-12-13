@@ -18,6 +18,17 @@ describe('reaction species', () => {
     expect(speciesOf(job({}))).toBeNull()
   })
 
+  it('knows the Find a TS ends and spares (they showed as blank scan chips)', () => {
+    expect(speciesOf(job({ role: 'rc_opt', finder: 'f' }))).toBe('rc')
+    expect(speciesOf(job({ role: 'pc_opt', finder: 'f' }))).toBe('pc')
+    expect(speciesLabel(job({ role: 'pc_opt', finder: 'f' }))).toBe('Product')
+    expect(speciesLabel(job({ role: 'ts_spare', finder: 'f' }, 'xtb_ts'))).toBe('TS (second guess)')
+    expect(speciesLabel(job({ role: 'scan_back', finder: 'f' }, 'xtb_scan'))).toBe('Scan (backward)')
+    expect(speciesLabel(job({ role: 'rc_opt', species: 'rc_replaced', finder: 'f' }))).toBe('Reaction complex (replaced)')
+    expect(speciesLabel(job({ role: 'irc_minus', finder: 'f' }))).toBe('IRC side −')
+    expect(speciesLabel(job({ role: 'product' }))).toBe('Product')
+  })
+
   it('orders a reaction along its profile and keeps one colour per reaction', () => {
     const list = [job({ species: 'pc' }), job({ role: 'ts' }), job({ role: 'reactant' }), job({ species: 'rc' }), job({ role: 'scan' })]
     expect(list.sort(byProfile).map((j) => speciesOf(j))).toEqual(['reactant', 'scan', 'rc', 'ts', 'pc'])

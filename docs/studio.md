@@ -9,11 +9,11 @@
 - **Charge and multiplicity** come from the structure (formal charges, radicals), and you can override them.
 
 ## Layout
-- **Top:** the editor, the paste box and the identifiers. The stereo / radical panel sits under the editor.
+- **Top:** the editor, the paste box and the identifiers. The paste box takes an **XYZ file** too (paste it, or **Import file**): its coordinates are used exactly as given for every calculation, and the bonds are worked out from the distances. For an ion, set the charge first or write `charge=1` in the XYZ comment line. The stereo / radical panel sits under the editor.
 - **Calculations card** (always visible), with these tabs:
   - **Find conformations**: conformer search, opt, freq, single points, scans, rotational barriers.
   - **Find a TS**.
-  - **Find an excited-state property**: redox potentials and triplet energy for photocatalysis, UV-Vis/emission, BDEs.
+  - **Find a property**: a guided list, from instant descriptors (logP, TPSA, solubility, drug-likeness) to logP and pKa with xtb, BDEs, excited states and UV-Vis (with OMNI-P3x), redox potentials.
   - **DFT inputs**.
   - **Your calculations**.
 
@@ -69,7 +69,29 @@ Every calculation of one reaction carries the same reaction id, whether it came 
 - **TS** (red). A rejected TS guess is shown struck through.
 - **Product** (green).
 
+Every calculation also has a full name, shown when you hover a chip, on the calculation drawer and in every "pick a calculation" list: what it is, formula with charge, atom count, multiplicity, minimum or number of imaginary frequencies, and the date. For example "third step — Product · C₁₈H₂₁O₃S₂⁺ (44 atoms) · minimum · 12 Dec 16:28". The pickers list every finished structure, not only the newest ones.
+
 The two downhill optimisations from a TS are named reaction complex and product once both finish. **Energy profile** opens the ΔG/ΔE diagram for that reaction.
+
+### Hiding and combining points in a profile
+Every energy profile (a TS search, A + B, or an energy scheme) has **Hide or combine points**:
+- tap a species to hide it, for example the reaction complexes, and tap it again to show it;
+- **Combine species…**: tick two or more species, such as two reagents or two products, and name the level. Their energies are added up into one level ("A + B"). A combined level should hold the same atoms as the other levels, or the comparison means nothing. The × on a combined level splits it again;
+- **Reset** shows every species as built.
+
+Energies are always given relative to the first level shown. If you hide the first point, or combine the reagents, the zero moves with it. The choice is saved with the profile, so it is the same on every device. The picture and table export, and the energy scheme, show the profile as you set it.
+
+### Calculation numbers and structure codes
+Every calculation gets a number: 1, 2, 3… for each user, in the order started. A number is never used again, not even after a delete. A TS search, or a workflow, is one calculation. Each structure in it gets a code made from that number, in the order made:
+- `3-sm1`, `3-sm2`: the starting materials;
+- `3-scan1`: the scan;
+- `3-complex1`, `3-complex2`: the reaction complex (a second one if it was tried again);
+- `3-TS1`, `3-TS2`: the TS and any second attempt;
+- `3-product1`: the product;
+- `3-irc1`, `3-irc2`: the two IRC sides;
+- in a workflow, the step: `5-opt1`, `5-freq1`, `5-uv1`.
+
+The codes appear on the chips in **Your calculations**, in every structure picker (energy scheme, reaction builder, "a complex I already have"), and on the TS, complex and product cards of a search. When a re-run reuses a structure, the copy gets the code of its new search. Calculations made before codes existed were numbered in the order they were made.
 
 ## Rotational barriers
 The **Rotational barrier** tab estimates how hard it is to turn a bond, which tells you, for example, whether a biaryl will exist as separable atropisomers or whether an amide shows two rotamers in the NMR.
@@ -156,16 +178,39 @@ At the bottom of the studio, build a **free-energy profile**:
 ## Normal modes in the browser
 Every frequency job shows its modes as buttons; click one and the structure vibrates in 3D, with displacement arrows and an adjustable amplitude. Imaginary modes are red, and a transition state opens on its imaginary mode, so you can check at once that it moves the atoms along the reaction coordinate. Optimised structures in a barrier study open the same way.
 
-## Properties: BDE, redox potentials, excited states
-The **Properties** tab of the Comp-chem studio:
+## Find a property
+The **Find a property** tab is one list: open the property you need. Each row says what it gives and how long it takes. Instant ones come from the structure; the others start calculations that keep running, and are kept in **Your calculations**, when you move on.
+- **Drug-likeness and descriptors** (instant, RDKit): Crippen logP and molar refractivity, TPSA, H-bond donors and acceptors, rotatable bonds, Fsp³, QED, Lipinski's rule of five, Veber's rules, aqueous solubility (ESOL, log S and mg/mL) and the synthetic accessibility score. Each with its paper.
+- **Sterics** (instant, on the 3D model): click the atom a substituent hangs on (or the H it replaces) and its first atom for **Sterimol L, B1, B5**; click a centre (a metal, a catalyst's reactive atom) for the **percent buried volume** in a 3.5 Å sphere (radius and hydrogens adjustable); the solvent-accessible surface and van der Waals volume always. Bondi radii: tert-butyl comes out L 4.17, B1 2.86, B5 3.27 Å (Verloop's CPK table 4.11, 2.59, 2.97); %Vbur uses Bondi × 1.17 as SambVca. One conformer: optimise first, or use a calculation's geometry.
+- **logP from physics** (1–2 min): the molecule optimised in water and in octanol (GFN2-xTB, ALPB); logP = ΔG(water → octanol) / (−RT ln 10). Checked here: toluene 2.65 (experiment 2.73), aspirin 1.12 (1.19), ethanol 0.32 (−0.31). Expect about one log unit of error, more for zwitterions; for an ion it is the ion's own partition, not log D.
+- **pKa** (a few minutes): the acidic protons and basic atoms are found for you (carboxylic acids, phenols, thiols, alcohols, ammonium and pyridinium ions; primary, secondary and tertiary amines, anilines, pyridine-type N). Pick one: the molecule and its other protonation state are compared with a reference of the same kind and known pKa (HA + Ref⁻ → A⁻ + HRef), all optimised with frequencies in water. Checked here: benzoic acid 4.4 (4.2), p-cresol 10.9 (10.3), 3-picoline pKaH 6.3 (5.7), ethylamine pKaH 11.0 (10.7). GFN2-xTB fails for some charged forms (formic acid −1.7 vs 3.75; nitrophenols and nitroanilines several units off): nitro compounds and results far from the reference are flagged **unreliable**; use DFT for those.
+- **pKa of C–H acids** (approximate, about 10 minutes): acidic C–H next to a ketone, a nitro group or a sulfone, between two carbonyls, benzylic and cyclopentadiene C–H appear as separate (purple) sites. They are on **Bordwell's DMSO scale**, where most carbon acids were measured, not in water. The same exchange with a reference of the class (acetone 26.5, nitromethane 17.2, dimethyl sulfone 31.1, diethyl malonate 16.4, fluorene 22.6), but every species in DMSO (ALPB) and after a **conformer search** (RDKit + xtb, ten candidates; the carbanion's shape matters most), then optimised with frequencies. Each result carries its class's typical error. Run through the app end to end: acetophenone 24.3 (experiment 24.7).
 - **Bond dissociation energies:** click two bonded atoms to add a bond (up to six). Each bond is cut homolytically. The parent and both radicals (spin-polarised doublets) are optimised with frequencies. A charged or radical parent keeps its charge and unpaired electrons, and each fragment gets its share; identical fragments are computed once, and single atoms such as H• and Cl• get a single point plus 5/2 RT. You get BDE as ΔH₂₉₈, ΔG₂₉₈ and ΔE, with the weakest bond highlighted. For HAT selectivity, pick every C–H bond of a substrate.
-- **Redox potentials:** the photocatalyst profile. It gives E(ox), E(red), the triplet energy and the excited-state potentials vs SCE, on a redox ladder.
+- **Redox potentials:** the photocatalyst profile. It gives E(ox), E(red), the triplet energy and the excited-state potentials vs SCE, on a redox ladder. GFN2-xTB only: plain GFN2 energies of the radical ions put ionisation potentials and electron affinities about 4.8 eV too high, so both potentials get xtb's own IP/EA shift (4.8455 eV, the one `xtb --vipea` uses) before referencing to SCE. Naphthalene E(ox) comes out +1.5 V vs SCE (experiment +1.6). GFN1-xTB has no published shift, so it is no longer offered; older GFN1 runs show only the triplet energy.
 - **Excited states:**
   - They start from a closed-shell (singlet) ground state: for a radical or a triplet the button is off, and the redox potentials are the place to go.
   - S₀ and T₁ are optimised with frequencies, giving the adiabatic triplet energy and E₀₋₀.
   - Cross single points give the vertical S₀→T₁ gap and the **phosphorescence** estimate (vertical T₁→S₀ at the T₁ geometry).
   - With **sTDA-xTB** installed (`stda` and `xtb4stda` on the server, Linux), you also get the **UV-Vis spectrum** (excitations broadened into a spectrum, λmax) and a **fluorescence** estimate. The fluorescence uses the S₁ energy at the T₁ geometry as a stand-in for the relaxed S₁.
+  - With **OMNI-P3x** installed (see below), the ten lowest singlets again from a machine-learning potential at TDA-ωB97X-D/def2-SVP quality, in seconds, next to the sTDA-xTB ones, with the spread of its four networks (an "uncertain" badge when they disagree).
   - With **excited-state g-xTB** installed (see below), you also get **S₁, T₁ and ΔE_ST** by ΔSCF: the screen for OLED emitters. A small gap (below 0.2 eV) marks a TADF candidate; a negative one an inverted-gap (INVEST) emitter, which sTDA cannot describe.
+
+### How good is the C–H pKa? (benchmark)
+19 carbon acids against Bordwell's DMSO values, run with the recipe above (GFN2-xTB/ALPB(DMSO), six conformers per species, opt + frequencies, G at 298 K):
+
+| Class (reference) | Checked: calculated (experiment) | Mean error |
+|---|---|---|
+| Ketone α-C–H (acetone 26.5) | acetophenone 24.8 (24.7), cyclohexanone 26.1 (26.4), 3-pentanone 25.6 (27.1) | 0.7 |
+| Nitroalkane (nitromethane 17.2) | nitroethane 15.4 (16.7), 2-nitropropane 16.5 (16.9), phenylnitromethane 10.3 (12.2) | 1.2 |
+| Sulfone α-C–H (dimethyl sulfone 31.1) | methyl phenyl sulfone 30.4 (29.0) | 1.4 (one compound) |
+| 1,3-Dicarbonyl (diethyl malonate 16.4) | dimethyl malonate 14.3 (15.9), acetylacetone 16.1 (13.3), ethyl acetoacetate 15.8 (14.2), Meldrum's acid 7.8 (7.3) | 1.6 (max 2.8) |
+| Benzylic, cyclopentadienyl (fluorene 22.6) | 9-phenylfluorene 17.6 (17.9), indene 21.3 (20.1), cyclopentadiene 21.0 (18.0), diphenylmethane 30.4 (32.2), triphenylmethane 25.9 (30.6), toluene 41.4 (43) | 2.1 (max 4.7) |
+| Nitrile α-C–H | phenylacetonitrile and malononitrile 3–7 units off whichever nitrile is the reference | **not offered** |
+
+- One reference for every class does not work: acetone alone gives a mean error of 5.3 and up to 15 units (nitro compounds, dicarbonyls). The class reference is what makes this usable.
+- The references for dicarbonyls (diethyl malonate) and hydrocarbons (fluorene) were chosen after seeing these numbers, so their errors are in-sample and likely optimistic; the ketone, nitro and sulfone references are the parent compounds, chosen beforehand.
+- Nitrile-stabilised carbanions are misplaced by GFN2-xTB, so those sites are shown but switched off, with the reason. Esters, amides and aldehydes were not benchmarked and are not offered.
+- Errors grow for highly delocalised anions (triphenylmethane −4.7, cyclopentadiene +3.0) and far from the reference: results more than 10 units from it are flagged unreliable. For a decision, refine with DFT.
 
 ## Concerted scans (cycloadditions)
 A bond scan can drive a **second bond at the same time** (`atoms2`): both distances change together, as in a Diels–Alder or other concerted cycloaddition. The robust way is the retro scan: start from the optimised product and stretch both new σ-bonds from about 1.55 to 3.3 Å.
@@ -233,15 +278,39 @@ With `stda` and `xtb4stda` installed (official Linux binaries from github.com/gr
 - with a solvent, CPCM with that solvent's dielectric constant.
 Results are vertical (at the GFN2-xTB geometry) and S₁ is not spin-purified (⟨S²⟩ ≈ 1), as in the paper's screening protocol.
 
+## OMNI-P3x: a machine-learning potential for ground and excited states
+OMNI-P3x (Dral group, MLatom 3.28; arXiv 2611.32133) is an ensemble of four neural networks for the ground state and the singlet excited states of neutral and charged closed-shell organic molecules (H, B, C, N, O, F, Si, P, S, Cl, Br, I). It gives S₀ energies and geometries at ωB97M-D3(BJ)/def2-TZVPP quality and vertical singlets with oscillator strengths at TDA-ωB97X-D/def2-SVP quality, in seconds on a CPU. Checks: acetone S₁ (n→π*) 4.29 eV (experiment about 4.4); p-benzoquinone S₁ 2.76 eV (about 2.5), bright π→π* 5.67 eV (about 5.1). No triplets and no radicals: an odd-electron molecule is refused.
+- **Where:** the excited-state calculation adds it at the S₀ geometry; in **Workflows**, the step "OMNI-P3x machine-learning potential" and the template "OMNI-P3x: Opt → singlets" optimise S₀ and give ten singlets. It is also a **method** like the xtb levels: choose it for an optimisation or a single point (Workflows, Method), and the optimised structure appears in the result, the 3D viewer and every geometry picker (stretched water relaxes to O–H 0.962 Å in 8 steps). For frequencies, follow with a GFN2-xTB step ("Method for this step").
+- **Install** (MLatom is MIT-licensed, Linux only): a Python 3.12 environment with the CPU build of PyTorch and `pip install mlatom>=3.28.1` (about 1.9 GB; the 67 MB of weights download on first use into `~/.mlatom/models`). Point `CHEMTLAB_MLP` at that Python. On Windows, a `.cmd` launcher into WSL, as for CREST: `scripts/dev-backend.ps1` picks up `%USERPROFILE%\tools\mlp\python.cmd`. Install the CPU PyTorch before MLatom, or pip pulls the 3.5 GB CUDA build.
+
+## Methods: choosing one, and adding a new one
+Every calculation that runs at a level of theory has a **Method** choice in Workflows, for the whole workflow and, if needed, for each step ("Method for this step": optimise with OMNI-P3x, then frequencies with GFN2-xTB). The **Methods** tab lists them all with what they can run and what to cite:
+- **GFN2, GFN1, GFN0-xTB and GFN-FF** (xtb): everything, from single points to TS searches.
+- **g-xTB** (when installed, see above) and **OMNI-P3x** (when installed): single points and optimisations. A step they cannot run is marked in red and the workflow does not start until it uses another method.
+- **Methods an administrator added:** what their capabilities say.
+
+**Adding a method** (for example a new tight-binding level the day it comes out) needs no code change. An administrator (a superuser) opens **Methods → Add a method**, or the Django admin, and gives:
+- **Name** (as shown in the pickers) and a short **key**.
+- **Program:** the full path of the executable, or a `.cmd` (Windows) or `.sh` launcher, e.g. one that runs a Linux program through WSL, as for CREST.
+- **Arguments**, with placeholders: `{xyz}` (the input geometry, written as `molecule.xyz` in the job folder), `{charge}`, `{uhf}` (unpaired electrons), `{mult}`, `{nprocs}`, `{opt}` and `{solvent}`. `{opt}` becomes the "when optimising" text (e.g. `--opt`) for an optimisation and nothing for a single point; `{solvent}` becomes the solvent text with `{name}` filled in (e.g. `--alpb {name}`), or nothing in the gas phase. Example for a new xtb-like program: `{xyz} --gfn3 --chrg {charge} --uhf {uhf} {opt} {solvent}`.
+- **Output format:** *xtb style* (the optimised geometry in `xtbopt.xyz`, the energy from "TOTAL ENERGY … Eh" or the geometry's comment line); *XYZ / extended XYZ* (`output.xyz`, or the file named, with `energy=…` in Hartree on the comment line, as ASE writes it; for a multi-frame file the last frame counts); *ORCA style* ("FINAL SINGLE POINT ENERGY", geometry in the file named). The **geometry file** box overrides the format's default name.
+- **Capabilities:** single points, optimisations, implicit solvent. These decide where it is offered.
+- **Paper to cite** and its DOI link: shown under the workflow and in the Methods tab.
+
+Saving runs it on **water**: a single point, and an optimisation if ticked. The method is offered only when the energy is read back, the atom count matches and both optimised O–H bonds lie between 0.85 and 1.15 Å. Otherwise the tab shows the program's output to fix the entry, and **Test on water** runs the check again. Changing how it runs (program, arguments, format, capabilities) tests it again. Calculations then run it in place of xtb and keep the method's name and paper in their results.
+
+This was checked end to end by registering xtb's GFN-FF as if it were a new program (`{xyz} --gfnff --chrg {charge} --uhf {uhf} {opt} {solvent}`, xtb style): it passed the water test and optimised a stretched ethanol (C–O 1.62 Å back to a normal bond) without going through the built-in xtb path (`test_methods.py`). Frequencies, scans and TS searches still need one of xtb's own levels: an added method gives energies and optimised geometries.
+
 ## Find a TS (step by step)
 **Calculations → Find a TS** finds a transition state in four touch-friendly steps:
-1. **What do you have?** Two reactants (draw, type or pick from your calculations), one molecule (intramolecular), a reaction complex you already computed, or a TS guess.
+1. **What do you have?** Two reactants (draw, type, pick from your calculations or import as XYZ), one molecule (intramolecular), a reaction complex you already have, or a TS guess.
+   - **Import XYZ** (each reactant, the complex and the TS guess): paste the coordinates or open a `.xyz` file. With or without the atom-count and title lines; element symbols or atomic numbers. The geometry is used as it is, with no new 3D build, so a conformer, a complex or a guess from elsewhere keeps its shape. The title line names it; the multiplicity starts as singlet or doublet from the electron count (change it if needed).
 2. **How to look for it?** Bonds that form or break (one or several, concerted), rotate around a bond (a dihedral), or optimise the guess directly.
 3. **Tap the atoms** in 3D, two per bond, up to four bonds. CheMTlab works out whether each bond forms or breaks and proposes its end distance (editable per bond); for two reactants, sliders set their distance and orientation. **Move a molecule by hand** shifts or turns one molecule at a time: every separate molecule is its own piece, also when one partner (or the computed complex you start from) holds several, such as an ion pair, a complex or a solvent molecule. Structures typed as several molecules (`C=C.[CH3]`) are built side by side, 3 Å apart, not on top of each other.
 4. **Find it.** One button runs the whole chain, each step starting by itself:
    - the separated reactants (for the profile);
    - a relaxed scan, the backbone of the search;
-   - **its two ends optimised** (with frequencies): the start as the reaction complex, the end (the lowest point past the bond, never a squeezed one) as the product complex. A complex that falls into the bond while optimising is noted and optimised again with the picked bonds held at their start distance (*held apart*). A neutral product complex of two or more molecules is also split, and each molecule optimised on its own (radicals as doublets);
+   - **its two ends optimised** (with frequencies): the start as the reaction complex, the end (the lowest point past the bond, never a squeezed one) as the product complex. A complex that falls into the bond while optimising is optimised once more with the other molecule moved 1 Å further away along the forming bonds, where a loose complex can be a minimum of its own; if it falls in again, it is optimised with the picked bonds held at their start distance (*held apart*). A held complex is not a minimum: nothing keeps the molecules apart at this level, so read the barrier from the separated reactants. A neutral product complex of two or more molecules is also split, and each molecule optimised on its own (radicals as doublets);
    - P-RFO from the best scan point (or the one you pick), verified to have exactly one imaginary mode, and a check that this mode moves the forming or breaking bond(s);
    - an **IRC check**: the TS displaced along the imaginary mode both ways and optimised. It only confirms what the scan gave: when both directions reach the scan's complex and product a short ✓ is shown; only when they reach something clearly different (for example both sides fall to the product) is a warning shown, with the two IRC structures. The TS is kept either way;
    - the energy profile: reactants → reaction complex → TS → product complex → separate products.
@@ -320,7 +389,7 @@ These retries stop at 10 minutes of calculation in total and run only once per s
 How CheMTlab avoids false TSs:
 - **The TS guess** is the last local maximum before the steepest energy drop, where the bond really forms. An earlier, higher maximum is usually a conformational change (e.g. a chain folding over) and is only a fallback.
 - **A TS whose imaginary mode barely moves the bond** (a torsion, a rotor) is rejected, and the next candidate point is tried automatically. A soft mode (below 100i cm⁻¹) must move the bond for at least half of its motion, and must come from a converged optimisation; otherwise it is a loose complex breathing, not the TS.
-- **No barrier, no TS.** When a bond scan only goes downhill (no bump of 1 kcal/mol or more on the way, e.g. a radical adding to an alkene at GFN2-xTB), the search stops and says so: the end of the scan is the product. A TS optimised from such a scan would end in a floppy complex whose two sides are the same structure, never the product. The scan card says the same if you pick a point of it as a TS guess. The first scan point is shown as the reaction complex, and the last point, optimised freely (opt + freq), as the product; if the picked bond comes apart in that optimisation, a note says so.
+- **No barrier, no TS.** When a bond scan only goes downhill (no bump of 1 kcal/mol or more on the way, e.g. a radical adding to an alkene at GFN2-xTB), the search stops and says so: the end of the scan is the product. A TS optimised from such a scan would end in a floppy complex whose two sides are the same structure, never the product. The scan card says the same if you pick a point of it as a TS guess. The first scan point is shown as the reaction complex, and the last point, optimised freely (opt + freq), as the product; if the picked bond comes apart in that optimisation, a note says so. With excited-state g-xTB installed, every point of such a scan also gets a g-xTB single point (the same structures, a better energy). The scan's note then says whether g-xTB sees a barrier there, how high and at what distance, or whether it runs downhill too. The xTB result stands. A barrier at g-xTB means a search at a better level (or DFT on those points) is worth it.
 - **A scan past the bond.** When a forming bond is scanned shorter than the bond itself (C···I to 1.4 Å, where C–I is about 2.1 Å), the energy falls to the bond and then only climbs as it is squeezed. That climb is a wall, not a barrier: the scan is read only up to the bond, the product is taken at the bond, and the page warns when you type such an end distance. A TS attempt that ends with no imaginary mode is shown as *Last attempt: not a TS*, and the reaction complex falls back to the start of the scan (or the complex as placed).
 - **Radicals pair up.** With two or more open-shell reactants, the reaction complex gets the lowest multiplicity (two doublets give a singlet, three unpaired electrons a doublet): radicals coupling pair their electrons as the bond forms, and on the triplet surface the bond does not hold. A switch keeps all unpaired electrons parallel instead (triplet O₂, triplet carbenes).
 - **Both sides the same structure:** when the two minima below a saddle point have made the same changes to the picked bonds, no product and no profile are shown, only the note.
@@ -336,6 +405,10 @@ How CheMTlab avoids false TSs:
 - **A TS far above the scan** (more than 15 kcal/mol above its highest point) is another saddle point, not the scanned reaction's, and the next candidate is tried. A relaxed scan's top is close to an upper bound of the barrier along that path.
 - **The TS optimiser gives up early** when it has lost the saddle point: no negative curvature for 30 steps in a row (it slid into a minimum). Without this, such runs went on to 120–150 steps; in the benchmark they used 38% of all compute.
 - **No barrier**: a 2D map whose lowest path never rises above the start ends the search with "no barrier". A kept complex that lies above the TS is labelled the same way. Both are common for singlet dihalocarbenes and radical–radical steps at the GFN2-xTB level.
+- **How well it works:** the [twenty-category benchmark](benchmark-twenty.md) (December 2026) ran 84 reactions at GFN2- and GFN1-xTB.
+  - 107 of the 168 searches ended with a checked TS.
+  - GFN2-xTB barriers were 3.8 kcal/mol from the references on average.
+  - The page lists what fails and the plans to fix it.
 
 Worked example, the 5-hexenyl radical 5-exo cyclisation (open shell):
 - **TS:** C···C 2.47 Å, 168i cm⁻¹, the mode on the forming bond.
@@ -343,7 +416,7 @@ Worked example, the 5-hexenyl radical 5-exo cyclisation (open shell):
 - **Barrier:** GFN2-xTB puts it near zero, against about 10 kcal/mol from experiment. Like cycloadditions, radical additions need DFT single points on the xTB structures for meaningful barriers.
 
 ## Responsiveness
-Calculations run at reduced CPU priority (below normal on Windows, nice 10 elsewhere), with a fair share of cores each, so the website and the local assistant stay responsive while xtb works. In development, calculations interrupted by a server restart are resumed automatically.
+Calculations run at reduced CPU priority (below normal on Windows, nice 10 elsewhere), with a fair share of cores each, so the website stays responsive while xtb works. In development, calculations interrupted by a server restart are resumed automatically.
 
 ## Which energy: ΔE, ΔE + ZPE, ΔH or ΔG
 Every energy profile (Find a TS, A + B profiles, the mechanism builder) has the same switch:
@@ -406,7 +479,7 @@ A shallow complex well (common for carbene, radical and cycloaddition complexes)
   The profile and the reaction-complex card update by themselves.
 - Or leave it as it is, or use Edit and re-run (for example, start further apart, or use the 2D scan).
 
-Bonds that change outside the ones you picked (an unexpected reaction) are listed too.
+Bonds that change outside the ones you picked (an unexpected reaction) are listed too. **Search again with these bonds held** starts the same search with those bonds held at their starting length through the scan, so the side reaction cannot run. The TS and both ends are then optimised freely, so check them again.
 
 ### Intermediates: the next step
 If the product side still has picked bonds unchanged (a single adduct instead of the cyclopropane, a zwitterion, a carbocation), it is an **intermediate**. The result says so, and **Find the next TS from it** opens Edit and re-run with:
@@ -463,6 +536,14 @@ Anything still queued, waiting or running can be stopped:
 - on a reaction card from the TS finder, and on the search itself (**Stop this search**), it stops the whole search: every calculation of it still queued or running, and nothing more starts (no retry, no next stage).
 
 The program is ended at once (g-xTB with its WSL process too), and the calculation is marked "Stopped by you." What had finished is kept. A stopped TS search can be started again with Edit and re-run.
+
+## Deleting several calculations at once
+In **Your calculations**, **Select** puts a tick box on every card. Then:
+- tick the cards to delete, or **Select all**;
+- **Move to the bin** moves the ticked ones;
+- **Delete all** moves every calculation except the ones pinned with **Keep**, after you confirm.
+
+Each card goes with the rest of its TS search or workflow. Anything still running stays where it is, with the rest of its card. Nothing is erased: the bin keeps them for 48 hours, and **Restore** brings them back.
 
 ## Weekly clean-up of Your calculations
 Calculations finished more than 7 days ago go to the bin by themselves. The clean-up runs every few hours and treats a workflow or reaction as one unit. They stay in the bin for 7 days, against 48 hours for ones you delete yourself, and can be restored. Never moved:

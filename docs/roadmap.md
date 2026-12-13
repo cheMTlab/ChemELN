@@ -10,7 +10,7 @@ CheMTlab is an open-source (AGPL-3.0) lab notebook, chemical inventory and comp-
 - **Safety & alerts:** reaction safety check, storage conflicts, expiry and low-stock alerts, notifications and email digests, CMR exposure record.
 - **Instruments:** drop-folder agent, automatic matching to experiments, spectrum viewer (JCAMP-DX, Bruker, mzML).
 - **Comp-chem studio:** 3D structures, conformers, ORCA/Gaussian inputs, local xtb and CREST jobs. **Find a TS** runs the whole chain (scan, TS, both sides, profile), with 2D maps, checks for false TSs and next steps from intermediates. It is tested on 115 reactions; 103–105 pass.
-- **Local AI assistant** (off by default, runs on your server) and **FAIR export:** RO-Crate, Zenodo DOIs, a partner network for sharing chemicals between institutions (opt-in).
+- **FAIR export:** RO-Crate, Zenodo DOIs, a partner network for sharing chemicals between institutions (opt-in).
 
 ## Now: getting ready for a first public release
 - One-command install tested on Ubuntu and RHEL, with an upgrade path and backup/restore drills.

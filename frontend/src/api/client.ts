@@ -54,7 +54,6 @@ export interface InstanceConfig {
   sso_providers: { id: string; name: string }[]
   open_signup: boolean
   external_lookups: boolean
-  ai_enabled: boolean
   site_name?: string
   tagline?: string
   logo_url?: string

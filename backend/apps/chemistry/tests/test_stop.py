@@ -112,3 +112,24 @@ def test_a_search_is_stopped_whole(api, make_user):
     assert st["stopped"] is True
     for x in (running, waiting):
         compute._stopped.discard(str(x.id))
+
+
+def test_a_program_fed_on_stdin_gets_its_input(make_user):
+    # OMNI-P3x's runner script comes on stdin (input=...), through the same stoppable launcher
+    j = job(make_user(), status="running")
+    compute._job.id = str(j.id)
+    try:
+        p = compute.spawn(
+            [
+                sys.executable,
+                "-c",
+                "import sys, time; time.sleep(1.5); print(sys.stdin.read()[::-1])",
+            ],
+            input="abc",
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    finally:
+        compute._job.id = None
+    assert p.returncode == 0 and p.stdout.strip() == "cba"

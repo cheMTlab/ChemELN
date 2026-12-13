@@ -1,0 +1,41 @@
+/* Comp-chem studio: nothing is cut off at narrow widths. A row of buttons wraps onto the next
+   line instead of running past the card; a long button label wraps inside the button; a row of
+   segmented choices (Draw / Your calculations / Import XYZ…) wraps too (its moving highlight
+   follows the chosen item). Drawers and modals opened from the studio get the same rules.
+   Mark a row that must stay on one line with the ct-nowrap class. */
+:where(.ct-studio, .mantine-Drawer-content, .mantine-Modal-content) .mantine-Group-root:not(.ct-nowrap) {
+  flex-wrap: wrap;
+}
+:where(.ct-studio, .mantine-Drawer-content, .mantine-Modal-content) .mantine-Group-root > * {
+  max-width: 100%;
+}
+:where(.ct-studio, .mantine-Drawer-content, .mantine-Modal-content) .mantine-SegmentedControl-root {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+:where(.ct-studio, .mantine-Drawer-content, .mantine-Modal-content) .mantine-SegmentedControl-label {
+  white-space: normal;
+}
+:where(.ct-studio, .mantine-Drawer-content, .mantine-Modal-content) .mantine-Button-root:not(.ct-nowrap) {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--button-height);
+}
+:where(.ct-studio, .mantine-Drawer-content, .mantine-Modal-content) .mantine-Button-root:not(.ct-nowrap) .mantine-Button-label {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+  padding-block: 2px;
+}
+:where(.ct-studio, .mantine-Drawer-content, .mantine-Modal-content) .mantine-Button-inner {
+  height: auto;
+  min-height: 100%;
+}
+/* tables of results scroll sideways rather than push buttons off the card */
+.ct-studio .mantine-Table-table {
+  max-width: 100%;
+}
+/* a fixed-width field (w={420}) never runs past the card on a phone */
+:where(.ct-studio, .mantine-Drawer-content, .mantine-Modal-content) :where(.mantine-InputWrapper-root, .mantine-Select-root, .mantine-NumberInput-root, .mantine-TextInput-root, .mantine-Paper-root, .mantine-Card-root) {
+  max-width: 100%;
+}

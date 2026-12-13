@@ -67,14 +67,42 @@ def test_a_complex_that_bonds_is_held_apart(api, make_user, monkeypatch):
     finish_scan(scan)
     rc = ComputeJob.objects.get(options__finder=fid, options__role="rc_opt")
     finish(rc, energy_eh=-10.0, result_xyz=xyz(-1.9))  # optimised freely, C-Cl formed
+    # once more from 1 Å further apart, before anything is held
+    rc.refresh_from_db()
+    assert rc.options["role"] == "rc_bonded"
+    far = ComputeJob.objects.get(options__finder=fid, options__role="rc_opt")
+    assert far.options["far_of"] == str(rc.id)
+    assert abs(_dist(far.input_xyz, 5, 0) - (_dist(rc.input_xyz, 5, 0) + 1.0)) < 1e-3
+    assert not ComputeJob.objects.filter(options__finder=fid, options__role="rc_held").exists()
+    finish(far, energy_eh=-10.0, result_xyz=xyz(-1.9))  # bonds again
     held = ComputeJob.objects.get(options__finder=fid, options__role="rc_held")
-    assert held.options["held_of"] == str(rc.id) and held.input_xyz == rc.input_xyz
+    assert held.options["held_of"] == str(far.id) and held.input_xyz == rc.input_xyz
     assert held.options["constraints"] == [{"atoms": [5, 0], "value": 3.2}]
     finish(held, energy_eh=-9.99, result_xyz=xyz(-3.2))
     finish(ComputeJob.objects.get(options__finder=fid, options__role="pc_opt"),
            energy_eh=-10.02, result_xyz=xyz(-1.85))  # fmt: skip
     st = api.get(f"/api/chem/ts-finder/{fid}/").json()
     assert st["rc_from"] == "held" and "held at their starting length" in st["ends"]["rc_note"]
+
+
+def _dist(x, a, b):
+    sym, pos = reactpath.parse_xyz(x)
+    return float(np.linalg.norm(np.subtract(pos[a], pos[b])))
+
+
+def test_a_bonded_complex_pushed_apart_can_stay_a_complex(api, make_user, monkeypatch):
+    api.force_authenticate(make_user())
+    fid, scan = start(api, monkeypatch)
+    finish_scan(scan)
+    rc = ComputeJob.objects.get(options__finder=fid, options__role="rc_opt")
+    finish(rc, energy_eh=-10.0, result_xyz=xyz(-1.9))  # C-Cl formed
+    far = ComputeJob.objects.get(options__finder=fid, options__role="rc_opt")
+    finish(far, energy_eh=-10.01, result_xyz=xyz(-3.6))  # from further apart: a loose complex
+    assert not ComputeJob.objects.filter(options__finder=fid, options__role="rc_held").exists()
+    finish(ComputeJob.objects.get(options__finder=fid, options__role="pc_opt"),
+           energy_eh=-10.02, result_xyz=xyz(-1.85))  # fmt: skip
+    st = api.get(f"/api/chem/ts-finder/{fid}/").json()
+    assert st["rc_from"] != "held"
 
 
 def test_ask_is_the_default(api, make_user, monkeypatch):
@@ -235,3 +263,18 @@ def test_separate_molecules_are_embedded_apart():
     a, b = Chem.GetMolFrags(g.mol)
     closest = min(np.linalg.norm(pos[i] - pos[j]) for i in a for j in b)
     assert closest > compchem.FRAGMENT_GAP - 0.5  # not on top of each other
+
+
+def test_held_bonds_stay_at_their_starting_length_through_the_scan(api, make_user, monkeypatch):
+    api.force_authenticate(make_user())
+    fid, scan = start(api, monkeypatch, hold_bonds=[[0, 1]])
+    (held,) = scan.options["hold_bonds"]
+    assert held["atoms"] == [0, 1] and held["value"] == round(_dist(scan.input_xyz, 0, 1), 3)
+    inp = compute.scan_input(scan.options)
+    # after the scanned bond, so the scan keeps its number (1)
+    assert inp.index(" distance: 6,1,") < inp.index(f" distance: 1,2,{held['value']:.4f}")
+    assert "$scan\n 1: " in inp
+    # the ends are optimised freely: nothing held there
+    finish_scan(scan)
+    rc = ComputeJob.objects.get(options__finder=fid, options__role="rc_opt")
+    assert not rc.options.get("constraints")

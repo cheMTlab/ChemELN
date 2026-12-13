@@ -41,7 +41,6 @@ def health(request):
             "sso_providers": serializers.ListField(child=serializers.DictField()),
             "open_signup": serializers.BooleanField(),
             "external_lookups": serializers.BooleanField(),
-            "ai_enabled": serializers.BooleanField(),
         },
     )
 )
@@ -81,7 +80,6 @@ def instance_config(request):
             "sso_providers": providers,
             "open_signup": settings.CHEMTLAB_OPEN_SIGNUP,
             "external_lookups": cfg["ALLOW_EXTERNAL_LOOKUPS"],
-            "ai_enabled": bool(cfg["AI_PROVIDER"]),
         }
     )
 
@@ -289,7 +287,6 @@ def instance_overview(request):
     from django.utils import timezone
     from rest_framework.exceptions import PermissionDenied
 
-    from apps.assistant import llm
     from apps.chemistry.compute import binary
     from apps.chemistry.models import Compound, ComputeJob
     from apps.eln.models import Experiment
@@ -307,7 +304,6 @@ def instance_overview(request):
     site = SiteSettings.get()
     media = settings.MEDIA_ROOT
     disk = shutil.disk_usage(media) if os.path.isdir(media) else None
-    ai = llm.status()
     due = backup.is_due(site)
     return Response(
         {
@@ -339,7 +335,6 @@ def instance_overview(request):
                 "overdue": bool(due and site.last_backup_at),
                 "count": len(backup.list_backups()),
             },
-            "assistant": {k: ai.get(k) for k in ("enabled", "reachable", "model", "local")},
             "programs": {k: bool(binary(k)) for k in ("xtb", "crest", "orca", "stda")},
             "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in checks.run_all()],
         }

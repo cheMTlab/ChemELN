@@ -1,0 +1,352 @@
+{
+ "acetone|HA": {
+  "smiles": "CC(C)=O",
+  "charge": 0,
+  "e": -13.54339341322,
+  "g": -13.488192016398,
+  "n_conf": 6
+ },
+ "acetone|A": {
+  "smiles": "[CH2-]C(C)=O",
+  "charge": -1,
+  "e": -13.279935647463,
+  "g": -13.238062835942,
+  "n_conf": 6
+ },
+ "acetophenone|HA": {
+  "smiles": "CC(=O)c1ccccc1",
+  "charge": 0,
+  "e": -25.261106485541,
+  "g": -25.160083537534,
+  "n_conf": 6
+ },
+ "acetophenone|A": {
+  "smiles": "[CH2-]C(=O)c1ccccc1",
+  "charge": -1,
+  "e": -25.001457472205,
+  "g": -24.913599967,
+  "n_conf": 6
+ },
+ "cyclohexanone|HA": {
+  "smiles": "O=C1CCCCC1",
+  "charge": 0,
+  "e": -22.030258072272,
+  "g": -21.912198208376,
+  "n_conf": 6
+ },
+ "cyclohexanone|A": {
+  "smiles": "O=C1[CH-]CCCC1",
+  "charge": -1,
+  "e": -21.767036961319,
+  "g": -21.662967500566,
+  "n_conf": 6
+ },
+ "3-pentanone|HA": {
+  "smiles": "CCC(=O)CC",
+  "charge": 0,
+  "e": -19.871459323272,
+  "g": -19.764362710521,
+  "n_conf": 6
+ },
+ "3-pentanone|A": {
+  "smiles": "C[CH-]C(=O)CC",
+  "charge": -1,
+  "e": -19.609644893073,
+  "g": -19.516277893439,
+  "n_conf": 6
+ },
+ "dimethyl malonate|HA": {
+  "smiles": "COC(=O)CC(=O)OC",
+  "charge": 0,
+  "e": -31.083327228566,
+  "g": -30.990939951381,
+  "n_conf": 6
+ },
+ "dimethyl malonate|A": {
+  "smiles": "COC(=O)[CH-]C(=O)OC",
+  "charge": -1,
+  "e": -30.866551742676,
+  "g": -30.788540700129,
+  "n_conf": 6
+ },
+ "diethyl malonate|HA": {
+  "smiles": "CCOC(=O)CC(=O)OCC",
+  "charge": 0,
+  "e": -37.4218015867,
+  "g": -37.277744475073,
+  "n_conf": 6
+ },
+ "diethyl malonate|A": {
+  "smiles": "CCOC(=O)[CH-]C(=O)OCC",
+  "charge": -1,
+  "e": -37.202612011825,
+  "g": -37.070843774496,
+  "n_conf": 6
+ },
+ "acetylacetone|HA": {
+  "smiles": "CC(=O)CC(C)=O",
+  "charge": 0,
+  "e": -22.913101275555,
+  "g": -22.826163374151,
+  "n_conf": 6
+ },
+ "acetylacetone|A": {
+  "smiles": "CC(=O)[CH-]C(C)=O",
+  "charge": -1,
+  "e": -22.694036466387,
+  "g": -22.61981250512,
+  "n_conf": 6
+ },
+ "ethyl acetoacetate|HA": {
+  "smiles": "CCOC(=O)CC(C)=O",
+  "charge": 0,
+  "e": -30.168097732176,
+  "g": -30.052984320305,
+  "n_conf": 6
+ },
+ "ethyl acetoacetate|A": {
+  "smiles": "CCOC(=O)[CH-]C(C)=O",
+  "charge": -1,
+  "e": -29.950262918539,
+  "g": -29.847385121439,
+  "n_conf": 6
+ },
+ "Meldrum's acid|HA": {
+  "smiles": "CC1(C)OC(=O)CC(=O)O1",
+  "charge": 0,
+  "e": -33.243846102574,
+  "g": -33.143944372455,
+  "n_conf": 6
+ },
+ "Meldrum's acid|A": {
+  "smiles": "CC1(C)OC(=O)[CH-]C(=O)O1",
+  "charge": -1,
+  "e": -33.044159893239,
+  "g": -32.955815906447,
+  "n_conf": 6
+ },
+ "acetonitrile|HA": {
+  "smiles": "CC#N",
+  "charge": 0,
+  "e": -8.69701797645,
+  "g": -8.67567963262,
+  "n_conf": 6
+ },
+ "acetonitrile|A": {
+  "smiles": "[CH2-]C#N",
+  "charge": -1,
+  "e": -8.413415050117,
+  "g": -8.407896649981,
+  "n_conf": 6
+ },
+ "phenylacetonitrile|HA": {
+  "smiles": "N#CCc1ccccc1",
+  "charge": 0,
+  "e": -23.580268346439,
+  "g": -23.489336413705,
+  "n_conf": 6
+ },
+ "phenylacetonitrile|A": {
+  "smiles": "N#C[CH-]c1ccccc1",
+  "charge": -1,
+  "e": -23.334092390805,
+  "g": -23.256315357236,
+  "n_conf": 6
+ },
+ "malononitrile|HA": {
+  "smiles": "N#CCC#N",
+  "charge": 0,
+  "e": -13.209095721996,
+  "g": -13.192814916757,
+  "n_conf": 6
+ },
+ "malononitrile|A": {
+  "smiles": "N#C[CH-]C#N",
+  "charge": -1,
+  "e": -12.987903926817,
+  "g": -12.984090142192,
+  "n_conf": 6
+ },
+ "nitromethane|HA": {
+  "smiles": "C[N+](=O)[O-]",
+  "charge": 0,
+  "e": -14.636702954292,
+  "g": -14.615188205465,
+  "n_conf": 6
+ },
+ "nitromethane|A": {
+  "smiles": "[CH2-][N+](=O)[O-]",
+  "charge": -1,
+  "e": -14.424807368568,
+  "g": -14.414153183498,
+  "n_conf": 6
+ },
+ "nitroethane|HA": {
+  "smiles": "CC[N+](=O)[O-]",
+  "charge": 0,
+  "e": -17.803257154004,
+  "g": -17.754999086597,
+  "n_conf": 6
+ },
+ "nitroethane|A": {
+  "smiles": "C[CH-][N+](=O)[O-]",
+  "charge": -1,
+  "e": -17.592843623636,
+  "g": -17.557844415267,
+  "n_conf": 6
+ },
+ "2-nitropropane|HA": {
+  "smiles": "CC(C)[N+](=O)[O-]",
+  "charge": 0,
+  "e": -20.972477410575,
+  "g": -20.898647154032,
+  "n_conf": 6
+ },
+ "2-nitropropane|A": {
+  "smiles": "C[C-](C)[N+](=O)[O-]",
+  "charge": -1,
+  "e": -20.760868097485,
+  "g": -20.699191846422,
+  "n_conf": 6
+ },
+ "phenylnitromethane|HA": {
+  "smiles": "O=[N+]([O-])Cc1ccccc1",
+  "charge": 0,
+  "e": -29.522006387801,
+  "g": -29.42858272636,
+  "n_conf": 6
+ },
+ "phenylnitromethane|A": {
+  "smiles": "O=[N+]([O-])[CH-]c1ccccc1",
+  "charge": -1,
+  "e": -29.324287965807,
+  "g": -29.242650769854,
+  "n_conf": 6
+ },
+ "fluorene|HA": {
+  "smiles": "c1ccc2c(c1)Cc1ccccc1-2",
+  "charge": 0,
+  "e": -32.947873333132,
+  "g": -32.799272625756,
+  "n_conf": 6
+ },
+ "fluorene|A": {
+  "smiles": "c1ccc2c(c1)[cH-]c1ccccc12",
+  "charge": -1,
+  "e": -32.692486525471,
+  "g": -32.557708824991,
+  "n_conf": 6
+ },
+ "9-phenylfluorene|HA": {
+  "smiles": "c1ccc(C2c3ccccc3-c3ccccc32)cc1",
+  "charge": 0,
+  "e": -47.836803112572,
+  "g": -47.616949652912,
+  "n_conf": 6
+ },
+ "9-phenylfluorene|A": {
+  "smiles": "c1ccc(-[c-]2c3ccccc3c3ccccc32)cc1",
+  "charge": -1,
+  "e": -47.59263941502,
+  "g": -47.386187403834,
+  "n_conf": 6
+ },
+ "indene|HA": {
+  "smiles": "C1=Cc2ccccc2C1",
+  "charge": 0,
+  "e": -23.333888687902,
+  "g": -23.228053589048,
+  "n_conf": 6
+ },
+ "indene|A": {
+  "smiles": "c1ccc2[cH-]ccc2c1",
+  "charge": -1,
+  "e": -23.082433492509,
+  "g": -22.989289232476,
+  "n_conf": 6
+ },
+ "cyclopentadiene|HA": {
+  "smiles": "C1=CCC=C1",
+  "charge": 0,
+  "e": -13.720274498933,
+  "g": -13.655828399779,
+  "n_conf": 6
+ },
+ "cyclopentadiene|A": {
+  "smiles": "c1cc[cH-]c1",
+  "charge": -1,
+  "e": -13.470453541405,
+  "g": -13.417729666598,
+  "n_conf": 6
+ },
+ "triphenylmethane|HA": {
+  "smiles": "c1ccc(C(c2ccccc2)c2ccccc2)cc1",
+  "charge": 0,
+  "e": -48.831857587921,
+  "g": -48.592608619106,
+  "n_conf": 6
+ },
+ "triphenylmethane|A": {
+  "smiles": "c1ccc([C-](c2ccccc2)c2ccccc2)cc1",
+  "charge": -1,
+  "e": -48.570928715116,
+  "g": -48.343947708583,
+  "n_conf": 6
+ },
+ "diphenylmethane|HA": {
+  "smiles": "c1ccc(Cc2ccccc2)cc1",
+  "charge": 0,
+  "e": -33.94483403949,
+  "g": -33.777568652233,
+  "n_conf": 6
+ },
+ "diphenylmethane|A": {
+  "smiles": "c1ccc([CH-]c2ccccc2)cc1",
+  "charge": -1,
+  "e": -33.672467452548,
+  "g": -33.519092037082,
+  "n_conf": 6
+ },
+ "toluene|HA": {
+  "smiles": "Cc1ccccc1",
+  "charge": 0,
+  "e": -19.058657513128,
+  "g": -18.963195696125,
+  "n_conf": 6
+ },
+ "toluene|A": {
+  "smiles": "[CH2-]c1ccccc1",
+  "charge": -1,
+  "e": -18.761097222164,
+  "g": -18.680688428934,
+  "n_conf": 6
+ },
+ "dimethyl sulfone|HA": {
+  "smiles": "CS(C)(=O)=O",
+  "charge": 0,
+  "e": -18.704948815783,
+  "g": -18.653277243482,
+  "n_conf": 6
+ },
+ "dimethyl sulfone|A": {
+  "smiles": "[CH2-]S(C)(=O)=O",
+  "charge": -1,
+  "e": -18.430388426026,
+  "g": -18.39247268819,
+  "n_conf": 6
+ },
+ "methyl phenyl sulfone|HA": {
+  "smiles": "CS(=O)(=O)c1ccccc1",
+  "charge": 0,
+  "e": -30.424816697174,
+  "g": -30.32720603284,
+  "n_conf": 6
+ },
+ "methyl phenyl sulfone|A": {
+  "smiles": "[CH2-]S(=O)(=O)c1ccccc1",
+  "charge": -1,
+  "e": -30.152428772239,
+  "g": -30.067941729002,
+  "n_conf": 6
+ }
+}

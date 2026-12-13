@@ -86,18 +86,7 @@ services:
       db:
         condition: service_healthy
 
-  # Optional local AI assistant (offline). Start with: docker compose --profile ai up -d
-  # then pull a model once: docker compose exec ollama ollama pull qwen2.5:7b-instruct
-  # and set CHEMTLAB_AI_PROVIDER=ollama in .env. A GPU is recommended but not required.
-  ollama:
-    image: ollama/ollama:latest
-    profiles: ["ai"]
-    restart: unless-stopped
-    volumes:
-      - ollama:/root/.ollama
-
 volumes:
-  ollama:
   pgdata:
   redisdata:
   media:

@@ -63,7 +63,7 @@ All charts are interactive (zoom, hover to see the run and open its ELN entry) a
 **Default layer (for chemists):** plain-language findings, ranked variables and a suggested next step, for example:
 > "Temperature has the largest effect (+18 % yield per 20 °C). Solvent × base interaction matters: Cs₂CO₃ works only in polar solvents. Predicted optimum: 85 °C, DMAc, 1.5 equiv Cs₂CO₃ → 91 % ± 4 %. That point is inside the tested region."
 
-The optional LLM can phrase this summary if an admin enables it. Without it, the summary comes from templates.
+The summary comes from templates.
 
 **Details layer (for experts):** ANOVA tables, coefficients, p-values, R²/Q², residual plots, cross-validation, model comparison, design power and aliasing.
 

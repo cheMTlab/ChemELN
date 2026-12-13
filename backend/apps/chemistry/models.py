@@ -126,6 +126,7 @@ class ComputeJob(BaseModel):
         ("xtb_ipea", "xtb vertical ionisation potential / electron affinity"),
         ("uvvis", "UV-Vis spectrum (sTDA-xTB)"),
         ("gxtb_st", "S1 and T1 energies (excited-state g-xTB, ΔSCF)"),
+        ("mlp", "S0 and singlet excited states (OMNI-P3x ML potential)"),
         ("xtb_scan", "xtb relaxed dihedral scan (GFN2)"),
         ("crest", "CREST conformer search"),
         ("xtb_confs", "Conformer search (RDKit sampling + xtb)"),
@@ -179,9 +180,37 @@ class ComputeJob(BaseModel):
     finished_at = models.DateTimeField(null=True, blank=True)
     # deleting puts a calculation in the bin; it is removed for good 48 hours later
     deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    # the calculation's number (one per TS search or workflow, per user, never reused) and this
+    # structure's code in it: "3-TS1", "3-complex1", "3-sm2" (see numbering.py)
+    calc_no = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    code = models.CharField(max_length=40, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        from . import numbering
+
+        if (self._state.adding or kwargs.get("force_insert")) and not self.calc_no:
+            numbering.assign(self)
+        elif self.calc_no:
+            numbering.renamed(self)
+            fields = kwargs.get("update_fields")
+            if fields is not None and "options" in fields and "code" not in fields:
+                kwargs["update_fields"] = [*fields, "code"]
+        super().save(*args, **kwargs)
+
+
+class CalcCounter(models.Model):
+    """The last calculation number given to a user (numbers only go up)."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="calc_counter"
+    )
+    last = models.PositiveIntegerField(default=0)
+
+    def __str__(self) -> str:
+        return f"{self.user_id}: {self.last}"
 
 
 class Mechanism(BaseModel):
@@ -214,3 +243,48 @@ class Mechanism(BaseModel):
 
     def __str__(self) -> str:
         return self.title
+
+
+class ComputeMethod(BaseModel):
+    """A fast method added by an administrator, without code changes (a new tight-binding
+    level, a machine-learning potential with a command-line driver...). It is offered in the
+    method pickers once a test run on water has passed; methods.py runs it."""
+
+    OUTPUTS = [
+        ("xtb", "xtb style: xtbopt.xyz, 'TOTAL ENERGY … Eh' in the output"),
+        ("extxyz", "XYZ / extended XYZ file with energy=… (Eh) in its comment line"),
+        ("orca", "ORCA style: 'FINAL SINGLE POINT ENERGY' in the output, <name>.xyz"),
+    ]
+    CAPABILITIES = ("energy", "opt", "solvent")
+
+    key = models.SlugField(max_length=40, unique=True)
+    name = models.CharField(max_length=120)
+    executable = models.CharField(max_length=500, help_text="Program path, or a .cmd/.sh launcher")
+    template = models.CharField(
+        max_length=1000,
+        help_text="Arguments, with {xyz} {charge} {uhf} {mult} {nprocs} {opt} {solvent}",
+    )
+    opt_flag = models.CharField(max_length=200, blank=True, default="--opt")
+    solvent_flag = models.CharField(
+        max_length=200, blank=True, default="", help_text="e.g. --alpb {name}; empty: no solvent"
+    )
+    output_format = models.CharField(max_length=10, choices=OUTPUTS, default="xtb")
+    output_file = models.CharField(
+        max_length=200, blank=True, default="", help_text="Optimised geometry file (format default)"
+    )
+    capabilities = models.JSONField(default=list, blank=True)
+    reference = models.CharField(max_length=500, blank=True, default="")
+    reference_url = models.URLField(blank=True, default="")
+    enabled = models.BooleanField(default=True)
+    validated = models.BooleanField(default=False)
+    validation_log = models.TextField(blank=True, default="")
+    validated_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name

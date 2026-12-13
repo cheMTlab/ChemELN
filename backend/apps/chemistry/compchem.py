@@ -3,6 +3,7 @@ quantum-chemistry programs (ORCA, Gaussian, xtb, CREST)."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from rdkit import Chem
@@ -11,13 +12,75 @@ from rdkit.Chem.rdDistGeom import ETKDGv3
 
 from .rdkit_utils import InvalidStructure, unwrap
 
+NL = chr(10)
+_XYZ_LINE = re.compile(r"\s*[A-Za-z]{1,3}(\s+[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?){3}\s*$")
 
-def read_any(text: str, fmt: str = "auto") -> list[Chem.Mol]:
-    """SMILES, molfile/SDF, CDXML (ChemDraw), InChI. Returns one Mol per molecule."""
+
+def is_xyz(text: str) -> bool:
+    """An XYZ file: the atom count, a comment line, then one "El x y z" line per atom."""
+    lines = (text or "").strip(NL).splitlines()
+    try:
+        n = int(lines[0].strip())
+    except (ValueError, IndexError):
+        return False
+    return n > 0 and len(lines) >= n + 2 and all(_XYZ_LINE.match(ln) for ln in lines[2 : n + 2])
+
+
+def xyz_charge(text: str) -> int | None:
+    """A charge written in the comment line ("charge=1", "q = -1", "chrg 2"), if any."""
+    lines = (text or "").strip(NL).splitlines()
+    comment = lines[1] if len(lines) > 1 else ""
+    m = re.search(r"\b(?:charge|chrg|q)\s*[=:]?\s*([-+]?\d+)", comment, re.I)
+    return int(m.group(1)) if m else None
+
+
+def read_xyz(text: str, charge: int | None = None) -> Chem.Mol:
+    """Atoms and coordinates as given; bonds and bond orders worked out from the distances
+    (RDKit DetermineBonds, with the total charge). Atoms are put in the studio's order, heavy
+    atoms first and then the hydrogens of each heavy atom in turn (as RDKit's AddHs does), so
+    atom numbers mean the same in the drawing, the 3D geometry and every calculation."""
+    from rdkit.Chem import rdDetermineBonds
+
+    lines = text.strip(NL).splitlines()
+    n = int(lines[0].strip())
+    block = NL.join([str(n), "", *(ln.strip() for ln in lines[2 : n + 2])])
+    raw = Chem.MolFromXYZBlock(block)
+    if raw is None:
+        raise InvalidStructure("Could not read the XYZ file.")
+    q = charge if charge is not None else (xyz_charge(text) or 0)
+    mol = Chem.Mol(raw)
+    try:
+        rdDetermineBonds.DetermineBonds(mol, charge=q)
+    except Exception as e:  # noqa: BLE001 - RDKit raises plain exceptions here
+        raise InvalidStructure(
+            f"Could not work out the bonds of this XYZ structure with charge {q}: set the "
+            "charge (box below, or write charge=… in the XYZ comment line) and convert again."
+        ) from e
+    heavy = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() != 1]
+    rank = {h: k for k, h in enumerate(heavy)}
+    hs = sorted(
+        (a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() == 1),
+        key=lambda i: (
+            min((rank[nb.GetIdx()] for nb in mol.GetAtomWithIdx(i).GetNeighbors()
+                 if nb.GetIdx() in rank), default=len(heavy)),
+            i,
+        ),
+    )  # fmt: skip
+    mol = Chem.RenumberAtoms(mol, heavy + hs)
+    Chem.AssignStereochemistryFrom3D(mol)
+    mol.SetProp("_from_xyz", "1")
+    return mol
+
+
+def read_any(text: str, fmt: str = "auto", charge: int | None = None) -> list[Chem.Mol]:
+    """SMILES, molfile/SDF, CDXML (ChemDraw), InChI, XYZ. Returns one Mol per molecule (an
+    XYZ file: one Mol with its hydrogens and coordinates)."""
     text = unwrap(text)
     t = (text or "").strip()
     if not t:
         raise InvalidStructure("Empty input.")
+    if fmt == "xyz" or (fmt == "auto" and is_xyz(t)):
+        return [read_xyz(t, charge)]
     if fmt == "cdxml" or (fmt == "auto" and t.startswith("<") and "CDXML" in t[:400].upper()):
         mols = [m for m in Chem.MolsFromCDXML(t) if m is not None]
         if not mols:
@@ -240,7 +303,15 @@ def describe(
 ) -> dict:
     """Everything the studio shows for one structure (first molecule; all of them for ids)."""
     opts = opts or {}
-    mols = read_any(text, fmt)
+    given_q = opts.get("charge")
+    mols = read_any(text, fmt, None if given_q in (None, "") else int(given_q))
+    imported = mols[0].HasProp("_from_xyz")  # an XYZ file: its coordinates are the geometry
+    xyz_mol = mols[0] if imported else None
+    if imported:
+        # the drawing, identifiers and stereo from the heavy-atom structure (same atom order)
+        flat = Chem.RemoveHs(xyz_mol)
+        rdDepictor.Compute2DCoords(flat)
+        mols = [flat]
     if opts.get("largest_fragment", True) and len(mols) == 1:
         frags = Chem.GetMolFrags(mols[0], asMols=True)
         if len(frags) > 1 and opts.get("split"):
@@ -290,12 +361,19 @@ def describe(
     except Exception:  # noqa: BLE001 - a drawing problem never blocks the conversion
         res["stereo"] = None
     if {"xyz", "orca", "gaussian", "xtb", "crest"} & set(outputs):
-        torsions = stereo.torsion_targets(mol)
-        geo = embed_3d(mol, n_conf=int(opts.get("conformers", 10)), torsions=torsions)
-        # heavy-atom indices are the same in the 3D geometry (hydrogens are appended)
-        res["keep_conformations"] = [
-            [*c["atoms"], c["label"]] for c in (res.get("stereo") or {}).get("conformations", [])
-        ]
+        if xyz_mol is not None:
+            # used exactly as given: its conformations are in it, nothing to keep or check
+            geo = Geometry(xyz_mol, None, "imported XYZ", 1)
+            res["keep_conformations"] = []
+            res["imported_xyz"] = True
+        else:
+            torsions = stereo.torsion_targets(mol)
+            geo = embed_3d(mol, n_conf=int(opts.get("conformers", 10)), torsions=torsions)
+            # heavy-atom indices are the same in the 3D geometry (hydrogens are appended)
+            res["keep_conformations"] = [
+                [*c["atoms"], c["label"]]
+                for c in (res.get("stereo") or {}).get("conformations", [])
+            ]
         res["geometry"] = {
             "method": geo.method,
             "energy_kcal": geo.energy,
@@ -303,7 +381,10 @@ def describe(
             "atoms": geo.mol.GetNumAtoms(),
         }
         res["xyz"] = xyz_block(
-            geo.mol, f"{title} | {geo.method} lowest of {geo.conformers} conformers"
+            geo.mol,
+            f"{title} | imported XYZ"
+            if xyz_mol is not None
+            else f"{title} | {geo.method} lowest of {geo.conformers} conformers",
         )
         try:  # the drawn stereo measured again on this 3D geometry
             res["geometry_stereo"] = stereo.geometry_report(mol, geo.mol)

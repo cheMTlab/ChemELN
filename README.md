@@ -22,7 +22,7 @@ Chemistry groups need to know what they have, where it is, how dangerous it is, 
 ```
 - **Computers:** nothing to install. Open `https://chemtlab.<your-institution>` in a browser.
 - **Phones/tablets:** open the same URL and choose "Add to Home Screen" (a PWA). Barcode scanning uses the camera.
-- **Data:** stored only on the institution's server. It is never sent to a central service. External lookups (e.g. PubChem) and AI features are off until an admin turns them on.
+- **Data:** stored only on the institution's server. It is never sent to a central service. External lookups (e.g. PubChem) are off until an admin turns them on.
 
 ## Roadmap
 What comes next, in plain words: [docs/roadmap.md](docs/roadmap.md). Done so far:
@@ -40,7 +40,6 @@ What comes next, in plain words: [docs/roadmap.md](docs/roadmap.md). Done so far
 | Lab books ✓ | Personal lab books per researcher with one-step student onboarding, clone (as-is, with changes, series), screening launched from an entry with runs back as entries, automatic variable-relationship analysis |
 | Comp-chem studio ✓ | ChemDraw/SMILES/molfile/InChI → identifiers, 3D (ETKDG/MMFF), rotational barriers, ORCA & Gaussian inputs, local xtb (single point, opt, frequencies, dihedral scan) and CREST jobs |
 | Lab tools ✓ | 160+ calculators, linearised plots (Stern–Volmer, Arrhenius, Eyring, Lineweaver–Burk…) and reference tables |
-| Local AI ✓ | Offline assistant (Ollama/llama.cpp) with permission-aware tools over notebooks, inventory, orders and screens |
 | M7 Federation & FAIR ✓ (first version) | RO-Crate export, **Zenodo** deposit with DOI (opt-in), **partner network** for cross-institution chemical sharing with per-partner tokens (opt-in); next: Chemotion repository |
 
 ## Structure editor

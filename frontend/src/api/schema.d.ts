@@ -68,105 +68,6 @@ export interface paths {
         patch: operations["assays_partial_update"];
         trace?: never;
     };
-    "/api/assistant/ask/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Start a question in the background; poll ask/<id>/ for the steps and the answer. */
-        post: operations["assistant_ask_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assistant/ask/{key}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["assistant_ask_retrieve"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assistant/chat/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["assistant_chat_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assistant/experiments/{id}/{what}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Quick actions on one experiment: summary, procedure draft, safety review, next steps. */
-        post: operations["assistant_experiments_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assistant/status/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["assistant_status_retrieve"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/assistant/warmup/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Load the model and its prompt cache in the background (called when the panel opens). */
-        post: operations["assistant_warmup_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/attachments/": {
         parameters: {
             query?: never;
@@ -818,6 +719,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chem/descriptors/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Every instant descriptor of the structure, and its acidic and basic sites. */
+        post: operations["chem_descriptors_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chem/dihedral-scan/": {
         parameters: {
             query?: never;
@@ -894,6 +812,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chem/logp/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The molecule optimised in water and in octanol (GFN2-xTB, ALPB). */
+        post: operations["chem_logp_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/logp/{workflow}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["chem_logp_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/methods/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["chem_methods_retrieve"];
+        put?: never;
+        post: operations["chem_methods_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/methods/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["chem_methods_destroy"];
+        options?: never;
+        head?: never;
+        patch: operations["chem_methods_partial_update"];
+        trace?: never;
+    };
+    "/api/chem/methods/{id}/test/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Run the water test again (after installing the program, say). */
+        post: operations["chem_methods_test_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chem/photoredox/": {
         parameters: {
             query?: never;
@@ -935,6 +935,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chem/pka/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Isodesmic pKa: the molecule, its other protonation state and a matched reference acid
+         *     and base, each optimised with frequencies in water (GFN2-xTB, ALPB).
+         */
+        post: operations["chem_pka_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/pka/{workflow}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["chem_pka_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chem/reaction-profile/": {
         parameters: {
             query?: never;
@@ -949,6 +985,26 @@ export interface paths {
          *     (automatically) optimise RC, TS and PC and build the energy profile.
          */
         post: operations["chem_reaction_profile_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/sterics/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Surface area and volume of a 3D geometry; Sterimol of a substituent (atom it hangs on,
+         *     its first atom); percent buried volume around one atom. Atoms are 0-based.
+         */
+        post: operations["chem_sterics_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1441,6 +1497,27 @@ export interface paths {
         get: operations["compute_jobs_thermo_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute-jobs/bin/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Several calculations into the bin at once (each with the rest of its TS search or
+         *     workflow): {"ids": [...]} or {"all": true}. Running ones stay where they are; with
+         *     "all", so do the ones pinned with Keep (ticked ones go, pinned or not).
+         */
+        post: operations["compute_jobs_bin_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3276,6 +3353,27 @@ export interface paths {
         get: operations["mechanisms_energies_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mechanisms/{id}/view/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description How the profile is shown: points hidden, and species summed into one level.
+         *     {"hidden": [species id, ...], "groups": [{"label", "members": [species id, ...]}]};
+         *     an empty body resets it. Only data["view"] changes: the species stay as they are.
+         */
+        post: operations["mechanisms_view_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6928,7 +7026,8 @@ export interface components {
         ComputeJob: {
             /** Format: uuid */
             readonly id: string;
-            kind: components["schemas"]["KindB6bEnum"];
+            readonly label: string;
+            kind: components["schemas"]["Kind492Enum"];
             title?: string;
             readonly smiles: string;
             input_xyz?: string;
@@ -6961,6 +7060,8 @@ export interface components {
             readonly finished_at: string | null;
             /** Format: date-time */
             readonly deleted_at: string | null;
+            readonly calc_no: number | null;
+            readonly code: string;
         };
         /**
          * @description The list polled by the studio: everything except logs, files and scan/conformer frames
@@ -6969,7 +7070,8 @@ export interface components {
         ComputeJobList: {
             /** Format: uuid */
             readonly id: string;
-            kind: components["schemas"]["KindB6bEnum"];
+            readonly label: string;
+            kind: components["schemas"]["Kind492Enum"];
             title?: string;
             readonly smiles: string;
             input_xyz?: string;
@@ -6999,10 +7101,12 @@ export interface components {
             readonly finished_at: string | null;
             /** Format: date-time */
             readonly deleted_at: string | null;
+            readonly calc_no: number | null;
+            readonly code: string;
             readonly n_frames: number;
         };
         ComputeJobRequest: {
-            kind: components["schemas"]["KindB6bEnum"];
+            kind: components["schemas"]["Kind492Enum"];
             title?: string;
             structure?: string;
             input_xyz?: string;
@@ -7956,7 +8060,6 @@ export interface components {
             }[];
             open_signup: boolean;
             external_lookups: boolean;
-            ai_enabled: boolean;
         };
         Institution: {
             /** Format: uuid */
@@ -8036,15 +8139,6 @@ export interface components {
             notes?: string;
         };
         /**
-         * @description * `synthesis` - Synthesis
-         *     * `analysis` - Analysis
-         *     * `biology` - Biology
-         *     * `screening` - Screening run
-         *     * `general` - General
-         * @enum {string}
-         */
-        Kind900Enum: "synthesis" | "analysis" | "biology" | "screening" | "general";
-        /**
          * @description * `xtb_sp` - xtb single point (GFN2)
          *     * `xtb_opt` - xtb geometry optimisation (GFN2)
          *     * `xtb_hess` - xtb optimisation + frequencies (GFN2)
@@ -8054,12 +8148,22 @@ export interface components {
          *     * `xtb_ipea` - xtb vertical ionisation potential / electron affinity
          *     * `uvvis` - UV-Vis spectrum (sTDA-xTB)
          *     * `gxtb_st` - S1 and T1 energies (excited-state g-xTB, ΔSCF)
+         *     * `mlp` - S0 and singlet excited states (OMNI-P3x ML potential)
          *     * `xtb_scan` - xtb relaxed dihedral scan (GFN2)
          *     * `crest` - CREST conformer search
          *     * `xtb_confs` - Conformer search (RDKit sampling + xtb)
          * @enum {string}
          */
-        KindB6bEnum: "xtb_sp" | "xtb_opt" | "xtb_hess" | "xtb_freq" | "xtb_ts" | "xtb_fukui" | "xtb_ipea" | "uvvis" | "gxtb_st" | "xtb_scan" | "crest" | "xtb_confs";
+        Kind492Enum: "xtb_sp" | "xtb_opt" | "xtb_hess" | "xtb_freq" | "xtb_ts" | "xtb_fukui" | "xtb_ipea" | "uvvis" | "gxtb_st" | "mlp" | "xtb_scan" | "crest" | "xtb_confs";
+        /**
+         * @description * `synthesis` - Synthesis
+         *     * `analysis` - Analysis
+         *     * `biology` - Biology
+         *     * `screening` - Screening run
+         *     * `general` - General
+         * @enum {string}
+         */
+        Kind900Enum: "synthesis" | "analysis" | "biology" | "screening" | "general";
         LabManagerAssignment: {
             /** Format: uuid */
             readonly id: string;
@@ -11003,7 +11107,7 @@ export interface components {
             project?: string;
             title?: string;
             /** Format: uuid */
-            assignee?: string;
+            assignee?: string | null;
             /** Format: uuid */
             kind?: string | null;
             /**
@@ -12261,7 +12365,7 @@ export interface components {
             readonly project_name: string;
             title: string;
             /** Format: uuid */
-            assignee?: string;
+            assignee?: string | null;
             readonly assignee_name: string;
             /** Format: uuid */
             readonly assigned_by: string | null;
@@ -12335,7 +12439,7 @@ export interface components {
             project: string;
             title: string;
             /** Format: uuid */
-            assignee?: string;
+            assignee?: string | null;
             /** Format: uuid */
             kind?: string | null;
             /**
@@ -12956,119 +13060,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Assay"];
                 };
-            };
-        };
-    };
-    assistant_ask_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    assistant_ask_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                key: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    assistant_chat_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    assistant_experiments_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                what: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    assistant_status_retrieve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    assistant_warmup_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -14485,6 +14476,24 @@ export interface operations {
             };
         };
     };
+    chem_descriptors_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_dihedral_scan_create: {
         parameters: {
             query?: never;
@@ -14559,6 +14568,140 @@ export interface operations {
             };
         };
     };
+    chem_logp_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_logp_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_methods_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_methods_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_methods_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_methods_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_methods_test_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_photoredox_create: {
         parameters: {
             query?: never;
@@ -14597,7 +14740,63 @@ export interface operations {
             };
         };
     };
+    chem_pka_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_pka_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_reaction_profile_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_sterics_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -15450,6 +15649,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    compute_jobs_bin_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputeJobRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ComputeJobRequest"];
+                "multipart/form-data": components["schemas"]["ComputeJobRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeJob"];
+                };
             };
         };
     };
@@ -20035,6 +20259,33 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mechanism"];
+                };
+            };
+        };
+    };
+    mechanisms_view_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MechanismRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["MechanismRequest"];
+                "multipart/form-data": components["schemas"]["MechanismRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {

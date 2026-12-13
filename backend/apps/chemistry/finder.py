@@ -31,7 +31,7 @@ import threading
 
 from django.conf import settings
 
-from . import compute, finder_ends, finder_inversion, finder_rotation, reactpath
+from . import compute, finder_ends, finder_inversion, finder_rescore, finder_rotation, reactpath
 from .models import ComputeJob, Mechanism
 
 IRC_STEP = 0.6  # Å, largest atomic displacement along the imaginary mode
@@ -60,6 +60,7 @@ BASE_KEYS = (
     "reaction_title",
     "depth",
     "on_bonded",
+    "hold_bonds",  # bonds held at their starting length through the scan (a side reaction)
     "follow_atoms",  # atoms the user wants the TS's imaginary mode to move (every TS attempt)
     "inversion",  # a pyramidal inversion: no bonds; the IRC sides are told apart by the pyramid
     "state",  # "S1": every calculation on the first excited singlet (excited-state g-xTB)
@@ -328,6 +329,7 @@ def after_scan(scan: ComputeJob) -> None:
             ),
         }
         scan.save(update_fields=["options", "results"])
+        finder_rescore.start(scan)  # does g-xTB see a barrier there?
         return
     else:
         default = max(range(n), key=lambda k: scan.ensemble[k]["energy_eh"])
@@ -997,6 +999,8 @@ def on_finished(job: ComputeJob) -> None:
         after_product(job)
     elif job.kind == "xtb_hess" and o.get("end_of") is not None:
         finder_ends.after_end(job)
+    elif job.kind == "gxtb_st" and o.get("rescore_of"):
+        finder_rescore.after_rescore(job)
     # the profile, once nothing of the search runs any more
     finder_ends.build_profile(o["finder"], job.user)
 
@@ -1057,6 +1061,7 @@ def original_request(jobs: list) -> dict | None:
         "depth": o.get("depth") or "thorough",
         "on_bonded": o.get("on_bonded") or "ask",
         "follow_atoms": o.get("follow_atoms") or [],
+        "hold_bonds": [h["atoms"] for h in o.get("hold_bonds") or []],
         "reactants": [
             {
                 "xyz": j.input_xyz,
@@ -1142,6 +1147,7 @@ def clone_reactants(old_finder: str, new_options: dict, user) -> list:
     ):
         j.pk = None
         j.id = uuid.uuid4()
+        j.calc_no, j.code = None, ""  # numbered with the new search
         j.workflow = uuid.uuid4()
         j.parent = None
         j.step = 0
@@ -1226,11 +1232,13 @@ def status(finder: str, user) -> dict:
     rc_from = pc_from = None
     ends_info: dict = {}
     irc = None
+    codes: dict = {"ts": ts.code if ts else ""}
     if scan_backed:
         ends_jobs = [x for x in (e["rc"], e["rc_held"], e["pc"], *e["frags"]) if x]
         stages["ends"] = [brief(x) for x in ends_jobs]
         rc_job = finder_ends.complex_job(e)
         pc_job = e["pc"] if e["pc"] and e["pc"].status == "done" else None
+        codes.update(rc=rc_job.code if rc_job else "", pc=pc_job.code if pc_job else "")
         if rc_job:
             geoms["rc"] = rc_job.result_xyz or rc_job.input_xyz
             ro = rc_job.options or {}
@@ -1287,6 +1295,8 @@ def status(finder: str, user) -> dict:
         "stages": stages,
         "mechanism": mech,
         "geometries": geoms,
+        # the structures' codes ("3-TS1", "3-complex1", "3-product1"), shown before their names
+        "codes": codes,
         "complete": bool(mech)
         or (done and (scan_backed or rotation is not None))
         or (

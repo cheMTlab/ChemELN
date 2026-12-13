@@ -16,7 +16,7 @@ const SOLVENTS = ['acetonitrile', 'dmf', 'dmso', 'ch2cl2', 'methanol', 'water', 
 
 type Redox = {
   states: { role: string; id: string | null; status: string; error: string; imaginary: number | null; g_eh: number | null }[]
-  complete: boolean; multiplicity?: number; e_ox?: number; e_red?: number; e_t?: number; e_ox_excited?: number; e_red_excited?: number
+  complete: boolean; multiplicity?: number; uncalibrated?: string; ipea_shift_ev?: number; e_ox?: number; e_red?: number; e_t?: number; e_ox_excited?: number; e_red_excited?: number
 }
 
 export function PhotoredoxStart({ molfile, charge, mult, locked, onStarted }: { molfile?: string; charge: number; mult: number; locked?: Locked | null; onStarted: (wf: string) => void }) {
@@ -35,9 +35,9 @@ export function PhotoredoxStart({ molfile, charge, mult, locked, onStarted }: { 
         <NumberInput size="xs" label="Charge" value={v.charge} onChange={(x) => setV({ ...v, charge: Number(x) || 0 })} />
         <NumberInput size="xs" label="Multiplicity" min={1} value={v.multiplicity} onChange={(x) => setV({ ...v, multiplicity: Number(x) || 1 })} />
         <Select size="xs" label="Solvent (ALPB)" data={SOLVENTS} value={v.solvent} onChange={(x) => setV({ ...v, solvent: x ?? 'acetonitrile' })} allowDeselect={false} />
-        <Select size="xs" label="Method" data={[{ value: 'gfn2', label: 'GFN2-xTB' }, { value: 'gfn1', label: 'GFN1-xTB' }]} value={v.method} onChange={(x) => setV({ ...v, method: x ?? 'gfn2' })} allowDeselect={false} />
+        <Select size="xs" label="Method" data={[{ value: 'gfn2', label: 'GFN2-xTB (IP/EA-calibrated)' }]} value={v.method} onChange={(x) => setV({ ...v, method: x ?? 'gfn2' })} allowDeselect={false} />
       </SimpleGrid>
-      <Refs ids={[...xtbRefs(v.method, v.solvent), ...QH_REFS, 'she', 'rehmWeller']} />
+      <Refs ids={[...xtbRefs(v.method, v.solvent), ...QH_REFS, 'she', 'ipea', 'rehmWeller']} />
       <Group justify="flex-end"><Button size="sm" leftSection={<IconPlayerPlay size={14} />} loading={run.isPending} disabled={!molfile} onClick={() => run.mutate()}>Run profile</Button></Group>
     </Stack>
   )
@@ -79,6 +79,7 @@ export function PhotoredoxResults({ workflow }: { workflow: string }) {
         ))}
       </SimpleGrid>
       {!d.complete && <Alert color="gray" p="xs">Running… potentials appear as the states finish.</Alert>}
+      {d.uncalibrated && <Alert color="orange" p="xs">{d.uncalibrated} Run it again (GFN2 is now the only choice); the triplet energy below is still valid.</Alert>}
       {d.e_t != null && <Text size="sm">{open ? 'Doublet–quartet gap' : 'Triplet energy E_T'} = <b>{d.e_t.toFixed(2)} eV</b> ({(d.e_t * 23.06).toFixed(1)} kcal/mol, adiabatic): enough for energy transfer to substrates with a lower E_T.</Text>}
       {pots.length > 0 && (
         <Group align="flex-start" wrap="wrap" gap="lg">
@@ -102,7 +103,7 @@ export function PhotoredoxResults({ workflow }: { workflow: string }) {
               The ground-state potentials say whether the catalyst turns over (closes the cycle) afterwards.
             </Text>
             <Text size="xs" c="dimmed" mt="xs">
-              ΔG from GFN2-xTB with ALPB solvation, quasi-harmonic, referenced to SCE (absolute SHE 4.44 V + 0.241 V). Expect errors of a few tenths of a volt: compare related catalysts and substrates at the same level, then confirm with DFT for the final numbers.
+              ΔG from GFN2-xTB with ALPB solvation, quasi-harmonic, with xtb's empirical IP/EA shift for GFN2 (4.8455 eV, as in IPEA-xTB; without it potentials come out ~4.8 V too positive), referenced to SCE (absolute SHE 4.44 V + 0.241 V). Naphthalene: E(ox) +1.5 V (experiment +1.6). Expect errors of a few tenths of a volt: compare related catalysts and substrates at the same level, then confirm with DFT for the final numbers.
             </Text>
           </Box>
         </Group>

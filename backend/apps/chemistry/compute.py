@@ -102,6 +102,9 @@ def spawn(args, **kw) -> subprocess.CompletedProcess:
     kw.pop("check", None)
     if kw.pop("capture_output", False):
         kw["stdout"] = kw["stderr"] = subprocess.PIPE
+    feed = kw.pop("input", None)  # text for the program's stdin (OMNI-P3x gets its script so)
+    if feed is not None:
+        kw["stdin"] = subprocess.PIPE
     if os.name != "nt":
         kw.setdefault("start_new_session", True)
     p = subprocess.Popen(args, **kw)  # noqa: S603 - callers pass fixed argument lists
@@ -112,9 +115,10 @@ def spawn(args, **kw) -> subprocess.CompletedProcess:
     try:
         while True:
             try:
-                out, err = p.communicate(timeout=1)
+                out, err = p.communicate(input=feed, timeout=1)
                 break
             except subprocess.TimeoutExpired:
+                feed = None  # written once: later calls only collect the output
                 tick += 1
                 if job_id in _stopped or (tick % 5 == 0 and stop_requested(job_id)):
                     _kill(p)
@@ -133,8 +137,8 @@ def spawn(args, **kw) -> subprocess.CompletedProcess:
 
 
 def _run_low(args, **kw):
-    """Run a calculation at reduced CPU priority, so the website and the local assistant stay
-    responsive while xtb is busy (below-normal on Windows, nice 10 elsewhere).
+    """Run a calculation at reduced CPU priority, so the website stays responsive
+    while xtb is busy (below-normal on Windows, nice 10 elsewhere).
 
     When xtb stops because its SCF did not converge (near-degenerate orbitals: singlet
     carbenes and nitrenes, diradicals, stretched bonds, diffuse anions), it is run once more
@@ -174,6 +178,7 @@ TIMEOUT = {
     "crest": 12 * 3600,
     "uvvis": 30 * 60,
     "gxtb_st": 3 * 3600,
+    "mlp": 30 * 60,
     "xtb_confs": 4 * 3600,
 }
 XTB_KINDS = (
@@ -197,9 +202,14 @@ METHOD_LABEL = {"gfn2": "GFN2-xTB", "gfn1": "GFN1-xTB", "gfn0": "GFN0-xTB", "gfn
 EH_TO_KCAL = 627.5095
 
 
+PROGRAM_NAME = {"xtb": "xtb", "crest": "CREST", "stda": "sTDA-xTB", "mlp": "OMNI-P3x (MLatom)"}
+
+
 def program(kind: str) -> str:
     if kind == "uvvis":
         return "stda"
+    if kind == "mlp":
+        return "mlp"  # CHEMTLAB_MLP: the Python of the MLatom environment
     return "xtb" if kind in XTB_KINDS else "crest"
 
 
@@ -254,13 +264,26 @@ def scan_input(o: dict) -> str:
         # its own start to its own end, all in the same number of steps
         cons = "".join(f" distance: {i + 1},{j + 1},{a:.4f}\n" for (i, j), a, _ in coords)
         scans = "".join(f" {k}: {a:.4f},{b:.4f},{steps}\n" for k, (_, a, b) in enumerate(coords, 1))
-        return f"$constrain\n force constant=1.0\n{cons}$scan\n mode=concerted\n{scans}$end\n"
+        return (
+            f"$constrain\n force constant=1.0\n{cons}{held_lines(o)}"
+            f"$scan\n mode=concerted\n{scans}$end\n"
+        )
     # a pyramidal inversion (TS finder) is an improper dihedral, base1–base2–base3–top
     xkind = "dihedral" if kind == "inversion" else kind
     return (
         "$constrain\n force constant=1.0\n"
-        f" {xkind}: {nums},{start:.4f}\n"
+        f" {xkind}: {nums},{start:.4f}\n{held_lines(o)}"
         f"$scan\n 1: {start:.4f},{end:.4f},{steps}\n$end\n"
+    )
+
+
+def held_lines(o: dict) -> str:
+    """Bonds held at their starting length through a scan (TS finder "hold these bonds": a
+    side reaction the first search ran into), after the scanned ones so the scan keeps its
+    numbers."""
+    return "".join(
+        f" distance: {h['atoms'][0] + 1},{h['atoms'][1] + 1},{float(h['value']):.4f}\n"
+        for h in o.get("hold_bonds") or []
     )
 
 
@@ -308,7 +331,7 @@ def _run_grid_scan(job, work: Path) -> None:
         (sub / "scan.inp").write_text(
             "$constrain\n force constant=1.0\n"
             f" distance: {a1 + 1},{b1 + 1},{d1[i]:.4f}\n"
-            f" distance: {a2 + 1},{b2 + 1},{d2[0]:.4f}\n"
+            f" distance: {a2 + 1},{b2 + 1},{d2[0]:.4f}\n{held_lines(o)}"
             f"$scan\n 2: {d2[0]:.4f},{d2[-1]:.4f},{n}\n$end\n"
         )
         left = TIMEOUT["xtb_scan"] - (time.monotonic() - t0)
@@ -382,6 +405,7 @@ def availability() -> dict:
         "crest": bool(binary("crest")),
         "stda": bool(binary("stda") and binary("xtb4stda")),
         "gxtb": _gxtb_available(),
+        "mlp": bool(binary("mlp")),
         "xtb_path": binary("xtb") or "",
         "crest_path": binary("crest") or "",
     }
@@ -1279,6 +1303,27 @@ def _fresh_connections() -> None:
         close_old_connections()
 
 
+def _run_registered(job, work: Path) -> bool:
+    """A single point or optimisation with a method from the registry rather than xtb's own
+    levels: OMNI-P3x, g-xTB, or one an administrator added (methods.py). True if it ran."""
+    from . import methods
+
+    key = (job.options or {}).get("method")
+    if key == "omnip3x":
+        from . import mlp
+
+        job.options = {**job.options, "task": "opt" if job.kind == "xtb_opt" else "sp"}
+        mlp.run(job, work, ground_only=True)
+    else:
+        spec = methods.external(key)
+        if spec is None:
+            return False
+        methods.run_external(job, work, spec, timeout=TIMEOUT[job.kind])
+    if job.status == "done":
+        _stereo_check(job)
+    return True
+
+
 def run_job(job_id) -> None:
     from .models import ComputeJob
 
@@ -1293,6 +1338,8 @@ def run_job(job_id) -> None:
     work = Path(tempfile.mkdtemp(prefix=f"chemtlab-{job.kind}-"))
     try:
         (work / "input.xyz").write_text(job.input_xyz, encoding="utf-8")
+        if job.kind in ("xtb_sp", "xtb_opt") and _run_registered(job, work):
+            return
         if job.kind == "xtb_ts":
             _run_ts_optimisation(job, work)
         if job.kind == "uvvis":
@@ -1301,7 +1348,17 @@ def run_job(job_id) -> None:
         if job.kind == "gxtb_st":
             from . import gxtb
 
-            gxtb.run(job, work)
+            if (job.options or {}).get("rescore_of"):
+                from . import finder_rescore
+
+                finder_rescore.run(job, work)
+            else:
+                gxtb.run(job, work)
+            return
+        if job.kind == "mlp":
+            from . import mlp
+
+            mlp.run(job, work)
             return
         if job.kind == "xtb_confs":
             _run_confsearch(job, work)

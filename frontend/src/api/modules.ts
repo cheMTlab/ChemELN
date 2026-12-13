@@ -718,6 +718,8 @@ export interface StudioResult {
   charge: number
   multiplicity: number
   geometry?: { method: string; energy_kcal: number | null; conformers: number; atoms: number }
+  /** the structure came from an XYZ file: its coordinates are the geometry, as given */
+  imported_xyz?: boolean
   xyz?: string
   orca?: string
   gaussian?: string
@@ -740,6 +742,8 @@ export interface StereoReport {
   conformations?: { bond: number; atoms: [number, number, number, number]; kind: string; label: string; options: string[] }[]
 }
 export interface ComputeJob {
+  /** what it is, formula, atoms, charge and date (to tell geometries apart) */
+  label?: string
   id: string
   kind: JobKind
   title: string
@@ -769,6 +773,9 @@ export interface ComputeJob {
   start_from: string
   experiment: string | null
   deleted_at?: string | null
+  // the calculation's number (one per TS search or workflow) and this structure's code: "3-TS1"
+  calc_no?: number | null
+  code?: string
   n_frames?: number
   experiment_code?: string | null
   experiment_title?: string | null
@@ -776,7 +783,7 @@ export interface ComputeJob {
   finished_at: string | null
 }
 
-export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_freq' | 'xtb_scan' | 'xtb_ts' | 'xtb_fukui' | 'xtb_ipea' | 'uvvis' | 'crest' | 'xtb_confs'
+export type JobKind = 'xtb_sp' | 'xtb_opt' | 'xtb_hess' | 'xtb_freq' | 'xtb_scan' | 'xtb_ts' | 'xtb_fukui' | 'xtb_ipea' | 'uvvis' | 'crest' | 'xtb_confs' | 'gxtb_st' | 'mlp'
 
 export interface ScanResult {
   method: string

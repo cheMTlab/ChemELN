@@ -25,6 +25,8 @@ export type FinderRequest = {
   bonds: number[][]; reactants: { xyz: string; charge: number; multiplicity: number; label: string; smiles: string; status: string }[]
   approach: Approach; atoms: number[]; pairs?: ScanPair[]; scan_start?: number | null; scan_end?: number | null; steps?: number; direction?: Direction
   grid?: number | null; depth?: Depth; on_bonded?: OnBonded; follow_atoms?: number[]
+  // bonds held at their starting length through the scan (a side reaction kept from happening)
+  hold_bonds?: number[][]
   // '' the ground state of the multiplicity, 'S1' the first excited singlet
   state?: '' | 'S1'
 }
@@ -357,6 +359,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
         reuse_from: reuse && canReuse ? finder : null,
         depth: prefs.depth, on_bonded: prefs.on_bonded,
         follow_atoms: follow,
+        hold_bonds: req.hold_bonds ?? [],
         // the same electronic state (S1 stays S1; the next step from a product too)
         ...(req.state === 'S1' && mult === 1 ? { state: 'S1' } : {}),
         // a guess from this search keeps its scan and ends, unless the level changed

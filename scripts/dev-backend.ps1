@@ -1,4 +1,4 @@
-# CheMTlab development backend (Django on http://127.0.0.1:8765) + the local assistant (Ollama).
+# CheMTlab development backend (Django on http://127.0.0.1:8765).
 # Data (SQLite database, uploaded files) lives in $env:CHEMTLAB_DATA, default %USERPROFILE%\CheMTlab-data,
 # outside OneDrive: OneDrive locks and syncs SQLite files mid-write.
 $ErrorActionPreference = 'Stop'
@@ -31,6 +31,8 @@ $opt = @{
   CHEMTLAB_STDA     = "$tools\stda\stda.cmd"
   # CREST has no Windows build: conda-forge's Linux CREST in WSL, through a .cmd launcher
   CHEMTLAB_CREST    = "$tools\crest\crest.cmd"
+  # OMNI-P3x (MLatom, Linux only): the Python of a WSL environment, through a .cmd launcher
+  CHEMTLAB_MLP      = "$tools\mlp\python.cmd"
 }
 foreach ($k in $opt.Keys) { if (Test-Path $opt[$k]) { Set-Item "env:$k" $opt[$k] } }
 # excited-state g-xTB (S1-T1 gaps; CC BY-NC-SA, never bundled): the Linux binary through WSL,
@@ -49,16 +51,6 @@ $py312 = "$tools\python312\python.exe"
 if (Test-Path $py312) { $env:UV_PYTHON = $py312 }
 $env:PYTHONPATH = ''
 $env:UV_LINK_MODE = 'copy'  # the repo is in OneDrive, which refuses hard links
-
-# local assistant: Ollama keeps running in the background once started
-$ollama = "$tools\ollama\ollama.exe"
-if (Test-Path $ollama) {
-  $env:CHEMTLAB_AI_PROVIDER = 'ollama'
-  $env:CHEMTLAB_AI_URL = 'http://localhost:11434'
-  if (-not (Get-Process ollama -ErrorAction SilentlyContinue)) {
-    Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
-  }
-}
 
 Set-Location (Join-Path $repo 'backend')
 $log = Join-Path $data 'backend.log'
