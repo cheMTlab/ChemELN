@@ -35,6 +35,8 @@ def test_labels_say_what_each_geometry_is(make_user):
     assert job_label(reac).startswith("third step: CS(C)=O — Reactant")
     plain = _job(u, kind="xtb_opt", title="", smiles="CCO", options={"multiplicity": 2})
     assert job_label(plain).startswith("CCO — Optimised")
+    plain.code = "3-opt"  # with calculation numbers: the number first, the readable name kept
+    assert job_label(plain).startswith("3-opt · CCO — Optimised")
 
 
 def test_geometry_list_has_every_finished_structure_with_its_label(api, make_user):

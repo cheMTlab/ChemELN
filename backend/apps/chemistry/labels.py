@@ -125,7 +125,9 @@ def job_label(job) -> str:
     f, n = formula(job.result_xyz or job.input_xyz or "")
     q = int(o.get("charge") or 0)
     m = int(o.get("multiplicity") or 1)
-    parts = [f"{title} — {what(job)}"]
+    # the calculation number ("3-TS1", set by numbering.py) leads; the readable name follows
+    code = str(getattr(job, "code", "") or "")
+    parts = ([code] if code else []) + [f"{title} — {what(job)}"]
     if f:
         charge = "" if q == 0 else (f"{abs(q) if abs(q) > 1 else ''}{'+' if q > 0 else '-'}")
         parts.append(f"{f}{charge.translate(SUP)} ({n} atoms)" + (f", mult. {m}" if m > 1 else ""))
