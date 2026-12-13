@@ -58,11 +58,33 @@ def check_people(user, project, recipients, assignee) -> None:
         raise IdeaError(f"{assignee.display_name} does not work on this project.")
 
 
+def deciders(project) -> list:
+    """The people who approve the project's ideas: its PI(s), and the PostDocs and PhDs among
+    its members."""
+    from apps.orgs.models import Membership, Role
+
+    from .models import ProjectMember
+
+    pis = Membership.objects.filter(group=project.group, role=Role.PI).values_list(
+        "user_id", flat=True
+    )
+    members = ProjectMember.objects.filter(project=project).values_list("user_id", flat=True)
+    out = []
+    for m in Membership.objects.filter(group=project.group).select_related("user"):
+        if not m.user.is_active:
+            continue
+        if m.user_id in pis or (m.user_id in members and m.role in access.DECIDERS):
+            out.append(m.user)
+    return out
+
+
 def created(idea: Idea, actor) -> None:
     who = actor.display_name
     for_whom = list(idea.recipients.all())
     if idea.assignee_id and idea.assignee not in for_whom:
         for_whom.append(idea.assignee)
+    if not for_whom:  # proposed to the project: whoever approves ideas hears of it
+        for_whom = [p for p in deciders(idea.project) if p.pk != actor.pk]
     tell(
         idea,
         actor,
@@ -85,7 +107,7 @@ def move(idea: Idea, user, to: str, reason: str = "", outcome: str = "", assigne
     if assignee is not None and assignee.pk != idea.worker.pk:
         if to != S.ACCEPTED:
             raise IdeaError("Choose who does the work when accepting the idea.")
-        if not access.can_assign(user, assignee, idea.project):
+        if not access.can_assign_on_accept(user, assignee, idea):
             raise IdeaError(f"You cannot give work to {assignee.display_name}.")
         idea.assignee = assignee
     before = idea.status
@@ -97,6 +119,10 @@ def move(idea: Idea, user, to: str, reason: str = "", outcome: str = "", assigne
     if to in (S.DONE, S.FAILED):
         idea.outcome = outcome.strip()
     idea.save()
+    if to == S.ACCEPTED and not access.can_be_given_work(idea.worker, idea.project):
+        raise IdeaError(
+            f"{idea.worker.display_name} does not work on this project: choose who does it."
+        )
     if to == S.ACCEPTED and not idea.tasks.exists():
         from .integration import AcceptError, on_accept
 

@@ -2042,7 +2042,28 @@ paths:
       operationId: chem_ts_finder_reoptimise_create
       description: |-
         Optimise the reaction complex or the product complex again from a geometry the user
-        edited; the profile follows (the product's molecules are optimised again too).
+        edited, or replace it with one of the user's calculations (an opt + freq at the same level
+        is used as it is, anything else is optimised first); the profile follows (the product's
+        molecules are optimised again too).
+      parameters:
+      - in: path
+        name: finder
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - chem
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/chem/ts-finder/{finder}/stop/:
+    post:
+      operationId: chem_ts_finder_stop_create
+      description: 'Stop a TS search: every calculation of it still queued, waiting
+        or running.'
       parameters:
       - in: path
         name: finder
@@ -2786,6 +2807,41 @@ paths:
     post:
       operationId: compute_jobs_restore_create
       description: Out of the bin (with its workflow).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - compute-jobs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComputeJobRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ComputeJobRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ComputeJobRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputeJob'
+          description: ''
+  /api/compute-jobs/{id}/stop/:
+    post:
+      operationId: compute_jobs_stop_create
+      description: |-
+        Stop a queued or running calculation, and the later steps of its workflow that
+        wait for it.
       parameters:
       - in: path
         name: id
@@ -12376,8 +12432,10 @@ paths:
   /api/organizer/papers/:
     get:
       operationId: organizer_papers_list
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: query
         name: project
@@ -12398,8 +12456,10 @@ paths:
           description: ''
     post:
       operationId: organizer_papers_create
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: query
         name: project
@@ -12431,8 +12491,10 @@ paths:
   /api/organizer/papers/{id}/:
     get:
       operationId: organizer_papers_retrieve
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: path
         name: id
@@ -12458,8 +12520,10 @@ paths:
           description: ''
     put:
       operationId: organizer_papers_update
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: path
         name: id
@@ -12497,8 +12561,10 @@ paths:
           description: ''
     patch:
       operationId: organizer_papers_partial_update
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: path
         name: id
@@ -12535,8 +12601,10 @@ paths:
           description: ''
     delete:
       operationId: organizer_papers_destroy
-      description: 'Literature of the project, read / to read / key (no online lookup:
-        DOIs are links).'
+      description: |-
+        Literature of the project, read / to read / key. With external lookups on
+        (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+        Crossref; otherwise DOIs are links.
       parameters:
       - in: path
         name: id
@@ -12556,6 +12624,33 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/organizer/papers/lookup/:
+    get:
+      operationId: organizer_papers_lookup_retrieve
+      description: |-
+        Title, authors, journal and year of a DOI, from Crossref (only the DOI is sent).
+        503 when external lookups are off on this server, 404 when the DOI is unknown.
+      parameters:
+      - in: query
+        name: doi
+        schema:
+          type: string
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoiLookup'
+          description: ''
   /api/organizer/procedures/:
     get:
       operationId: organizer_procedures_list
@@ -12888,6 +12983,11 @@ paths:
           format: uuid
         description: A UUID string identifying this project.
         required: true
+      - in: query
+        name: idea
+        schema:
+          type: string
+        description: Whom you may give this idea to when approving it
       - in: query
         name: mine
         schema:
@@ -13703,6 +13803,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - name: page
         required: false
         in: query
@@ -13747,6 +13862,21 @@ paths:
           type: string
         description: A user id, or 'me'
       - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
+      - in: query
         name: project
         schema:
           type: string
@@ -13790,6 +13920,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -13828,6 +13973,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -13878,6 +14038,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -13927,6 +14102,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -13962,6 +14152,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -13999,6 +14204,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -14049,6 +14269,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -14099,6 +14334,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -14126,6 +14376,72 @@ paths:
               schema:
                 $ref: '#/components/schemas/Task'
           description: ''
+  /api/organizer/tasks/{id}/open/:
+    post:
+      operationId: organizer_tasks_open_create
+      description: |-
+        Open what the task's kind stands for, if not yet open: a planned experiment in the
+        lab book (Synthesis), a screening campaign (Screening), a calculation in the Studio
+        (Computation).
+      parameters:
+      - in: query
+        name: assignee
+        schema:
+          type: string
+        description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this task.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: One status, or several separated by commas
+      tags:
+      - organizer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskOpenRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TaskOpenRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TaskOpenRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+          description: ''
   /api/organizer/tasks/{id}/reagents/:
     get:
       operationId: organizer_tasks_reagents_list
@@ -14136,6 +14452,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -14185,6 +14516,21 @@ paths:
         schema:
           type: string
         description: A user id, or 'me'
+      - in: query
+        name: campaign
+        schema:
+          type: string
+        description: Tasks about this screening campaign
+      - in: query
+        name: compute_job
+        schema:
+          type: string
+        description: Tasks about this calculation
+      - in: query
+        name: experiment
+        schema:
+          type: string
+        description: Tasks about this experiment
       - in: path
         name: id
         schema:
@@ -19720,6 +20066,29 @@ components:
         * `random` - random
         * `center_points` - center_points
         * `ofat` - ofat
+    DoiLookup:
+      type: object
+      properties:
+        doi:
+          type: string
+        title:
+          type: string
+        authors:
+          type: string
+        journal:
+          type: string
+        year:
+          type: integer
+          nullable: true
+        url:
+          type: string
+      required:
+      - authors
+      - doi
+      - journal
+      - title
+      - url
+      - year
     DraftOrderRequest:
       type: object
       properties:
@@ -20935,6 +21304,7 @@ components:
     IdeaKindEnum:
       enum:
       - synthesis
+      - screening
       - computational
       - characterisation
       - analysis
@@ -20943,6 +21313,7 @@ components:
       type: string
       description: |-
         * `synthesis` - Synthesis
+        * `screening` - Screening
         * `computational` - Computational
         * `characterisation` - Characterisation
         * `analysis` - Analysis
@@ -27002,6 +27373,18 @@ components:
           type: string
           format: uuid
           nullable: true
+        open_linked:
+          type: boolean
+          writeOnly: true
+          default: true
+          description: 'On creation: open the experiment, campaign or calculation
+            of its kind'
+        smiles:
+          type: string
+          writeOnly: true
+          default: ''
+          description: 'On creation: the target structure (product of the experiment,
+            molecule of the calculation)'
         depends_on:
           type: array
           items:
@@ -29824,6 +30207,24 @@ components:
           allOf:
           - $ref: '#/components/schemas/CharRequest'
           readOnly: true
+        campaign:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        campaign_title:
+          type: string
+          readOnly: true
+          default: ''
+        campaign_status:
+          type: string
+          readOnly: true
+          default: ''
+        opens:
+          type: string
+          readOnly: true
+          description: 'What a task of this kind opens: experiment, campaign, calculation
+            or '''''
         status:
           allOf:
           - $ref: '#/components/schemas/TaskStatusEnum'
@@ -29847,6 +30248,9 @@ components:
       required:
       - assigned_by
       - assignee_name
+      - campaign
+      - campaign_status
+      - campaign_title
       - char_request
       - char_request_detail
       - compute_draft
@@ -29862,6 +30266,7 @@ components:
       - idea_title
       - kind_name
       - must_today
+      - opens
       - project
       - project_name
       - status
@@ -29872,6 +30277,11 @@ components:
         done:
           type: boolean
           default: true
+    TaskOpenRequest:
+      type: object
+      properties:
+        smiles:
+          type: string
     TaskRequest:
       type: object
       properties:
@@ -29908,6 +30318,18 @@ components:
           type: string
           format: uuid
           nullable: true
+        open_linked:
+          type: boolean
+          writeOnly: true
+          default: true
+          description: 'On creation: open the experiment, campaign or calculation
+            of its kind'
+        smiles:
+          type: string
+          writeOnly: true
+          default: ''
+          description: 'On creation: the target structure (product of the experiment,
+            molecule of the calculation)'
         depends_on:
           type: array
           items:

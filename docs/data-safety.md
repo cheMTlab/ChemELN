@@ -8,7 +8,7 @@ Features that contact outside services are **off by default** and switched on pe
 
 | Setting | What it enables |
 |---|---|
-| `CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS` | Look up compound data in PubChem by CAS number, name or structure |
+| `CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS` | Look up compound data in PubChem by CAS number, name or structure, and paper details in Crossref by DOI (only the DOI is sent) |
 | `CHEMTLAB_AI_PROVIDER` | Optional AI features. A local model (Ollama) keeps data on-site |
 
 ## Access control

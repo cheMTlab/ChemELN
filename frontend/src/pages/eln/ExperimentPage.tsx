@@ -58,6 +58,7 @@ import { DataFiles, Discussion, Products, RegisterProduct, Section, TextBlock } 
 import ReactionSteps, { compoundNumbers, stepLabels } from './Steps'
 import { Literature, TypeAndRating } from './Meta'
 import { ExperimentPreview } from '../../components/Previews'
+import { TasksAbout } from '../projects/Linked'
 
 const STATUS = [
   { value: 'planned', label: 'Planned' },
@@ -168,6 +169,7 @@ export default function ExperimentPage() {
             )}
           </Text>
           <TypeAndRating e={e} editable={canWrite && !locked} onUpdate={(b) => update.mutate(b)} />
+          {e.project && <TasksAbout experiment={e.id} />}
         </div>
         <Group gap="xs" wrap="wrap" className="ct-noprint" justify="flex-end" style={{ flex: '0 1 auto' }}>
           <Menu position="bottom-end" shadow="lg">

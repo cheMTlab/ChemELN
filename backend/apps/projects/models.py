@@ -117,6 +117,7 @@ class ProjectMember(BaseModel):
 
 class IdeaKind(models.TextChoices):
     SYNTHESIS = "synthesis", "Synthesis"
+    SCREENING = "screening", "Screening"
     COMPUTATIONAL = "computational", "Computational"
     CHARACTERISATION = "characterisation", "Characterisation"
     ANALYSIS = "analysis", "Analysis"
@@ -331,8 +332,8 @@ class TaskStatus(models.TextChoices):
 class Task(BaseModel):
     """A piece of work with a duration, for someone, in a project. Tasks feed the Daily work
     planner (phase 4). A task may come from an idea and point at what it is about: an
-    experiment, a calculation (first as a draft, launched on confirmation) or a
-    characterisation request; when that changes state, the task follows."""
+    experiment, a screening campaign, a calculation (a draft until it has a structure to
+    start from) or a characterisation request; when that changes state, the task follows."""
 
     project = models.ForeignKey("eln.Project", on_delete=models.CASCADE, related_name="tasks")
     title = models.CharField(max_length=200)
@@ -367,6 +368,13 @@ class Task(BaseModel):
     )
     compute_draft = models.JSONField(
         default=dict, blank=True, help_text="A calculation to launch: {kind, smiles, title}"
+    )
+    campaign = models.ForeignKey(
+        "screening.Campaign",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="tasks",
     )
     char_request = models.ForeignKey(
         CharacterisationRequest,

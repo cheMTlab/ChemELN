@@ -1,6 +1,6 @@
 /** Project tabs for organic chemists: synthetic route, substrate scope, literature,
  * milestones and samples sent out (docs/project-organizer.md §7). */
-import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, NumberInput, Progress, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from '@mantine/core'
+import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, Loader, NumberInput, Progress, Select, SimpleGrid, Stack, Table, Text, TextInput, Title } from '@mantine/core'
 import { IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom'
 
 import { api, del, patch, post } from '../../api/client'
 import type { OrganizerProject, Schemas } from '../../api/generated'
+import { useApp } from '../../components/context'
 import { fmtDate, notifyError } from '../../components/pickers'
 import { SmilesImage } from '../../components/SmilesImage'
 import { cleanDois } from './ideaRules'
@@ -15,6 +16,7 @@ import { cleanDois } from './ideaRules'
 type Route = Schemas['RouteNode']
 type Scope = Schemas['ScopeEntry']
 type Paper = Schemas['Paper']
+type DoiData = Schemas['DoiLookup']
 type Milestone = Schemas['Milestone']
 type Sample = Schemas['ExternalSample']
 type Collaborator = Schemas['Collaborator']
@@ -154,8 +156,29 @@ const PAPER_STATUS = [{ value: 'to_read', label: 'To read' }, { value: 'read', l
 export function LiteraturePanel({ project }: { project: OrganizerProject }) {
   const { rows, add, change, remove } = useRows<Paper>('papers', project)
   const write = project.my_access !== 'read'
+  const { config } = useApp()
   const [v, setV] = useState({ doi: '', title: '', authors: '', journal: '', year: '' as number | '' })
+  const [looked, setLooked] = useState('')
   const save = () => add.mutate({ ...v, doi: cleanDois([v.doi])[0] ?? '', year: v.year || null }, { onSuccess: () => setV({ doi: '', title: '', authors: '', journal: '', year: '' }) })
+  // with external lookups on, a DOI fills in the rest from Crossref (only the DOI is sent)
+  const lookup = useMutation({
+    mutationFn: (doi: string) => api<DoiData>(`/api/organizer/papers/lookup/?doi=${encodeURIComponent(doi)}`),
+    onSuccess: (d) =>
+      setV((now) => ({
+        ...now,
+        title: now.title || d.title,
+        authors: now.authors || d.authors,
+        journal: now.journal || d.journal,
+        year: now.year || (d.year ?? ''),
+      })),
+    onError: notifyError,
+  })
+  const fill = (raw: string) => {
+    const doi = cleanDois([raw])[0]
+    if (!config.external_lookups || !doi || doi === looked) return
+    setLooked(doi)
+    lookup.mutate(doi)
+  }
   const read = rows.filter((p) => p.status !== 'to_read').length
   return (
     <Stack>
@@ -183,14 +206,28 @@ export function LiteraturePanel({ project }: { project: OrganizerProject }) {
       {write && (
         <Card padding="md">
           <Group align="end" wrap="wrap">
-            <TextInput label="DOI" placeholder="10.1021/…" w={200} value={v.doi} onChange={(e) => setV({ ...v, doi: e.currentTarget.value })} />
+            <TextInput
+              label="DOI"
+              placeholder="10.1021/…"
+              w={220}
+              value={v.doi}
+              rightSection={lookup.isPending ? <Loader size="xs" /> : null}
+              onChange={(e) => setV({ ...v, doi: e.currentTarget.value })}
+              onBlur={(e) => fill(e.currentTarget.value)}
+              onPaste={(e) => fill(e.clipboardData.getData('text'))}
+              onKeyDown={(e) => e.key === 'Enter' && fill(e.currentTarget.value)}
+            />
             <TextInput label="Title" style={{ flex: 1, minWidth: 200 }} value={v.title} onChange={(e) => setV({ ...v, title: e.currentTarget.value })} />
             <TextInput label="Authors" w={160} value={v.authors} onChange={(e) => setV({ ...v, authors: e.currentTarget.value })} />
             <TextInput label="Journal" w={140} value={v.journal} onChange={(e) => setV({ ...v, journal: e.currentTarget.value })} />
             <NumberInput label="Year" w={90} value={v.year} onChange={(n) => setV({ ...v, year: n === '' ? '' : Number(n) })} />
             <Button onClick={save} disabled={!v.doi.trim() && !v.title.trim()}>Add</Button>
           </Group>
-          <Text size="xs" c="dimmed" mt={6}>Details are typed in: CheMTlab does not look DOIs up online.</Text>
+          <Text size="xs" c="dimmed" mt={6}>
+            {config.external_lookups
+              ? 'Paste a DOI: title, authors, journal and year are filled in from Crossref (only the DOI is sent).'
+              : 'Details are typed in: looking DOIs up online is off on this server (an administrator turns it on with CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS).'}
+          </Text>
         </Card>
       )}
     </Stack>
