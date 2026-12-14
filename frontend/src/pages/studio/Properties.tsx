@@ -16,6 +16,7 @@ import { type Locked, lockedBody } from './locked'
 import { Refs } from './Refs'
 import { GXTB_REFS, xtbRefs } from './refsFor'
 import RefineDft from './RefineDft'
+import { BDE_ENERGY } from './energy'
 import { ExcitedOptPanel } from './ExcitedOpt'
 
 const MONO = 'ui-monospace, Menlo, monospace'
@@ -63,7 +64,7 @@ export function BdeResults({ workflow }: { workflow: string }) {
       {weakest && done.length > 1 && <Text size="sm">Weakest: <b>{weakest.bond}</b> ({weakest.dH!.toFixed(1)} kcal/mol): the preferred site for H-atom abstraction or homolysis.</Text>}
       {d.failed.length > 0 && <Alert color="red" p="xs">{d.failed.join('; ')}</Alert>}
       <Text size="10px" c="dimmed">kcal/mol, gas phase, 1 atm, {d.temperature} K. Radicals are spin-polarised doublets, each optimised with frequencies. GFN2-xTB BDEs carry systematic errors of several kcal/mol: compare bonds within a molecule or a series, and refine key values with DFT.</Text>
-      <RefineDft workflow={workflow} ready={d.complete} />
+      <RefineDft workflow={workflow} ready={d.complete} energyScope={BDE_ENERGY} />
     </Stack>
   )
 }

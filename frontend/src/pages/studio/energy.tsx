@@ -18,23 +18,29 @@ export type EnergyChoice = { kind: EnergyKind; qh: boolean }
 const KEY = 'chemtlab.energy'
 const EVENT = 'chemtlab-energy'
 
-function read(): EnergyChoice {
+/** A property with its own convention keeps its own remembered choice: BDEs are quoted as ΔH. */
+export type EnergyScope = { key: string; initial: EnergyChoice }
+export const BDE_ENERGY: EnergyScope = { key: 'bde', initial: { kind: 'h', qh: true } }
+
+function read(scope?: EnergyScope): EnergyChoice {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? '')
+    const v = JSON.parse(localStorage.getItem(scope ? `${KEY}.${scope.key}` : KEY) ?? '')
     if (['e', 'zpe', 'h', 'g'].includes(v.kind)) return { kind: v.kind, qh: v.qh !== false }
   } catch { /* first visit */ }
-  return { kind: 'g', qh: true }
+  return scope?.initial ?? { kind: 'g', qh: true }
 }
 
-export function useEnergyChoice(): [EnergyChoice, (c: EnergyChoice) => void] {
-  const [c, setC] = useState(read)
+export function useEnergyChoice(scope?: EnergyScope): [EnergyChoice, (c: EnergyChoice) => void] {
+  const [c, setC] = useState(() => read(scope))
+  const key = scope?.key
   useEffect(() => {
-    const on = () => setC(read())
+    const on = () => setC(read(scope))
     window.addEventListener(EVENT, on)
     return () => window.removeEventListener(EVENT, on)
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
   const set = (v: EnergyChoice) => {
-    localStorage.setItem(KEY, JSON.stringify(v))
+    localStorage.setItem(scope ? `${KEY}.${scope.key}` : KEY, JSON.stringify(v))
     setC(v)
     window.dispatchEvent(new Event(EVENT))
   }

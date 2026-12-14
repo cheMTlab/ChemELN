@@ -9,7 +9,7 @@ import { type DragEvent, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import ExportMenu from '../../components/ExportMenu'
 import { BASES, COMPOSITE, type DftOptions, METHODS, type Program } from './dft'
-import { type EnergyChoice, EnergyChooser, SYMBOL, useEnergyChoice } from './energy'
+import { type EnergyChoice, EnergyChooser, type EnergyScope, SYMBOL, useEnergyChoice } from './energy'
 import { barScale, comparisonTable, energyQuery, refineEnergyLabel, outExt, readme, type RefineInfo, refineInputs, type RefineValue, runScripts, TASK_LABEL, unavailable } from './refine'
 import { Refs } from './Refs'
 import { dftRefs, QH_REFS } from './refsFor'
@@ -20,10 +20,11 @@ const ORIGINAL = '#257de0' // categorical slot 1
 const DFT = '#f47230' // categorical slot 2
 const SOLVENTS = ['', 'water', 'methanol', 'ethanol', 'acetonitrile', 'dmso', 'dmf', 'thf', 'dichloromethane', 'chloroform', 'toluene', 'benzene', 'acetone', 'hexane']
 
-export default function RefineDft({ workflow, mechanism, ready = true }: { workflow?: string; mechanism?: string; ready?: boolean }) {
+export default function RefineDft({ workflow, mechanism, ready = true, energyScope }: { workflow?: string; mechanism?: string; ready?: boolean; energyScope?: EnergyScope }) {
   const [open, setOpen] = useState(false)
-  // the Studio's energy choice (ΔE, ΔE+ZPE, ΔH, ΔG; quasi-harmonic or not), for both levels
-  const [energy, setEnergy] = useEnergyChoice()
+  // the Studio's energy choice (ΔE, ΔE+ZPE, ΔH, ΔG; quasi-harmonic or not), for both levels;
+  // a property with its own convention (BDE: ΔH) passes its own scope
+  const [energy, setEnergy] = useEnergyChoice(energyScope)
   const query = `${workflow ? `workflow=${workflow}` : `mechanism=${mechanism}`}&${energyQuery(energy)}`
   const q = useQuery({
     queryKey: ['refine-dft', query, ready],
