@@ -104,8 +104,8 @@ def _val(key, label, value, unit, digits=2) -> dict:
     }
 
 
-def _need(en, keys, what="g"):
-    return all(en.get(k) and en[k].get(what) is not None for k in keys)
+def _have(x: dict, keys) -> bool:
+    return all(k is not None and x.get(k) is not None for k in keys)
 
 
 def redox(jobs: dict) -> Recipe:
@@ -120,20 +120,21 @@ def redox(jobs: dict) -> Recipe:
     sp = [_sp(jobs[r], r, names[r]) for r in names if r in jobs]
     method = _opts(jobs["ground"]).get("method") or "gfn2"
 
-    def f(en, ctx):
+    def f(x, ctx):
         shift = IPEA_SHIFT.get(method, 0.0) if ctx["xtb"] else 0.0
-        g = {k: v["g"] for k, v in en.items() if v.get("g") is not None}
-        out = []
+        sym = ctx["sym"]
         e_ox = e_red = e_t = None
-        if "ground" in g and "cation" in g:
-            e_ox = (g["cation"] - g["ground"]) * EV - shift - SCE_ABS
-        if "ground" in g and "anion" in g:
-            e_red = -(g["anion"] - g["ground"]) * EV - shift - SCE_ABS
-        if "ground" in g and "triplet" in g:
-            e_t = (g["triplet"] - g["ground"]) * EV
-        out.append(_val("e_ox", "E(M•+/M), V vs SCE", e_ox, "V"))
-        out.append(_val("e_red", "E(M/M•−), V vs SCE", e_red, "V"))
-        out.append(_val("e_t", "Triplet energy E_T", e_t, "eV"))
+        if _have(x, ["ground", "cation"]):
+            e_ox = (x["cation"] - x["ground"]) * EV - shift - SCE_ABS
+        if _have(x, ["ground", "anion"]):
+            e_red = -(x["anion"] - x["ground"]) * EV - shift - SCE_ABS
+        if _have(x, ["ground", "triplet"]):
+            e_t = (x["triplet"] - x["ground"]) * EV
+        out = [
+            _val("e_ox", f"E(M•+/M), V vs SCE, from {sym}", e_ox, "V"),
+            _val("e_red", f"E(M/M•−), V vs SCE, from {sym}", e_red, "V"),
+            _val("e_t", f"Triplet energy E_T ({sym})", e_t, "eV"),
+        ]
         if e_ox is not None and e_t is not None:
             out.append(_val("e_ox_excited", "E(M•+/M*), V vs SCE", e_ox - e_t, "V"))
         if e_red is not None and e_t is not None:
@@ -145,7 +146,7 @@ def redox(jobs: dict) -> Recipe:
         "Redox potentials and triplet energy",
         sp,
         f,
-        note="xtb values include GFN2-xTB's IP/EA shift; DFT values use none (ΔG − 4.68 V).",
+        note="xtb values include GFN2-xTB's IP/EA shift; DFT values use none (Δ − 4.68 V).",
     )
 
 
@@ -161,17 +162,19 @@ def bde(jobs_list: list) -> Recipe:
         sp.append(_sp(j, keys[fk], label, "sp" if n_atoms == 1 else "optfreq", conc="1atm"))
     bonds = _opts(parent).get("bonds", [])
 
-    def f(en, ctx):
+    def f(x, ctx):
         out = []
         for b in bonds:
-            ks = ["parent", *(keys.get(x) for x in b["fragments"])]
+            ks = ["parent", *(keys.get(k) for k in b["fragments"])]
             v = None
-            if None not in ks and _need(en, ks, "h"):
-                v = (sum(en[k]["h"] for k in ks[1:]) - en["parent"]["h"]) * KCAL
-            out.append(_val(f"bde-{b['label']}", f"BDE {b['label']} (ΔH, 298 K)", v, "kcal/mol", 1))
+            if _have(x, ks):
+                v = (sum(x[k] for k in ks[1:]) - x["parent"]) * KCAL
+            out.append(
+                _val(f"bde-{b['label']}", f"BDE {b['label']} ({ctx['sym']})", v, "kcal/mol", 1)
+            )
         return out
 
-    return Recipe("bde", "Bond dissociation enthalpies", sp, f, note="Gas phase, 1 atm.")
+    return Recipe("bde", "Bond dissociation energies", sp, f, note="Gas phase, 1 atm.")
 
 
 def pka(jobs: dict) -> Recipe:
@@ -185,23 +188,16 @@ def pka(jobs: dict) -> Recipe:
         "ref_x": f"reference base {site.get('ref_base', '')}".strip(),
     }
     sp = [_sp(jobs[r], r.replace("_", "-"), names[r]) for r in names if r in jobs]
-    short = {"pka_hx": "hx", "pka_x": "x", "ref_hx": "ref_hx", "ref_x": "ref_x"}
+    short = {"pka-hx": "hx", "pka-x": "x", "ref-hx": "ref_hx", "ref-x": "ref_x"}
 
-    def f(en, ctx):
-        g = {
-            short[r]: en[r.replace("_", "-")]["g"]
-            for r in short
-            if _need(en, [r.replace("_", "-")])
-        }
+    def f(x, ctx):
+        g = {short[k]: x[k] for k in short if x.get(k) is not None}
         v = None
         if len(g) == 4 and site.get("ref_pka") is not None:
             v = descriptors.pka_from(g, site["ref_pka"])
         scale = "DMSO" if site.get("ch") else "water"
-        return [
-            _val(
-                "pka", f"pKa ({scale}, isodesmic vs {site.get('ref_acid', 'reference')})", v, "", 1
-            )
-        ]
+        ref = site.get("ref_acid", "reference")
+        return [_val("pka", f"pKa ({scale}, isodesmic vs {ref}, from {ctx['sym']})", v, "", 1)]
 
     return Recipe("pka", "pKa (isodesmic)", sp, f)
 
@@ -209,13 +205,9 @@ def pka(jobs: dict) -> Recipe:
 def excited(jobs: dict) -> Recipe:
     sp = [_sp(jobs["s0"], "s0", "ground state S₀"), _sp(jobs["t1"], "t1", "lowest triplet T₁")]
 
-    def f(en, ctx):
-        e = (en["t1"]["e"] - en["s0"]["e"]) * EV if _need(en, ["s0", "t1"], "e") else None
-        g = (en["t1"]["g"] - en["s0"]["g"]) * EV if _need(en, ["s0", "t1"]) else None
-        return [
-            _val("e_t", "S₀→T₁ adiabatic (electronic)", e, "eV"),
-            _val("e_t_free", "S₀→T₁ (free energy)", g, "eV"),
-        ]
+    def f(x, ctx):
+        v = (x["t1"] - x["s0"]) * EV if _have(x, ["s0", "t1"]) else None
+        return [_val("e_t", f"S₀→T₁ adiabatic ({ctx['sym']})", v, "eV")]
 
     return Recipe("excited", "Triplet energy", sp, f)
 
@@ -228,23 +220,24 @@ def excited_opt(jobs: dict) -> Recipe:
     }
     sp = [_sp(jobs[r], k, label, task) for r, (k, label, task) in names.items() if r in jobs]
 
-    def f(en, ctx):
+    def f(x, ctx):
         def d(a):
-            return (en[a]["e"] - en["s0"]["e"]) * EV if _need(en, ["s0", a], "e") else None
+            return (x[a] - x["s0"]) * EV if _have(x, ["s0", a]) else None
 
         s1, t1 = d("s1"), d("t1")
-        out = [_val("s1", "S₀→S₁ adiabatic", s1, "eV"), _val("t1", "S₀→T₁ adiabatic", t1, "eV")]
-        out.append(
-            _val("dest", "ΔE(S₁−T₁)", s1 - t1 if s1 is not None and t1 is not None else None, "eV")
-        )
-        return out
+        sym = ctx["sym"]
+        return [
+            _val("s1", f"S₀→S₁ adiabatic ({sym})", s1, "eV"),
+            _val("t1", f"S₀→T₁ adiabatic ({sym})", t1, "eV"),
+            _val("dest", "S₁−T₁ gap", s1 - t1 if s1 is not None and t1 is not None else None, "eV"),
+        ]
 
     return Recipe(
         "excited_opt",
         "S₁ and T₁ minima (adiabatic energies)",
         sp,
         f,
-        note="Electronic energies at each state's own minimum (no zero-point energy).",
+        note="The minima come without frequencies: only ΔE is available unless you add them.",
     )
 
 
@@ -261,24 +254,16 @@ def barrier(jobs_list: list) -> Recipe:
         else:
             sp.append(_sp(j, f"gs-{n}", f"ground state{frame}"))
 
-    def f(en, ctx):
-        def low(prefix, what):
-            v = [x[what] for k, x in en.items() if k.startswith(prefix) and x.get(what) is not None]
+    def f(x, ctx):
+        def low(prefix):
+            v = [e for k, e in x.items() if k.startswith(prefix) and e is not None]
             return min(v) if v else None
 
-        out = []
-        for what, label in (("e", "ΔE‡"), ("g", "ΔG‡ (quasi-harmonic)")):
-            ts, gs = low("ts", what), low("gs", what)
-            out.append(
-                _val(
-                    f"d{what}",
-                    label,
-                    (ts - gs) * KCAL if ts is not None and gs is not None else None,
-                    "kcal/mol",
-                    1,
-                )
-            )
-        return out
+        ts, gs = low("ts"), low("gs")
+        v = (ts - gs) * KCAL if ts is not None and gs is not None else None
+        return [
+            _val("barrier", f"{ctx['sym']}‡ (lowest TS − lowest ground state)", v, "kcal/mol", 1)
+        ]
 
     return Recipe("barrier", "Barrier", sp, f)
 
@@ -296,27 +281,20 @@ def profile(mech, jobs: dict) -> Recipe:
             label = s.get("label") or k
             if len(s["terms"]) > 1:
                 label += f" ({j.title or ''})"
-            sp.append(
-                _sp(
-                    j,
-                    k,
-                    label,
-                    "ts" if ts else "optfreq",
-                )
-            )
+            sp.append(_sp(j, k, label, "ts" if ts else "optfreq"))
     levels = mech.data.get("species", [])
 
-    def f(en, ctx):
+    def f(x, ctx):
         vals = []
         for s in levels:
             ks = [(key_of.get(str(t["job"])), float(t.get("coef", 1))) for t in s.get("terms", [])]
-            ok = ks and all(k and en.get(k) and en[k].get("g") is not None for k, _c in ks)
-            vals.append(sum(c * en[k]["g"] for k, c in ks) if ok else None)
+            ok = ks and _have(x, [k for k, _c in ks])
+            vals.append(sum(c * x[k] for k, c in ks) if ok else None)
         ref = next((v for v in vals if v is not None), None)
         return [
             _val(
                 f"lvl-{i}",
-                f"{s.get('label') or i + 1}: ΔG",
+                f"{s.get('label') or i + 1}: {ctx['sym']}",
                 (v - ref) * KCAL if v is not None and ref is not None else None,
                 "kcal/mol",
                 1,
@@ -325,7 +303,7 @@ def profile(mech, jobs: dict) -> Recipe:
         ]
 
     return Recipe(
-        "profile", f"Energy profile: {mech.title}", sp, f, note="ΔG relative to the first level."
+        "profile", f"Energy profile: {mech.title}", sp, f, note="Relative to the first level."
     )
 
 
@@ -362,6 +340,39 @@ def _th(xyz, freqs, e, mult, ctx, conc):
     )
 
 
+KINDS = ("e", "zpe", "h", "g")
+SYMBOL = {"e": "ΔE", "zpe": "ΔE+ZPE", "h": "ΔH", "g": "ΔG"}
+
+
+def _full(e: float, th: dict | None) -> dict:
+    """Every energy of one species (Eh): E, E+ZPE, H and G, harmonic and quasi-harmonic."""
+    out = {"e": e, "zpe": None, "h": None, "h_rrho": None, "g": None, "g_rrho": None}
+    if th:
+        out.update(
+            zpe=th["e_elec"] + th["zpe"],
+            h=th["h_qh"],
+            h_rrho=th["h"],
+            g=th["g_qh"],
+            g_rrho=th["g"],
+        )
+    return out
+
+
+def pick(en: dict, kind: str, qh: bool) -> dict:
+    """The chosen energy of every species: key → Eh (None without frequencies)."""
+    field = {"e": "e", "zpe": "zpe", "h": "h" if qh else "h_rrho", "g": "g" if qh else "g_rrho"}
+    return {k: v.get(field[kind]) for k, v in en.items()}
+
+
+def availability(recipe: Recipe, en: dict) -> dict:
+    """Which energies every species of this level has: ΔE always; ΔE+ZPE, ΔH and ΔG only when
+    every species with an energy has frequencies (else the reason)."""
+    bare = [s.label for s in recipe.species if s.key in en and en[s.key].get("g") is None]
+    ok = not bare
+    why = "" if ok else "No frequencies for " + ", ".join(bare) + ": only ΔE."
+    return {"e": True, "zpe": ok, "h": ok, "g": ok, "reason": why}
+
+
 def original_energies(recipe: Recipe, ctx: dict) -> dict:
     from .studio_views import _job_thermo
 
@@ -370,13 +381,13 @@ def original_energies(recipe: Recipe, ctx: dict) -> dict:
         j = s.job
         if j.status != "done" or j.energy_eh is None:
             continue
-        th = _job_thermo(j, ctx["T"], ctx["cutoff"], s.conc)
-        out[s.key] = {
-            "e": j.energy_eh,
-            "g": th["g_qh"] if th else None,
-            "h": th["h_qh"] if th else None,
-        }
+        out[s.key] = _full(j.energy_eh, _job_thermo(j, ctx["T"], ctx["cutoff"], s.conc))
     return out
+
+
+def values(recipe: Recipe, en: dict, ctx: dict, xtb: bool) -> list[dict]:
+    x = pick(en, ctx["kind"], ctx["qh"])
+    return recipe.formula(x, {**ctx, "xtb": xtb, "sym": SYMBOL[ctx["kind"]]})
 
 
 def _name_match(name: str, sp: Species, n: int) -> bool:
@@ -459,18 +470,26 @@ def dft_energies(recipe: Recipe, got: dict, ctx: dict) -> tuple[dict, dict]:
         )
         main = sp_only or freq or ps[-1]
         e = main["e_elec"]
-        en = {"e": e, "g": None, "h": None}
+        en = _full(e, None)
         src = freq or (ps[-1] if s.task == "sp" else None)
         if src is not None and (src["has_freq"] or src.get("natoms") == 1):
-            th = _th(
-                src["xyz"], [f for f in src.get("freqs", [])], src["e_elec"], s.mult, ctx, s.conc
+            th = _th(src["xyz"], list(src.get("freqs", [])), src["e_elec"], s.mult, ctx, s.conc)
+            # the thermal corrections of the frequency job, on the chosen electronic energy
+            shift = e - src["e_elec"]
+            en = _full(
+                e,
+                {
+                    **th,
+                    "e_elec": th["e_elec"] + shift,
+                    "h_qh": th["h_qh"] + shift,
+                    "h": th["h"] + shift,
+                    "g_qh": th["g_qh"] + shift,
+                    "g": th["g"] + shift,
+                },
             )
-            en["g"] = e + (th["g_qh"] - src["e_elec"])
-            en["h"] = e + (th["h_qh"] - src["e_elec"])
         out[s.key] = en
         info[s.key] = {
-            "e": e,
-            "g": en["g"],
+            "has_freq": en["g"] is not None,
             "program": main["program"],
             "route": main.get("route", "")[:120],
             "single_point_on_top": sp_only is not None and freq is not None,
@@ -481,17 +500,28 @@ def dft_energies(recipe: Recipe, got: dict, ctx: dict) -> tuple[dict, dict]:
 def compare(recipe: Recipe, outputs: list[tuple[str, str]], ctx: dict) -> dict:
     rows, got = match(recipe, outputs)
     dft, info = dft_energies(recipe, got, ctx)
-    xtb_vals = recipe.formula(original_energies(recipe, ctx), {**ctx, "xtb": True})
-    dft_vals = recipe.formula(dft, {**ctx, "xtb": False})
-    values = [
-        {**a, "original": a["value"], "dft": b["value"]}
-        for a, b in zip(xtb_vals, dft_vals, strict=True)
+    orig = original_energies(recipe, ctx)
+    vals = [
+        {**{k: v for k, v in a.items() if k != "value"}, "original": a["value"], "dft": b["value"]}
+        for a, b in zip(
+            values(recipe, orig, ctx, True), values(recipe, dft, ctx, False), strict=True
+        )
     ]
-    for v in values:
-        v.pop("value", None)
     return {
         "files": rows,
-        "species": info,
-        "values": values,
+        "species_dft": info,
+        "values": vals,
+        "energies": used(recipe, orig, dft, ctx),
+        "available": {"original": availability(recipe, orig), "dft": availability(recipe, dft)},
         "missing": [s.label for s in recipe.species if s.key not in dft],
     }
+
+
+def used(recipe: Recipe, orig: dict, dft: dict | None, ctx: dict) -> list[dict]:
+    """The energy behind every number: each species' chosen energy at both levels (Eh)."""
+    xo = pick(orig, ctx["kind"], ctx["qh"])
+    xd = pick(dft, ctx["kind"], ctx["qh"]) if dft is not None else {}
+    return [
+        {"key": s.key, "label": s.label, "original": xo.get(s.key), "dft": xd.get(s.key)}
+        for s in recipe.species
+    ]

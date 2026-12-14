@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { type DftOptions, dftInput } from './dft'
-import { barScale, readme, type RefineInfo, refineInputs, type RefineSpecies, runScripts } from './refine'
+import { barScale, comparisonTable, energyQuery, readme, type RefineInfo, refineInputs, type RefineSpecies, runScripts, unavailable } from './refine'
 import { crc32, zip } from './zip'
 
 const XYZ = '4\nformaldehyde\nC 0 0 0\nO 1.21 0 0\nH -0.55 0.94 0\nH -0.55 -0.94 0\n'
@@ -59,5 +59,35 @@ describe('zip', () => {
     const dir = dv.getUint32(end + 16, true)
     expect(dv.getUint32(dir, true)).toBe(0x02014b50)
     expect(new TextDecoder().decode(z.slice(30, 35))).toBe('a.inp')
+  })
+})
+
+describe('Refine with DFT energy choice', () => {
+  const all = { e: true, zpe: true, h: true, g: true, reason: '' }
+  const info = (dft = all, original = all): RefineInfo => ({
+    property: 'redox', title: 'Redox', note: '', original: 'GFN2-xTB', temperature: 298.15, species: [],
+    values: [{ key: 'e_ox', label: 'E(M•+/M), V vs SCE, from ΔG', unit: 'V', original: 1.2, dft: 1.5 }],
+    energies: [{ key: 'ground', label: 'the molecule', original: -11.4, dft: -114.45 }],
+    available: { original, dft },
+  })
+
+  it('sends the Studio choice for both levels', () => {
+    expect(energyQuery({ kind: 'g', qh: true })).toBe('energy=g&qh=1')
+    expect(energyQuery({ kind: 'h', qh: false })).toBe('energy=h&qh=0')
+  })
+
+  it('greys out what a level without frequencies cannot give, and says why', () => {
+    expect(unavailable(info()).kinds).toEqual([])
+    const off = unavailable(info({ e: true, zpe: false, h: false, g: false, reason: 'No frequencies for S₁: only ΔE.' }))
+    expect(off.kinds).toEqual(['zpe', 'h', 'g'])
+    expect(off.reason).toBe('DFT: No frequencies for S₁: only ΔE.')
+  })
+
+  it('exports the comparison and the energies used, labelled with the choice', () => {
+    const rows = comparisonTable(info(), { kind: 'g', qh: false })
+    expect(rows[1]).toEqual(['E(M•+/M), V vs SCE, from ΔG', 'V', 1.2, 1.5, 'ΔG (harmonic RRHO, 298.15 K, 1 mol/L)'])
+    expect(rows.at(-1)).toEqual(['the molecule', 'ΔG (harmonic RRHO, 298.15 K, 1 mol/L)', -11.4, -114.45])
+    expect(comparisonTable({ ...info(), concentration: '1atm', cutoff: 100 }, { kind: 'g', qh: true })[1][4]).toBe('ΔG (quasi-harmonic, cutoff 100 cm⁻¹, 298.15 K, 1 atm)')
+    expect(comparisonTable(info(), { kind: 'e', qh: true })[1][4]).toBe('ΔE (electronic)')
   })
 })

@@ -1,5 +1,6 @@
 /** Refine with DFT: the inputs a property needs, one per species, and the run scripts. */
 import { type DftOptions, dftInput, type Task } from './dft'
+import { type EnergyChoice, type EnergyKind, SYMBOL } from './energy'
 
 export type RefineSpecies = {
   key: string; label: string; task: Task; charge: number; mult: number; solvent: string
@@ -7,10 +8,53 @@ export type RefineSpecies = {
 }
 export type RefineValue = { key: string; label: string; unit: string; value?: number | null; original?: number | null; dft?: number | null }
 export type RefineFile = { file: string; species?: string; label?: string; by?: string; error?: string; warning?: string; program?: string; route?: string; imaginary?: number }
+/** Which energies a level has: ΔE always, the others only with frequencies for every species. */
+export type RefineAvailable = Record<EnergyKind, boolean> & { reason: string }
+/** The energy behind every number: each species' chosen energy (Eh) at both levels. */
+export type RefineEnergy = { key: string; label: string; original: number | null; dft: number | null }
 export type RefineInfo = {
   property: string; title: string; note: string; original: string; temperature: number
+  cutoff?: number; concentration?: string; energy?: EnergyKind; qh?: boolean
   species: RefineSpecies[]; values: RefineValue[]
+  energies?: RefineEnergy[]; available?: { original: RefineAvailable; dft?: RefineAvailable }
   files?: RefineFile[]; missing?: string[]
+}
+
+/** The Studio's energy choice as the refine endpoint's query: both levels use it. */
+export const energyQuery = (c: EnergyChoice) => `energy=${c.kind}&qh=${c.qh ? 1 : 0}`
+
+/** Kinds a level can't give (no frequencies somewhere), with the reason, for the chooser. */
+export function unavailable(info: RefineInfo | undefined): { kinds: EnergyKind[]; reason: string } {
+  const kinds = new Set<EnergyKind>()
+  const why: string[] = []
+  for (const [who, a] of [['original', info?.available?.original], ['DFT', info?.available?.dft]] as const) {
+    if (!a) continue
+    const off = (['zpe', 'h', 'g'] as EnergyKind[]).filter((k) => !a[k])
+    off.forEach((k) => kinds.add(k))
+    if (off.length && a.reason) why.push(`${who === 'original' ? info?.original ?? 'original' : 'DFT'}: ${a.reason}`)
+  }
+  return { kinds: [...kinds], reason: why.join(' ') }
+}
+
+/** Which energy both levels use, with this property's temperature, standard state and cutoff. */
+export function refineEnergyLabel(c: EnergyChoice, info: Pick<RefineInfo, 'temperature' | 'concentration' | 'cutoff'>): string {
+  if (c.kind === 'e') return 'ΔE (electronic)'
+  if (c.kind === 'zpe') return 'ΔE + ZPE (0 K)'
+  const how = c.qh ? `quasi-harmonic, cutoff ${info.cutoff ?? 100} cm⁻¹` : 'harmonic RRHO'
+  const state = info.concentration === '1atm' ? '1 atm' : '1 mol/L'
+  return `${SYMBOL[c.kind]} (${how}, ${info.temperature} K${c.kind === 'g' ? `, ${state}` : ''})`
+}
+
+/** The comparison as a table, following the energy choice: the values, then the energies used. */
+export function comparisonTable(info: RefineInfo, c: EnergyChoice): unknown[][] {
+  const what = refineEnergyLabel(c, info)
+  return [
+    ['property', 'unit', `${info.original}`, 'DFT', 'energy'],
+    ...info.values.map((v) => [v.label, v.unit, v.original ?? v.value ?? null, v.dft ?? null, what]),
+    [],
+    ['species', 'energy (Eh)', info.original, 'DFT'],
+    ...(info.energies ?? []).map((e) => [e.label, what, e.original, e.dft]),
+  ]
 }
 
 export const TASK_LABEL: Record<string, string> = {

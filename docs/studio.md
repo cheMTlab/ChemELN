@@ -337,7 +337,7 @@ The run started planar, so both excited minima stayed planar; the real ones are 
 ## Refine with DFT (every property)
 Every computed property has a **Refine with DFT** panel under its result:
 - redox potentials and triplet energy
-- bond dissociation enthalpies
+- bond dissociation energies
 - pKa, including C–H pKa
 - triplet energies and S₁/T₁ minima
 - barriers from a scan study
@@ -362,19 +362,25 @@ The panel does three things:
 
    Each file shows what it was matched to, and warns when it is not a minimum, is a TS without exactly one imaginary frequency, ended abnormally, or moved far from the original geometry. A file that fits no species is reported and not used. You can add a single point at a higher level (DLPNO-CCSD(T), a double hybrid) next to its Opt + Freq output: its electronic energy is used, with the thermal correction from the frequencies.
 3. **Comparison.** The property is recomputed with the same formula from the DFT energies and shown next to the original method's value, with the difference and a small bar chart for each value.
-   - G and H at both levels come from CheMTlab's own quasi-harmonic thermochemistry (as for xtb) at the same temperature and standard state. Only the electronic structure differs. On the ORCA test file, this G agrees with ORCA's own to within 0.5 kcal/mol.
+   - **Which energy.** The comparison uses the Studio's energy choice, the same selector and setting as the energy profiles:
+     - ΔE (electronic), ΔE + ZPE, ΔH or ΔG;
+     - for ΔH and ΔG, the GoodVibes quasi-harmonic correction on or off (Grimme qRRHO entropy, Head-Gordon enthalpy, 100 cm⁻¹ cutoff).
+
+     The choice applies to both levels, so the comparison is like for like: a redox potential, BDE, pKa, barrier or profile level from ΔG at xtb is compared with the same from ΔG at DFT. Each value's label says which energy it comes from. **Show the energies used** lists, for every species, the energy (Eh) behind the numbers at each level. The chart and the CSV/image export follow the choice.
+   - **Without frequencies.** ΔE + ZPE, ΔH and ΔG need frequencies for every species, at that level. Where some are missing they are greyed out, with the species named. Examples: the S₁/T₁ minima (optimisations without frequencies), a TD-DFT optimisation of S₁, or an output from an Opt without Freq. ΔE is always available.
+   - H, G and the ZPE at both levels come from CheMTlab's own thermochemistry (as for xtb) at the same temperature, cutoff and standard state. Only the electronic structure differs. On the ORCA test file, this G agrees with ORCA's own to within 0.5 kcal/mol.
    - One method-specific term differs: xtb redox potentials include GFN2-xTB's IP/EA shift, and DFT potentials do not (ΔG − 4.68 V vs SCE).
 
 **One mechanism for every property (for developers).** `backend/apps/chemistry/refine.py`: a property is a *recipe*, made of three parts:
 - the **species** it needs, each with charge, multiplicity, solvent, the calculation it came from and the DFT job it needs;
-- a **formula**: a function of the species' energies (electronic `e`, and `h` and `g` where there are frequencies) that returns the values;
+- a **formula**: a function of each species' chosen energy (Eh; ΔE, ΔE + ZPE, ΔH or ΔG, harmonic or quasi-harmonic, picked by `refine.pick` from the query's `energy` and `qh`) that returns the values. The formula never sees which energy it got, so every property follows the choice;
 - a flag in the formula's context for terms that apply only to the original method.
 
 `recipe_for` recognises a calculation by the roles of its jobs. Energy profiles are read from their Mechanism, so profiles from the TS finder need no change of their own. A new property gets inputs, matching, parsing and the comparison by adding one recipe. Outputs are read by `dftout.py`:
 - **ORCA:** the last FINAL SINGLE POINT ENERGY, frequencies, last geometry, charge and multiplicity from the input echo, solvent.
 - **Gaussian:** the last SCF Done (EUMP2 for double hybrids, the TD-DFT total energy for an excited-state optimisation), frequencies, last orientation, the route section.
 
-The tests use trimmed ORCA 6 and Gaussian 16 outputs, which keep the lines CheMTlab reads in each program's own layout (`tests/data/dft`).
+The tests use trimmed ORCA 6 and Gaussian 16 outputs, which keep the lines CheMTlab reads in each program's own layout (`tests/data/dft`). They check every energy choice at both levels against `thermo.thermo` on those outputs, and the cases without frequencies.
 
 ## Find a TS (step by step)
 **Calculations → Find a TS** finds a transition state in four touch-friendly steps:

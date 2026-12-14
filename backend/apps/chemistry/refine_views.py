@@ -43,7 +43,13 @@ def _ctx(request, recipe) -> dict:
     for s in recipe.species:
         if s.conc != "1atm":
             s.conc = conc
-    return {"T": t, "cutoff": cutoff}
+    # the Studio's energy choice: ΔE, ΔE+ZPE, ΔH or ΔG, with or without the quasi-harmonic
+    # (GoodVibes) corrections; both levels use the same one
+    kind = request.query_params.get("energy", "g")
+    if kind not in refine.KINDS:
+        raise ValidationError({"energy": "One of e, zpe, h, g."})
+    qh = request.query_params.get("qh", "1") not in ("0", "false")
+    return {"T": t, "cutoff": cutoff, "conc": conc, "kind": kind, "qh": qh}
 
 
 def _original(recipe: refine.Recipe) -> str:
@@ -68,11 +74,22 @@ def refine_dft(request):
         "note": recipe.note,
         "original": _original(recipe),
         "temperature": ctx["T"],
+        "cutoff": ctx["cutoff"],
+        "concentration": ctx["conc"],
+        "energy": ctx["kind"],
+        "qh": ctx["qh"],
         "species": [s.info(n) for n, s in enumerate(recipe.species, 1)],
     }
     if request.method == "GET":
-        vals = recipe.formula(refine.original_energies(recipe, ctx), {**ctx, "xtb": True})
-        return Response({**base, "values": vals})
+        orig = refine.original_energies(recipe, ctx)
+        return Response(
+            {
+                **base,
+                "values": refine.values(recipe, orig, ctx, True),
+                "energies": refine.used(recipe, orig, None, ctx),
+                "available": {"original": refine.availability(recipe, orig)},
+            }
+        )
     outputs = []
     for f in request.FILES.getlist("files"):
         if f.size > MAX_FILE:

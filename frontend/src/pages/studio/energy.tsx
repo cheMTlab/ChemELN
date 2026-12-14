@@ -60,14 +60,20 @@ export function energyLabel(c: EnergyChoice, temperature = 298.15): string {
 
 export const axisLabel = (c: EnergyChoice) => `${SYMBOL[c.kind]} (kcal/mol)`
 
-export function EnergyChooser({ value, onChange }: { value: EnergyChoice; onChange: (c: EnergyChoice) => void }) {
+/** `unavailable`: kinds greyed out (no frequencies for some species), with the reason on hover. */
+export function EnergyChooser({ value, onChange, unavailable }: { value: EnergyChoice; onChange: (c: EnergyChoice) => void; unavailable?: { kinds: EnergyKind[]; reason: string } }) {
+  const off = new Set(unavailable?.kinds ?? [])
   return (
     <Group gap="xs" wrap="nowrap">
       <SegmentedControl
         size="xs"
         value={value.kind}
         onChange={(k) => onChange({ ...value, kind: k as EnergyKind })}
-        data={(['e', 'zpe', 'h', 'g'] as EnergyKind[]).map((k) => ({ value: k, label: SYMBOL[k] }))}
+        data={(['e', 'zpe', 'h', 'g'] as EnergyKind[]).map((k) => ({
+          value: k,
+          disabled: off.has(k) && value.kind !== k,
+          label: off.has(k) ? <Tooltip label={unavailable?.reason || 'Needs frequencies'} multiline w={280}><span>{SYMBOL[k]}</span></Tooltip> : SYMBOL[k],
+        }))}
       />
       <Tooltip label="GoodVibes quasi-harmonic corrections: low frequencies (below 100 cm⁻¹) are treated as free rotors for S (Grimme) and H (Head-Gordon)" multiline w={280}>
         <span>

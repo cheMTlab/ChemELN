@@ -3,15 +3,16 @@
  * recomputed with the same formula, next to the original method's value. */
 import { Alert, Badge, Box, Button, Checkbox, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Tooltip } from '@mantine/core'
 import { IconDownload, IconFlask, IconUpload } from '@tabler/icons-react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { type DragEvent, useRef, useState } from 'react'
 
 import { api } from '../../api/client'
-import { notifyError } from '../../components/pickers'
+import ExportMenu from '../../components/ExportMenu'
 import { BASES, COMPOSITE, type DftOptions, METHODS, type Program } from './dft'
-import { barScale, outExt, readme, type RefineInfo, refineInputs, type RefineValue, runScripts, TASK_LABEL } from './refine'
+import { type EnergyChoice, EnergyChooser, SYMBOL, useEnergyChoice } from './energy'
+import { barScale, comparisonTable, energyQuery, refineEnergyLabel, outExt, readme, type RefineInfo, refineInputs, type RefineValue, runScripts, TASK_LABEL, unavailable } from './refine'
 import { Refs } from './Refs'
-import { dftRefs } from './refsFor'
+import { dftRefs, QH_REFS } from './refsFor'
 import { download } from './xyz'
 import { downloadZip } from './zip'
 
@@ -21,12 +22,15 @@ const SOLVENTS = ['', 'water', 'methanol', 'ethanol', 'acetonitrile', 'dmso', 'd
 
 export default function RefineDft({ workflow, mechanism, ready = true }: { workflow?: string; mechanism?: string; ready?: boolean }) {
   const [open, setOpen] = useState(false)
-  const query = workflow ? `workflow=${workflow}` : `mechanism=${mechanism}`
+  // the Studio's energy choice (ΔE, ΔE+ZPE, ΔH, ΔG; quasi-harmonic or not), for both levels
+  const [energy, setEnergy] = useEnergyChoice()
+  const query = `${workflow ? `workflow=${workflow}` : `mechanism=${mechanism}`}&${energyQuery(energy)}`
   const q = useQuery({
     queryKey: ['refine-dft', query, ready],
     queryFn: () => api<RefineInfo>(`/api/chem/refine/?${query}`),
     enabled: open,
     retry: false,
+    placeholderData: keepPreviousData,
   })
   return (
     <Paper withBorder radius="md" p="xs" mt="sm">
@@ -40,27 +44,33 @@ export default function RefineDft({ workflow, mechanism, ready = true }: { workf
       </Group>
       {open && q.isLoading && <Text size="xs" c="dimmed" mt="xs">Loading…</Text>}
       {open && q.error && <Alert color="gray" p="xs" mt="xs">{(q.error as Error).message}</Alert>}
-      {open && q.data && <Panel info={q.data} query={query} />}
+      {open && q.data && <Panel info={q.data} query={query} energy={energy} setEnergy={setEnergy} />}
     </Paper>
   )
 }
 
-function Panel({ info, query }: { info: RefineInfo; query: string }) {
+function Panel({ info, query, energy, setEnergy }: { info: RefineInfo; query: string; energy: EnergyChoice; setEnergy: (c: EnergyChoice) => void }) {
   const [o, setO] = useState<DftOptions>({ program: 'orca', method: 'r2SCAN-3c', basis: 'def2-TZVP', task: 'optfreq', solvent: '', dispersion: true, nprocs: 8, memGb: 16, nroots: 5 })
   const [same, setSame] = useState(true)
   const set = (p: Partial<DftOptions>) => setO({ ...o, ...p })
   const setProgram = (program: Program) => set({ program, method: METHODS[program][0], basis: program === 'orca' ? 'def2-TZVP' : 'def2SVP' })
   const inputs = refineInputs(info.species, o, info.title, same)
   const waiting = info.species.filter((s) => !s.done)
-  const compare = useMutation({
-    mutationFn: (files: File[]) => {
+  // the dropped outputs stay: a new energy choice recomputes both levels from them
+  const [files, setFiles] = useState<File[]>([])
+  const [stamp, setStamp] = useState(0)
+  const compare = useQuery({
+    queryKey: ['refine-dft-compare', query, stamp],
+    queryFn: () => {
       const fd = new FormData()
       files.forEach((f) => fd.append('files', f, f.name))
       return api<RefineInfo>(`/api/chem/refine/?${query}`, { method: 'POST', body: fd })
     },
-    onError: notifyError,
+    enabled: files.length > 0,
+    retry: false,
+    placeholderData: keepPreviousData,
   })
-  const res = compare.data
+  const res = files.length ? compare.data : undefined
   const bundle = () => {
     const names = inputs.map((x) => x.name)
     downloadZip(`${info.property}-dft-inputs.zip`, [...inputs, ...runScripts(o, names), { name: 'README.txt', text: readme(info, o) }])
@@ -105,8 +115,9 @@ function Panel({ info, query }: { info: RefineInfo; query: string }) {
       <Group gap="xs">
         <Button size="xs" variant="light" leftSection={<IconDownload size={13} />} disabled={!inputs.length} onClick={bundle}>All inputs, run scripts and a README (.zip)</Button>
       </Group>
-      <DropZone busy={compare.isPending} onFiles={(f) => compare.mutate(f)} />
-      {res && <Results res={res} />}
+      <DropZone busy={compare.isFetching} onFiles={(f) => { setFiles(f); setStamp((n) => n + 1) }} />
+      {compare.error && <Alert color="red" p="xs">{(compare.error as Error).message}</Alert>}
+      {res && <Results res={res} energy={energy} setEnergy={setEnergy} />}
     </Stack>
   )
 }
@@ -136,8 +147,12 @@ function DropZone({ onFiles, busy }: { onFiles: (f: File[]) => void; busy: boole
 
 const fmt = (v: number | null | undefined, unit: string) => (v == null ? '–' : `${v.toFixed(unit === 'kcal/mol' || unit === '' ? 1 : 2)}${unit ? ` ${unit}` : ''}`)
 
-function Results({ res }: { res: RefineInfo }) {
+function Results({ res, energy, setEnergy }: { res: RefineInfo; energy: EnergyChoice; setEnergy: (c: EnergyChoice) => void }) {
+  const chart = useRef<HTMLDivElement>(null)
+  // a value neither level could give (a species never computed) is left out
   const vals = (res.values ?? []).filter((v) => v.original != null || v.dft != null)
+  const off = unavailable(res)
+  const thermal = energy.kind === 'h' || energy.kind === 'g'
   return (
     <Stack gap="xs">
       <Table fz="xs" verticalSpacing={2}>
@@ -155,7 +170,18 @@ function Results({ res }: { res: RefineInfo }) {
         </Table.Tbody>
       </Table>
       {res.missing && res.missing.length > 0 && <Text size="xs" c="dimmed">Still missing: {res.missing.join(', ')}.</Text>}
-      {vals.length > 0 && <Comparison values={vals} original={res.original} />}
+      <Group justify="space-between" wrap="wrap" gap="xs">
+        <EnergyChooser value={energy} onChange={setEnergy} unavailable={off} />
+        <ExportMenu target={chart} name={`${res.property}-dft-vs-xtb-${SYMBOL[energy.kind]}`} csv={() => comparisonTable(res, energy)} />
+      </Group>
+      {off.kinds.includes(energy.kind) && <Alert color="yellow" p="xs">{SYMBOL[energy.kind]} needs frequencies for every species. {off.reason} Choose ΔE, or add the frequency calculations.</Alert>}
+      {!off.kinds.includes(energy.kind) && off.reason && <Text size="xs" c="dimmed">{off.reason}</Text>}
+      <Text size="xs" c="dimmed">
+        Both levels from <b>{refineEnergyLabel(energy, res)}</b>{thermal ? ', with the same thermochemistry for both' : ''}.
+      </Text>
+      <Box ref={chart}>{vals.length > 0 && <Comparison values={vals} original={res.original} />}</Box>
+      {res.energies && res.energies.length > 0 && <EnergiesUsed res={res} energy={energy} />}
+      {thermal && energy.qh && <Refs ids={QH_REFS} />}
     </Stack>
   )
 }
@@ -202,5 +228,32 @@ function Comparison({ values, original }: { values: RefineValue[]; original: str
         })}
       </SimpleGrid>
     </Stack>
+  )
+}
+
+/** The energy behind every number: each species' chosen energy at both levels. */
+function EnergiesUsed({ res, energy }: { res: RefineInfo; energy: EnergyChoice }) {
+  const [open, setOpen] = useState(false)
+  const f = (v: number | null) => (v == null ? '–' : v.toFixed(6))
+  return (
+    <Box>
+      <Button size="compact-xs" variant="subtle" onClick={() => setOpen((o) => !o)}>{open ? 'Hide' : 'Show'} the energies used ({SYMBOL[energy.kind].replace('Δ', '')}, Eh)</Button>
+      {open && (
+        <Table.ScrollContainer minWidth={420}>
+          <Table fz="xs" verticalSpacing={2}>
+            <Table.Thead><Table.Tr><Table.Th>Species</Table.Th><Table.Th ta="right">{res.original}</Table.Th><Table.Th ta="right">DFT</Table.Th></Table.Tr></Table.Thead>
+            <Table.Tbody>
+              {(res.energies ?? []).map((e) => (
+                <Table.Tr key={e.key}>
+                  <Table.Td>{e.label}</Table.Td>
+                  <Table.Td ta="right" ff="monospace">{f(e.original)}</Table.Td>
+                  <Table.Td ta="right" ff="monospace">{f(e.dft)}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
+    </Box>
   )
 }

@@ -174,11 +174,13 @@ def test_barrier_matches_the_ts_by_its_imaginary_frequency(api, make_user):
     assert d["property"] == "barrier"
     assert [s["task"] for s in d["species"]] == ["optfreq", "ts"]
     r = api.post(
-        f"/api/chem/refine/?workflow={wf}", _files(("one.out", _ts_output()), ("two.out", ORCA))
+        f"/api/chem/refine/?workflow={wf}&energy=e",
+        _files(("one.out", _ts_output()), ("two.out", ORCA)),
     )
     d = r.json()
     assert {f["file"]: f["species"] for f in d["files"]} == {"one.out": "ts-1", "two.out": "gs-1"}
-    de = next(v for v in d["values"] if v["key"] == "de")
+    de = next(v for v in d["values"] if v["key"] == "barrier")
+    assert de["label"].startswith("ΔE‡")
     assert de["dft"] == pytest.approx((-114.401 + 114.468312054712) * refine.KCAL, abs=0.05)
     assert de["original"] == pytest.approx(0.05 * refine.KCAL, abs=0.05)
 
@@ -206,10 +208,18 @@ def test_s1_t1_minima_refined_with_a_td_dft_optimisation(api, make_user):
     assert d["property"] == "excited_opt" and d["original"].startswith("excited-state g-xTB")
     assert [s["task"] for s in d["species"]] == ["opt", "tdopt"]
     # both singlets with the same atoms: the TD-DFT optimisation is S1
+    # no frequencies on the original minima: ΔG and ΔH are not offered, with the reason
+    assert (
+        d["available"]["original"]["g"] is False
+        and "ground state S₀" in d["available"]["original"]["reason"]
+    )
+    assert all(v["value"] is None for v in d["values"])  # the default choice, ΔG
     d = api.post(
-        f"/api/chem/refine/?workflow={wf}", _files(("x.log", G16_TD), ("y.out", ORCA))
+        f"/api/chem/refine/?workflow={wf}&energy=e", _files(("x.log", G16_TD), ("y.out", ORCA))
     ).json()
     assert {f["file"]: f["species"] for f in d["files"]} == {"x.log": "s1", "y.out": "s0"}
+    # S0 has frequencies at DFT, the TD-DFT optimisation has none
+    assert d["available"]["dft"]["g"] is False and "S₁" in d["available"]["dft"]["reason"]
     s1 = next(v for v in d["values"] if v["key"] == "s1")
     assert s1["dft"] == pytest.approx((-114.267491301 + 114.468312054712) * refine.EV, abs=0.01)
     assert s1["original"] == pytest.approx(0.13 * refine.EV, abs=0.01)
@@ -422,3 +432,130 @@ def test_a_workflow_step_on_s1_or_t1(api, make_user, monkeypatch):
         format="json",
     )
     assert bad.status_code == 400
+
+
+# --- the energy choice: ΔE, ΔE+ZPE, ΔH, ΔG, harmonic or quasi-harmonic -------------------------
+
+
+def _redox(api, make_user):
+    u = make_user()
+    api.force_authenticate(u)
+    wf = uuid.uuid4()
+    _job(u, wf, 0, "ground", H2CO, -11.40)
+    _job(u, wf, 1, "cation", H2CO_PLUS, -10.95, charge=1, mult=2)
+    return wf
+
+
+def _post(api, wf, query):
+    r = api.post(
+        f"/api/chem/refine/?workflow={wf}&{query}", _files(("a.out", ORCA), ("b.log", G16))
+    )
+    assert r.status_code == 200, r.json()
+    return r.json()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("query", "field"),
+    [
+        ("energy=e", "e"),
+        ("energy=zpe", "zpe"),
+        ("energy=h&qh=1", "h_qh"),
+        ("energy=h&qh=0", "h"),
+        ("energy=g&qh=1", "g_qh"),
+        ("energy=g&qh=0", "g"),
+    ],
+)
+def test_the_energy_choice_applies_to_both_levels(api, make_user, query, field):
+    """Like for like: the xtb value and the DFT value (ORCA and Gaussian outputs) both from the
+    chosen energy, with the same thermochemistry (298.15 K, 1 M, 100 cm⁻¹)."""
+    wf = _redox(api, make_user)
+    d = _post(api, wf, query)
+    po, pg = dftout.parse(ORCA), dftout.parse(G16)
+
+    def level(xyz, freqs, e, mult):
+        if field == "e":
+            return e
+        th = thermo.thermo(xyz, freqs, e, multiplicity=mult)
+        return e + th["zpe"] if field == "zpe" else th[field]
+
+    g0 = level(po["xyz"], po["freqs"], po["e_elec"], 1)
+    g1 = level(pg["xyz"], pg["freqs"], pg["e_elec"], 2)
+    x0 = level(H2CO, FREQS, -11.40, 1)
+    x1 = level(H2CO_PLUS, FREQS, -10.95, 2)
+    e_ox = next(v for v in d["values"] if v["key"] == "e_ox")
+    assert e_ox["dft"] == pytest.approx((g1 - g0) * refine.EV - SCE_ABS, abs=0.006)
+    assert e_ox["original"] == pytest.approx(
+        (x1 - x0) * refine.EV - IPEA_SHIFT["gfn2"] - SCE_ABS, abs=0.006
+    )
+    # which energy each number uses: every species, both levels, in Eh
+    used = {r["key"]: r for r in d["energies"]}
+    assert used["ground"]["dft"] == pytest.approx(g0, abs=1e-6)
+    assert used["cation"]["original"] == pytest.approx(x1, abs=1e-6)
+    assert d["energy"] == query.split("&")[0].split("=")[1]
+
+
+@pytest.mark.django_db
+def test_quasi_harmonic_and_rrho_differ_and_the_label_says_which_energy(api, make_user):
+    """A soft mode (45 cm⁻¹) makes the GoodVibes correction matter; formaldehyde has none."""
+    wf = _redox(api, make_user)
+    soft = ORCA.replace("     6:      1183.42 cm**-1", "     6:        45.00 cm**-1")
+
+    def post(q):
+        r = api.post(
+            f"/api/chem/refine/?workflow={wf}&{q}", _files(("a.out", soft), ("b.log", G16))
+        )
+        return next(v for v in r.json()["values"] if v["key"] == "e_ox"), r.json()
+
+    (qh, d), (rrho, _d) = post("energy=g&qh=1"), post("energy=g&qh=0")
+    assert abs(qh["dft"] - rrho["dft"]) > 0.005 and "ΔG" in qh["label"]
+    assert qh["original"] == rrho["original"]  # the xtb modes are all above 100 cm⁻¹
+    assert "ΔE" in post("energy=e")[0]["label"]
+    assert d["available"]["dft"] == {"e": True, "zpe": True, "h": True, "g": True, "reason": ""}
+
+
+@pytest.mark.django_db
+def test_a_dft_output_without_frequencies_only_allows_delta_e(api, make_user):
+    wf = _redox(api, make_user)
+    no_freq = G16[: G16.index(" Harmonic frequencies")] + " Normal termination of Gaussian 16\n"
+    r = api.post(
+        f"/api/chem/refine/?workflow={wf}&energy=g", _files(("a.out", ORCA), ("b.log", no_freq))
+    ).json()
+    assert (
+        r["available"]["dft"]["g"] is False and "oxidised form" in r["available"]["dft"]["reason"]
+    )
+    assert r["available"]["original"]["g"] is True
+    e_ox = next(v for v in r["values"] if v["key"] == "e_ox")
+    assert e_ox["dft"] is None and e_ox["original"] is not None
+    r = api.post(
+        f"/api/chem/refine/?workflow={wf}&energy=e", _files(("a.out", ORCA), ("b.log", no_freq))
+    ).json()
+    assert next(v for v in r["values"] if v["key"] == "e_ox")["dft"] is not None
+
+
+@pytest.mark.django_db
+def test_a_single_point_on_top_keeps_the_frequency_job_corrections(api, make_user):
+    """A higher-level single point next to the Opt + Freq: its E, with that job's ZPE, H, G."""
+    wf = _redox(api, make_user)
+    sp = ORCA.replace("! r2SCAN-3c Opt Freq TightSCF", "! DLPNO-CCSD(T) cc-pVTZ SP").replace(
+        "-114.468312054712", "-114.700000000000"
+    )
+    sp = (
+        sp[: sp.index("-----------------------\nVIBRATIONAL")]
+        + "****ORCA TERMINATED NORMALLY****\n"
+    )
+    d = api.post(
+        f"/api/chem/refine/?workflow={wf}&energy=zpe",
+        _files(("01-ground-opt.out", ORCA), ("01-ground-sp.out", sp), ("b.log", G16)),
+    ).json()
+    used = {r["key"]: r for r in d["energies"]}
+    po = dftout.parse(ORCA)
+    zpe = thermo.thermo(po["xyz"], po["freqs"], po["e_elec"])["zpe"]
+    assert used["ground"]["dft"] == pytest.approx(-114.7 + zpe, abs=1e-6)
+    assert d["species_dft"]["ground"]["single_point_on_top"]
+
+
+@pytest.mark.django_db
+def test_an_unknown_energy_choice_is_refused(api, make_user):
+    wf = _redox(api, make_user)
+    assert api.get(f"/api/chem/refine/?workflow={wf}&energy=x").status_code == 400
