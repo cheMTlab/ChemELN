@@ -2,12 +2,13 @@ import {
   ActionIcon,
   Alert,
   AppShell,
-  Avatar,
   Badge,
   Box,
   Burger,
   Center,
+  Drawer,
   Group,
+  Indicator,
   Loader,
   Menu,
   NavLink,
@@ -17,139 +18,39 @@ import {
   Tooltip,
   UnstyledButton,
 } from '@mantine/core'
-import { useDisclosure } from '@mantine/hooks'
+import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import {
-  IconAtom2,
-  IconCube,
   IconBarcode,
-  IconBook2,
-  IconFolders,
-  IconCalendarTime,
-  IconBulb,
-  IconMicroscope,
-  IconShieldCheck,
-  IconTool,
-  IconFlask2,
   IconBox,
-  IconBuildingWarehouse,
   IconChartDots3,
-  IconDna2,
-  IconFileImport,
-  IconFlask,
-  IconGridDots,
-  IconHome,
   IconDeviceMobile,
+  IconFlask2,
+  IconGridDots,
+  IconHexagons,
+  IconHome,
+  IconMap2,
   IconMenu2,
-  IconInbox,
-  IconLogout,
+  IconMessages,
   IconNotebook,
   IconPlus,
   IconSearch,
   IconShoppingCart,
-  IconUsers,
-  IconWorld,
-  IconShieldHalfFilled,
-  IconHexagons,
-  IconMessages,
-  IconMap2,
-  IconBrush,
   IconSpeakerphone,
 } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, Suspense, useEffect, useState } from 'react'
-import { NavLink as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { logout } from '../api/auth'
 import { api, type InstanceConfig, type Me } from '../api/client'
-import { hasResearchAccess, isStudentOnly } from './context'
-import NotificationBell from './NotificationBell'
+import { looksLikeSmiles } from '../chem/smiles'
 import { NewcomerPrompt } from '../pages/LabMaps'
 import CommandPalette from './CommandPalette'
 import { openFinder } from './finderBus'
-import { looksLikeSmiles } from '../chem/smiles'
+import { locate, pageMatches, sectionPath, visibleSections, type Section } from './nav'
+import AccountMenu from './NotificationBell'
 
-type Feature = keyof NonNullable<InstanceConfig['features']>
-type Link = { to: string; label: string; icon: ReactNode; exact?: boolean; match?: string[]; feature?: Feature; show?: 'root' | 'research'; not?: string[] }
 const I = { size: 18, stroke: 1.6 }
-
-const SECTIONS: { title: string; links: Link[] }[] = [
-  { title: '', links: [
-    { to: '/', label: 'Home', icon: <IconHome {...I} />, exact: true },
-    { to: '/messages', label: 'Messages', icon: <IconMessages {...I} />, feature: 'messages' },
-  ] },
-  {
-    title: 'Projects',
-    links: [
-      { to: '/projects/today', label: 'Daily work', icon: <IconCalendarTime {...I} />, show: 'research' },
-      { to: '/projects', label: 'Projects', icon: <IconFolders {...I} />, show: 'research', not: ['/projects/ideas', '/projects/today', '/projects/characterisation', '/projects/training'] },
-      { to: '/projects/ideas', label: 'Ideas', icon: <IconBulb {...I} />, show: 'research' },
-      { to: '/projects/characterisation', label: 'Characterisation', icon: <IconMicroscope {...I} />, show: 'research' },
-      { to: '/projects/training', label: 'Training & safety', icon: <IconShieldCheck {...I} />, show: 'research' },
-    ],
-  },
-  {
-    title: 'Notebook',
-    links: [
-      { to: '/labbooks', label: 'Lab books', icon: <IconBook2 {...I} /> },
-      { to: '/eln', label: 'All experiments', icon: <IconNotebook {...I} /> },
-      { to: '/screening', label: 'Reaction screening', icon: <IconChartDots3 {...I} /> },
-      { to: '/instruments', label: 'Instrument inbox', icon: <IconInbox {...I} /> },
-    ],
-  },
-  {
-    title: 'Chemistry',
-    links: [
-      { to: '/studio', label: 'Comp-chem studio', icon: <IconAtom2 {...I} /> },
-      { to: '/viewer', label: '3D viewer', icon: <IconCube {...I} /> },
-      { to: '/search', label: 'Structure search', icon: <IconHexagons {...I} /> },
-      { to: '/tools', label: 'Lab tools', icon: <IconTool {...I} /> },
-    ],
-  },
-  {
-    title: 'Biology',
-    links: [
-      { to: '/bio', label: 'Plasmids, enzymes, strains', icon: <IconDna2 {...I} /> },
-      { to: '/plates', label: 'Plates & assays', icon: <IconGridDots {...I} /> },
-    ],
-  },
-  {
-    title: 'Chemicals',
-    links: [
-      { to: '/inventory', label: 'Inventory', icon: <IconFlask {...I} />, match: ['/containers'] },
-      { to: '/orders', label: 'Orders', icon: <IconShoppingCart {...I} /> },
-      { to: '/stocktake', label: 'Scan & stock-take', icon: <IconBarcode {...I} /> },
-      { to: '/locations', label: 'Locations', icon: <IconBuildingWarehouse {...I} /> },
-      { to: '/import', label: 'Import', icon: <IconFileImport {...I} /> },
-    ],
-  },
-  {
-    title: 'Lab',
-    links: [
-      { to: '/labs', label: 'Lab maps', icon: <IconMap2 {...I} />, feature: 'lab_maps' },
-      { to: '/people', label: 'People & permissions', icon: <IconUsers {...I} /> },
-      { to: '/network', label: 'Partner network', icon: <IconWorld {...I} />, feature: 'partner_network' },
-      { to: '/safety/cmr', label: 'CMR exposure record', icon: <IconShieldHalfFilled {...I} /> },
-      { to: '/instance', label: 'Instance & branding', icon: <IconBrush {...I} />, show: 'root' },
-    ],
-  },
-]
-
-/** Research pages (projects, lab books, screening, studio, biology) are hidden from technicians
- * and IT technicians, who have no research role in any group. Inventory, tools and structure
- * search stay. */
-const RESEARCH_SECTIONS = new Set(['Projects', 'Notebook', 'Biology'])
-const RESEARCH_LINKS = new Set(['/studio'])
-const NOT_FOR_STUDENTS = new Set(['/eln', '/screening', '/instruments', '/studio', '/viewer', '/bio', '/plates', '/locations', '/import', '/people', '/network', '/safety/cmr', '/instance'])
-const LINK_SECTION = new Map(SECTIONS.flatMap((s) => s.links.map((l) => [l.to, s.title] as const)))
-
-function showLink(l: Link, config: InstanceConfig, me: Me | undefined): boolean {
-  if (l.feature && config.features?.[l.feature] === false) return false
-  if (l.show === 'root' && !(me?.is_staff || me?.capabilities?.includes('root'))) return false
-  const research = l.show === 'research' || RESEARCH_LINKS.has(l.to) || RESEARCH_SECTIONS.has(LINK_SECTION.get(l.to) ?? '')
-  if (research && !hasResearchAccess(me)) return false
-  // students get a simpler menu: their day, projects, lab book, chemicals
-  return !(isStudentOnly(me) && NOT_FOR_STUDENTS.has(l.to))
-}
 
 export default function Layout({ config }: { config: InstanceConfig }) {
   const [opened, { toggle, close }] = useDisclosure()
@@ -157,27 +58,25 @@ export default function Layout({ config }: { config: InstanceConfig }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [q, setQ] = useState('')
+  const narrow = useMediaQuery('(max-width: 62em)')
   useEffect(() => { document.title = config.instance_name || 'CheMTlab' }, [config.instance_name])
+  useEffect(close, [pathname, close]) // the menu drawer closes when a page opens
   const me = useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me/') })
   const orders = useQuery({
     queryKey: ['orders', 'summary'],
     queryFn: () => api<{ to_approve: number }>('/api/orders/summary/'),
     refetchInterval: 120_000,
   })
+  const sections = useMemo(() => visibleSections(config, me.data), [config, me.data])
+  const here = locate(pathname, sections)
+  const messages = config.features?.messages !== false
+  const toApprove = orders.data?.to_approve ?? 0
 
   async function onLogout() {
     await logout()
     queryClient.clear()
     window.location.assign('/login')
   }
-
-  const isActive = (l: Link) =>
-    l.exact
-      ? pathname === l.to
-      : !(l.not ?? []).some((m) => pathname.startsWith(m)) &&
-        (pathname === l.to ||
-          pathname.startsWith(l.to + '/') ||
-          (l.match ?? []).some((m) => pathname.startsWith(m)))
 
   function search(e: React.FormEvent) {
     e.preventDefault()
@@ -191,24 +90,18 @@ export default function Layout({ config }: { config: InstanceConfig }) {
     setQ('')
   }
 
-  const initials = (me.data?.display_name ?? '?')
-    .split(/\s+/)
-    .map((p) => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase()
+  const pageBadge = (to: string) =>
+    to === '/orders' && toApprove ? (
+      <Badge size="sm" color="orange" variant="filled" circle>{toApprove}</Badge>
+    ) : null
 
   return (
-    <AppShell
-      header={{ height: 56 }}
-      navbar={{ width: 248, breakpoint: 'sm', collapsed: { mobile: !opened } }}
-      padding={0}
-    >
+    <AppShell header={{ height: 56 }} padding={0}>
       <AppShell.Header className="ct-header">
-        <Group h="100%" px="lg" justify="space-between" wrap="nowrap">
-          <Group gap="sm" wrap="nowrap">
-            <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
-            <UnstyledButton onClick={() => navigate('/')}>
+        <Group h="100%" px={{ base: 'xs', sm: 'md' }} gap="xs" justify="space-between" wrap="nowrap">
+          <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+            <Burger opened={opened} onClick={toggle} size="sm" aria-label="Menu" />
+            <UnstyledButton onClick={() => navigate('/')} aria-label="Home" style={{ flexShrink: 0 }}>
               <Group gap={8} wrap="nowrap">
                 {config.logo_url ? (
                   <img src={config.logo_url} alt="" style={{ height: 28, maxWidth: 120, objectFit: 'contain' }} />
@@ -226,40 +119,41 @@ export default function Layout({ config }: { config: InstanceConfig }) {
                     <IconFlask2 size={17} color="white" stroke={2} />
                   </Box>
                 )}
-                <Text fw={600} size="md" visibleFrom="xs">
+                <Text fw={600} size="md" visibleFrom="xl" style={{ whiteSpace: 'nowrap' }}>
                   {config.instance_name}
                 </Text>
               </Group>
             </UnstyledButton>
+            <form onSubmit={search} style={{ flex: 1, minWidth: 0, maxWidth: 400, marginLeft: 6 }}>
+              <TextInput
+                radius="xl"
+                size="sm"
+                leftSection={<IconSearch size={16} stroke={1.6} />}
+                placeholder={narrow ? 'Search…' : 'Search compounds, CAS, SMILES, codes…'}
+                aria-label="Search"
+                rightSection={
+                  <Group gap={2} wrap="nowrap" pr={4}>
+                    <Tooltip label="Search by structure: draw a molecule">
+                      <ActionIcon type="button" variant="subtle" color="gray" radius="xl" aria-label="Draw a molecule to search" onClick={() => openFinder({ draw: true })}>
+                        <IconHexagons size={17} stroke={1.6} />
+                      </ActionIcon>
+                    </Tooltip>
+                    <Box component="span" visibleFrom="md" className="ct-kbd" style={{ cursor: 'pointer' }} onClick={() => openFinder({ q })} title="Quick finder">Ctrl K</Box>
+                  </Group>
+                }
+                rightSectionWidth="auto"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                styles={{ input: { background: '#f5f5f7', border: 'none' } }}
+              />
+            </form>
           </Group>
-          <form onSubmit={search} style={{ flex: 1, maxWidth: 520 }}>
-            <TextInput
-              radius="xl"
-              leftSection={<IconSearch size={16} stroke={1.6} />}
-              placeholder="Search compounds, CAS, SMILES, codes…"
-              rightSection={
-                <Group gap={2} wrap="nowrap" pr={4}>
-                  <Tooltip label="Search by structure: draw a molecule">
-                    <ActionIcon type="button" variant="subtle" color="gray" radius="xl" aria-label="Draw a molecule to search" onClick={() => openFinder({ draw: true })}>
-                      <IconHexagons size={17} stroke={1.6} />
-                    </ActionIcon>
-                  </Tooltip>
-                  <span className="ct-kbd" style={{ cursor: 'pointer' }} onClick={() => openFinder({ q })} title="Quick finder">Ctrl K</span>
-                </Group>
-              }
-              rightSectionWidth={100}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              styles={{ input: { background: '#f5f5f7', border: 'none' } }}
-            />
-          </form>
-          <Group gap="xs" wrap="nowrap">
-            <NotificationBell me={me.data} />
-            <Tooltip label="Scan a barcode">
-              <ActionIcon variant="subtle" color="gray" size="lg" onClick={() => navigate('/stocktake')}>
-                <IconBarcode size={20} stroke={1.6} />
-              </ActionIcon>
-            </Tooltip>
+          <Group gap={4} wrap="nowrap">
+            <Group gap={2} wrap="nowrap" visibleFrom="sm" component="nav" aria-label="Sections" mr={4}>
+              {sections.map((s) => (
+                <SectionButton key={s.id} s={s} active={here?.section.id === s.id} dot={s.id === 'inventory' && toApprove > 0} />
+              ))}
+            </Group>
             <Menu position="bottom-end" shadow="lg" width={220}>
               <Menu.Target>
                 <ActionIcon variant="subtle" color="gray" size="lg" aria-label="Create">
@@ -285,78 +179,48 @@ export default function Layout({ config }: { config: InstanceConfig }) {
                 </Menu.Item>
               </Menu.Dropdown>
             </Menu>
-            <Menu position="bottom-end" shadow="lg" width={240}>
-              <Menu.Target>
-                <UnstyledButton>
-                  <Avatar radius="xl" size={32} color="apple">
-                    {initials}
-                  </Avatar>
-                </UnstyledButton>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Box px="sm" py={6}>
-                  <Text size="sm" fw={600}>
-                    {me.data?.display_name}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {me.data?.email}
-                  </Text>
-                </Box>
-                <Menu.Divider />
-                {me.data?.is_staff && (
-                  <Menu.Item onClick={() => navigate('/settings')}>Settings</Menu.Item>
-                )}
-                {me.data?.is_staff && (
-                  <Menu.Item component="a" href="/admin/" target="_blank">
-                    Django administration
-                  </Menu.Item>
-                )}
-                <Menu.Item leftSection={<IconLogout size={16} />} onClick={onLogout} color="red">
-                  Sign out
-                </Menu.Item>
-              </Menu.Dropdown>
-            </Menu>
+            <AccountMenu me={me.data} messages={messages} onLogout={onLogout} />
           </Group>
         </Group>
       </AppShell.Header>
       <CommandPalette editorKind={config.structure_editor} />
       <NewcomerPrompt />
-      <AppShell.Navbar p="sm" className="ct-navbar">
-        <ScrollArea scrollbarSize={6}>
-          {SECTIONS.filter((s) => s.links.some((l) => showLink(l, config, me.data))).map((s) => (
-            <Box key={s.title} mb={6}>
-              {s.title && (
-                <Text size="11px" fw={600} c="dimmed" mt="md" mb={4} px={10} style={{ letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                  {s.title}
-                </Text>
-              )}
-              {s.links.filter((l) => showLink(l, config, me.data)).map((l) => (
+
+      {/* the full menu: only when asked for, from the button next to the logo */}
+      <Drawer opened={opened} onClose={close} size={280} padding="sm" title={<Text fw={600}>Menu</Text>} classNames={{ content: 'ct-navbar' }} scrollAreaComponent={ScrollArea.Autosize}>
+        <Box component="nav" aria-label="Menu">
+          <NavLink className="ct-navlink" component={RouterLink} to="/" label="Home" leftSection={<IconHome {...I} />} active={pathname === '/'} color="gray" variant="subtle" />
+          {messages && (
+            <NavLink className="ct-navlink" component={RouterLink} to="/messages" label="Messages" leftSection={<IconMessages {...I} />} active={pathname.startsWith('/messages')} color="gray" variant="subtle" />
+          )}
+          {sections.map((s) => (
+            <Box key={s.id} mb={6}>
+              <UnstyledButton component={RouterLink} to={sectionPath(s.id)} className="ct-drawer-title" data-active={pathname === sectionPath(s.id) || undefined}>
+                <s.icon size={14} stroke={1.8} />
+                {s.label}
+              </UnstyledButton>
+              {s.pages.map((p) => (
                 <NavLink
-                  key={l.to}
+                  key={p.to}
                   className="ct-navlink"
                   component={RouterLink}
-                  to={l.to}
-                  label={l.label}
-                  leftSection={l.icon}
-                  active={isActive(l)}
-                  onClick={close}
+                  to={p.to}
+                  label={p.label}
+                  leftSection={<p.icon {...I} />}
+                  active={pageMatches(p, pathname)}
                   color="gray"
                   variant="subtle"
-                  rightSection={
-                    l.to === '/orders' && orders.data?.to_approve ? (
-                      <Badge size="sm" color="orange" variant="filled" circle>
-                        {orders.data.to_approve}
-                      </Badge>
-                    ) : null
-                  }
+                  rightSection={pageBadge(p.to)}
                 />
               ))}
             </Box>
           ))}
-        </ScrollArea>
-      </AppShell.Navbar>
+        </Box>
+      </Drawer>
+
       <AppShell.Main bg="white">
-        <Box key={pathname.split('/').slice(0, 2).join('/')} className="ct-page" px={{ base: 'md', md: 40 }} py={{ base: 'md', md: 32 }} maw={1440} mx="auto">
+        {here && <SubNav section={here.section} pathname={pathname} badge={pageBadge} />}
+        <Box key={pathname.split('/').slice(0, 3).join('/')} className="ct-page" px={{ base: 'md', md: 40 }} py={{ base: 'md', md: 32 }} maw={1440} mx="auto">
           {config.announcement && (
             <Alert color={config.announcement_level === 'warning' ? 'orange' : 'blue'} variant="light" mb="md" icon={<IconSpeakerphone size={18} />}>
               {config.announcement}
@@ -377,7 +241,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
         ].map((t) => {
           const on = pathname === t.to || pathname.startsWith(t.to + '/') || (t.to === '/phone' && pathname.startsWith('/pick/')) || (t.match ?? []).some((m) => pathname.startsWith(m))
           return (
-            <UnstyledButton key={t.to} component={RouterLink} to={t.to} onClick={close} className="ct-tab" data-active={on || undefined} aria-current={on ? 'page' : undefined}>
+            <UnstyledButton key={t.to} component={RouterLink} to={t.to} className="ct-tab" data-active={on || undefined} aria-current={on ? 'page' : undefined}>
               {t.icon}
               <span>{t.label}</span>
             </UnstyledButton>
@@ -389,5 +253,50 @@ export default function Layout({ config }: { config: InstanceConfig }) {
         </UnstyledButton>
       </Box>
     </AppShell>
+  )
+}
+
+/** A major section in the top bar: its icon, its name on hover; opens the section's landing page. */
+function SectionButton({ s, active, dot }: { s: Section; active: boolean; dot: boolean }) {
+  return (
+    <Tooltip label={s.label} openDelay={150}>
+      <Indicator disabled={!dot} size={8} offset={6} color="orange">
+        <ActionIcon
+          component={RouterLink}
+          to={sectionPath(s.id)}
+          variant={active ? 'light' : 'subtle'}
+          color={active ? 'blue' : 'gray'}
+          size={38}
+          radius="md"
+          aria-label={s.label}
+          aria-current={active ? 'true' : undefined}
+          className="ct-section-btn"
+        >
+          <s.icon size={21} stroke={1.6} />
+        </ActionIcon>
+      </Indicator>
+    </Tooltip>
+  )
+}
+
+/** The second row: the current section's pages as icons with titles, the open one highlighted. */
+function SubNav({ section, pathname, badge }: { section: Section; pathname: string; badge: (to: string) => React.ReactNode }) {
+  return (
+    <Box component="nav" aria-label={`${section.label} pages`} className="ct-subnav ct-noprint">
+      <UnstyledButton component={RouterLink} to={sectionPath(section.id)} className="ct-subnav-title" data-active={pathname === sectionPath(section.id) || undefined}>
+        <section.icon size={16} stroke={1.8} />
+        <span>{section.label}</span>
+      </UnstyledButton>
+      {section.pages.map((p) => {
+        const on = pageMatches(p, pathname)
+        return (
+          <UnstyledButton key={p.to} component={RouterLink} to={p.to} className="ct-subnav-item" data-active={on || undefined} aria-current={on ? 'page' : undefined}>
+            <p.icon size={16} stroke={1.6} />
+            <span>{p.label}</span>
+            {badge(p.to)}
+          </UnstyledButton>
+        )
+      })}
+    </Box>
   )
 }

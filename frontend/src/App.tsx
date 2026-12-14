@@ -47,6 +47,7 @@ const Federation = lazy(() => import('./pages/Federation'))
 const CmrRecord = lazy(() => import('./pages/CmrRecord'))
 const Compare = lazy(() => import('./pages/eln/Compare'))
 const Campaigns = lazy(() => import('./pages/screening/Campaigns'))
+const SectionLanding = lazy(() => import('./pages/SectionLanding'))
 
 export default function App() {
   // Fetching config first also sets the CSRF cookie needed for login.
@@ -78,6 +79,7 @@ export default function App() {
         element={loggedIn ? <Layout config={config.data} /> : <Navigate to="/login" replace />}
       >
         <Route index element={<Dashboard />} />
+        <Route path="section/:id" element={<SectionLanding />} />
         <Route path="projects" element={<Projects />} />
         <Route path="projects/ideas" element={<IdeasPage />} />
         <Route path="projects/today" element={<DailyWork />} />

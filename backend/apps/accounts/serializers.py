@@ -64,6 +64,13 @@ class MeSerializer(serializers.ModelSerializer):
     def validate_preferences(self, value):
         if not isinstance(value, dict) or len(str(value)) > 20000:
             raise serializers.ValidationError("A small JSON object.")
+        if "home_quick" in value:
+            # Home's quick functions: up to 12 places, each a function id or empty
+            quick = value["home_quick"]
+            if not isinstance(quick, list) or len(quick) > 12:
+                raise serializers.ValidationError("home_quick: a list of at most 12 functions.")
+            if any(q is not None and (not isinstance(q, str) or len(q) > 80) for q in quick):
+                raise serializers.ValidationError("home_quick: each place is a function or empty.")
         # merged into what is stored: one setting at a time, others kept
         return {**(getattr(self.instance, "preferences", None) or {}), **value}
 

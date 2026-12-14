@@ -6,7 +6,7 @@
 - **Location**: a tree. *Site › Building › Room › Cabinet › Shelf* (also fridge, freezer, glovebox, box). A location can list allowed **storage classes**; a container stored where its class is not allowed gets a warning.
 
 ## Managing locations
-**Locations** (under *Chemicals* in the side menu) shows the tree; click a place to open what is inside it, or search by name, path or barcode.
+**Locations** (under *Inventory* in the top bar or the menu) shows the tree; click a place to open what is inside it, or search by name, path or barcode.
 - **Add a place** at the top, or *Add a place inside* from a place's **⋯** menu (the kind is suggested: a shelf inside a cabinet, a cabinet inside a room).
 - **Edit or move**: name, kind, group, where it sits (*Inside*), allowed storage classes, temperature, barcode and notes. Moving a place moves everything inside it; a place cannot go inside itself.
 - **Delete** only works on an empty place: nothing inside it and no bottles (binned or disposed bottles do not count).
