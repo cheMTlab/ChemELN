@@ -24,7 +24,7 @@ Groups can share **which chemicals they have and how much**, so colleagues here 
 ### Set-up (instance administrators)
 
 1. Set `CHEMTLAB_ALLOW_FEDERATION=true` and restart.
-2. Under *Lab → Partner network*, add the partner's name and address, for example `https://chemtlab.partner.edu`. CheMTlab shows a **token once**. Send that token to the partner's administrator over a safe channel.
+2. Under *Lab Management → Partner network*, add the partner's name and address, for example `https://chemtlab.partner.edu`. CheMTlab shows a **token once**. Send that token to the partner's administrator over a safe channel.
 3. The partner does the same on their server and sends you their token. Paste it as *Their token* for that partner.
 4. The partner calls your server with your token (header `Authorization: Partner <token>`). Use the refresh button to issue a new token, or untick *Active* to cut a partner off.
 
@@ -34,4 +34,4 @@ Under *People & permissions → Groups*, switch on *Share this group's available
 
 ### Searching
 
-Anyone signed in can search under *Lab → Partner network*. Results come from your own institution and from every active partner; each partner has 6 seconds to answer. Click a contact email to ask for a chemical.
+Anyone signed in can search under *Lab Management → Partner network*. Results come from your own institution and from every active partner; each partner has 6 seconds to answer. Click a contact email to ask for a chemical.

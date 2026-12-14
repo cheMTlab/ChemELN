@@ -1,6 +1,6 @@
 # CMR exposure record
 
-EU Directive 2004/37/EC (as amended in 2022) requires employers to keep a record of every worker who handles category 1A/1B **carcinogenic, mutagenic or reprotoxic** substances, and to keep it for 40 years. CheMTlab already knows who ran which reaction with which bottle, so it builds this record for you. Open it under *Lab → CMR exposure record*.
+EU Directive 2004/37/EC (as amended in 2022) requires employers to keep a record of every worker who handles category 1A/1B **carcinogenic, mutagenic or reprotoxic** substances, and to keep it for 40 years. CheMTlab already knows who ran which reaction with which bottle, so it builds this record for you. Open it under *Lab Management → CMR exposure record*.
 
 ## What is counted
 - **Experiment rows** (reagents, solvents, catalysts, products) whose compound carries one of these hazard statements:
