@@ -115,7 +115,11 @@ def test_redox_potential_refined_with_orca_and_gaussian_outputs(api, make_user):
         ("ground", "optfreq", 0, 1),
         ("cation", "optfreq", 1, 2),
     ]
-    assert d["species"][1]["file"] == "02-cation" and d["species"][1]["solvent"] == "acetonitrile"
+    # named after the order, the species and the calculation's code with its initials
+    assert d["species"][1]["file"] == "02-cation_US-1-cation1"
+    assert (
+        d["species"][1]["code"] == "US-1-cation1" and d["species"][1]["solvent"] == "acetonitrile"
+    )
     e_ox_xtb = next(v for v in d["values"] if v["key"] == "e_ox")["value"]
     assert e_ox_xtb is not None
 
@@ -559,3 +563,45 @@ def test_a_single_point_on_top_keeps_the_frequency_job_corrections(api, make_use
 def test_an_unknown_energy_choice_is_refused(api, make_user):
     wf = _redox(api, make_user)
     assert api.get(f"/api/chem/refine/?workflow={wf}&energy=x").status_code == 400
+
+
+# --- the DFT energies CSV and codes in names ------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_the_dft_energies_table_has_every_energy_at_both_levels(api, make_user):
+    wf = _redox(api, make_user)
+    d = _post(api, wf, "energy=g&qh=1")
+    t = {r["key"]: r for r in d["energy_table"]}
+    g, c = t["ground"], t["cation"]
+    assert g["code"] == "US-1-gs1" and g["file"] == "a.out" and g["program"] == "orca"
+    assert (g["method"], g["basis"]) == ("r2SCAN-3c", "(built in)")
+    assert (c["method"], c["basis"], c["charge"], c["mult"]) == ("UB3LYP", "def2SVP", 1, 2)
+    po, pg = dftout.parse(ORCA), dftout.parse(G16)
+    th = thermo.thermo(po["xyz"], po["freqs"], po["e_elec"])
+    assert g["dft"]["e"] == pytest.approx(po["e_elec"])
+    assert g["dft"]["zpe"] == pytest.approx(th["zpe"], abs=1e-8)
+    assert g["dft"]["g_qh"] == pytest.approx(th["g_qh"], abs=1e-8)
+    assert g["dft"]["g_rrho"] == pytest.approx(th["g"], abs=1e-8)
+    assert g["dft"]["h_qh"] == pytest.approx(th["h_qh"], abs=1e-8)
+    assert g["dft"]["h_rrho"] == pytest.approx(th["h"], abs=1e-8)
+    assert g["dft"]["imaginary"] == 0 and c["dft"]["imaginary"] == 0
+    assert c["dft"]["e"] == pytest.approx(pg["e_elec"])
+    # the xtb values in the same row, from the same thermochemistry
+    tx = thermo.thermo(H2CO, FREQS, -11.40)
+    assert g["original"]["e"] == -11.40 and g["original"]["imaginary"] == 0
+    assert g["original"]["g_qh"] == pytest.approx(tx["g_qh"], abs=1e-8)
+    # the same table whatever the energy choice
+    assert _post(api, wf, "energy=e")["energy_table"] == d["energy_table"]
+
+
+@pytest.mark.django_db
+def test_an_output_named_by_its_code_is_matched_by_name(api, make_user):
+    wf = _redox(api, make_user)
+    # without the initials too, and with the ORCA output given the cation's name: the name wins
+    # only where charge and multiplicity agree, so the ground state still goes to "ground"
+    d = api.post(
+        f"/api/chem/refine/?workflow={wf}", _files(("US-1-gs1.out", ORCA), ("1-cation1.log", G16))
+    ).json()
+    by = {f["file"]: (f["species"], f["by"]) for f in d["files"]}
+    assert by == {"US-1-gs1.out": ("ground", "file name"), "1-cation1.log": ("cation", "file name")}

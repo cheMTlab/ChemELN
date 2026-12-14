@@ -3,8 +3,15 @@ import { type DftOptions, dftInput, type Task } from './dft'
 import { type EnergyChoice, type EnergyKind, SYMBOL } from './energy'
 
 export type RefineSpecies = {
-  key: string; label: string; task: Task; charge: number; mult: number; solvent: string
+  key: string; code?: string; label: string; task: Task; charge: number; mult: number; solvent: string
   xyz: string; file: string; job: string; done: boolean
+}
+/** Every energy of one species at one level (Eh): E, ZPE, H and G (quasi-harmonic and RRHO). */
+export type LevelEnergies = { e: number | null; zpe: number | null; h_qh: number | null; h_rrho: number | null; g_qh: number | null; g_rrho: number | null; imaginary: number | null }
+/** One species' row of the DFT energies CSV: the DFT energies and the xtb ones side by side. */
+export type EnergyTableRow = {
+  code: string; key: string; label: string; file: string; expected_file: string; program: string; method: string; basis: string
+  charge: number; mult: number; dft: LevelEnergies; original: LevelEnergies
 }
 export type RefineValue = { key: string; label: string; unit: string; value?: number | null; original?: number | null; dft?: number | null }
 export type RefineFile = { file: string; species?: string; label?: string; by?: string; error?: string; warning?: string; program?: string; route?: string; imaginary?: number }
@@ -16,7 +23,7 @@ export type RefineInfo = {
   property: string; title: string; note: string; original: string; temperature: number
   cutoff?: number; concentration?: string; energy?: EnergyKind; qh?: boolean
   species: RefineSpecies[]; values: RefineValue[]
-  energies?: RefineEnergy[]; available?: { original: RefineAvailable; dft?: RefineAvailable }
+  energies?: RefineEnergy[]; energy_table?: EnergyTableRow[]; available?: { original: RefineAvailable; dft?: RefineAvailable }
   files?: RefineFile[]; missing?: string[]
 }
 
@@ -72,7 +79,7 @@ export const outExt = (o: DftOptions) => (o.program === 'orca' ? 'out' : 'log')
 export function refineInputs(species: RefineSpecies[], o: DftOptions, title: string, sameSolvent: boolean): { name: string; text: string }[] {
   return species.filter((s) => s.done && s.xyz).map((s) => ({
     name: `${s.file}.${ext(o)}`,
-    text: dftInput({ ...o, task: s.task, solvent: sameSolvent ? dftSolvent(s.solvent) : o.solvent }, s.xyz, s.charge, s.mult, `${title}: ${s.label}`),
+    text: dftInput({ ...o, task: s.task, solvent: sameSolvent ? dftSolvent(s.solvent) : o.solvent }, s.xyz, s.charge, s.mult, `${s.code ? `${s.code} ` : ''}${title}: ${s.label}`),
   }))
 }
 
@@ -92,8 +99,39 @@ export function runScripts(o: DftOptions, names: string[]): { name: string; text
 }
 
 export function readme(info: RefineInfo, o: DftOptions): string {
-  const rows = info.species.filter((s) => s.done).map((s) => `  ${s.file}.${outExt(o)}  ←  ${s.label} (charge ${s.charge}, multiplicity ${s.mult}): ${TASK_LABEL[s.task] ?? s.task}`)
+  const rows = info.species.filter((s) => s.done).map((s) => `  ${s.file}.${outExt(o)}  ←  ${s.code ? `${s.code}, ` : ''}${s.label} (charge ${s.charge}, multiplicity ${s.mult}): ${TASK_LABEL[s.task] ?? s.task}`)
   return `${info.title}\nOriginal level: ${info.original}\n\nOutputs needed (drop them all at once on the "Refine with DFT" panel):\n${rows.join('\n')}\n\nAny file names work: outputs are matched by name first, else by charge, multiplicity and geometry.\nA single point at a higher level on an optimised geometry may be added next to its Opt + Freq output.\n`
+}
+
+/** The calculation's code without the structure (NM-3 from NM-3-gs1), to name its files. */
+export const calcPrefix = (info: Pick<RefineInfo, 'species'>) => {
+  const c = info.species.find((s) => s.code)?.code ?? ''
+  return c.replace(/-[^-]*$/, '')
+}
+
+/** The zip of all inputs: NM-3-redox-dft-inputs.zip. */
+export const zipName = (info: Pick<RefineInfo, 'species' | 'property'>) =>
+  `${[calcPrefix(info), info.property].filter(Boolean).join('-')}-dft-inputs.zip`
+
+const LEVEL_COLS = ['E (Eh)', 'ZPE (Eh)', 'H quasi-harmonic (Eh)', 'H RRHO (Eh)', 'G quasi-harmonic (Eh)', 'G RRHO (Eh)', 'imaginary frequencies'] as const
+const levelRow = (x: LevelEnergies | undefined) => (x ? [x.e, x.zpe, x.h_qh, x.h_rrho, x.g_qh, x.g_rrho, x.imaginary] : LEVEL_COLS.map(() => null))
+
+/** The DFT energies CSV: one row per species, every energy read from its DFT output (E, ZPE, H
+ * and G, quasi-harmonic and RRHO, imaginary frequencies), with the original method's in the same
+ * row. Absolute energies, whatever energy the comparison uses. */
+export function dftEnergiesTable(info: Pick<RefineInfo, 'energy_table' | 'original' | 'temperature' | 'cutoff' | 'concentration'>): unknown[][] {
+  const who = info.original || 'original'
+  const head = [
+    'code', 'species', 'file', 'program', 'method', 'basis set', 'charge', 'multiplicity',
+    ...LEVEL_COLS.map((c) => `DFT ${c}`), ...LEVEL_COLS.map((c) => `${who} ${c}`),
+  ]
+  const note = `T ${info.temperature} K, ${info.concentration === '1atm' ? '1 atm' : '1 mol/L'}, quasi-harmonic cutoff ${info.cutoff ?? 100} cm⁻¹; ZPE, H and G from CheMTlab's thermochemistry at both levels; ZPE is the correction alone`
+  return [
+    head,
+    ...(info.energy_table ?? []).map((r) => [r.code, r.label, r.file, r.program, r.method, r.basis, r.charge, r.mult, ...levelRow(r.dft), ...levelRow(r.original)]),
+    [],
+    [note],
+  ]
 }
 
 /** Bar lengths for one value at two levels, on a scale of its own (units differ by row). */

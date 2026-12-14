@@ -1209,6 +1209,10 @@ class ComputeJobSerializer(serializers.ModelSerializer):
     )
     # what it is, formula, atoms, charge, date: to tell geometries apart in every picker
     label = serializers.SerializerMethodField()
+    # the code everywhere it is shown, with the owner's initials (NM-3-TS1); short_code is the
+    # stored one without them (3-TS1)
+    code = serializers.CharField(source="full_code", read_only=True)
+    short_code = serializers.CharField(source="code", read_only=True)
 
     class Meta:
         model = ComputeJob
@@ -1242,8 +1246,11 @@ class ComputeJobSerializer(serializers.ModelSerializer):
             "deleted_at",
             "calc_no",
             "code",
+            "short_code",
+            "initials",
         ]
         read_only_fields = [
+            "initials",
             "deleted_at",
             "calc_no",
             "code",
@@ -1436,6 +1443,12 @@ class ComputeJobViewSet(
         if self.action == "list" and self.request.query_params.get("full") not in ("1", "true"):
             qs = qs.defer("log", "files")  # ensemble is still read for n_frames
         exp = self.request.query_params.get("experiment")
+        code = self.request.query_params.get("code")
+        if code and self.action == "list":
+            # a calculation by its code, with the initials (NM-3-TS1) or without (3-TS1)
+            from .numbering import lookup
+
+            qs = lookup(qs, code)
         if self.action == "list" and self.request.query_params.get("geometry") in ("1", "true"):
             # every finished calculation with a structure to start from (pickers): not only
             # the newest page, and no scans or property-only jobs
@@ -1717,6 +1730,12 @@ class MechanismViewSet(viewsets.ModelViewSet):
                 {
                     "id": s.get("id"),
                     "label": s.get("label", ""),
+                    # the calculations behind this level, by their codes (NM-3-TS1)
+                    "codes": [
+                        jobs[str(tm["job"])].full_code
+                        for tm in s.get("terms", [])
+                        if str(tm["job"]) in jobs and jobs[str(tm["job"])].code
+                    ],
                     "kind": s.get("kind"),
                     "ok": ok and bool(s.get("terms")),
                     "electronic_only": electronic_only,

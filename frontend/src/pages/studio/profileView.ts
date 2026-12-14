@@ -7,11 +7,11 @@ export type ProfileView = { hidden: string[]; groups: { label: string; members: 
 export const EMPTY_VIEW: ProfileView = { hidden: [], groups: [] }
 
 export type AbsRow = {
-  id: string; label: string; kind: string; ok?: boolean
+  id: string; label: string; kind: string; ok?: boolean; codes?: string[]
   e_eh?: number | null; e_zpe_eh?: number | null; h_eh?: number | null; h_rrho_eh?: number | null; g_eh?: number | null; g_rrho_eh?: number | null
 } & EnergyRow
 
-export type ShownRow = { id: string; label: string; kind: string; members: string[] } & EnergyRow
+export type ShownRow = { id: string; label: string; kind: string; members: string[]; codes?: string[] } & EnergyRow
 
 const KCAL = 627.5094740631
 const KEYS: [keyof EnergyRow, keyof AbsRow][] = [
@@ -52,7 +52,7 @@ export function applyView(rows: AbsRow[], view: ProfileView): ShownRow[] {
   }
   const ref = levels.find((lv) => abs(lv, 'e_eh') != null)
   return levels.map((lv) => {
-    const out: ShownRow = { id: lv.id, label: lv.label, kind: lv.kind, members: lv.members.map((m) => m.id), e: null, g: null }
+    const out: ShownRow = { id: lv.id, label: lv.label, kind: lv.kind, members: lv.members.map((m) => m.id), codes: lv.members.flatMap((m) => m.codes ?? []), e: null, g: null }
     for (const [rel, key] of KEYS) {
       const a = abs(lv, key)
       const r0 = ref ? abs(ref, key) : null

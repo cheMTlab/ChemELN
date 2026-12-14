@@ -91,7 +91,19 @@ Every calculation gets a number: 1, 2, 3… for each user, in the order started.
 - `3-irc1`, `3-irc2`: the two IRC sides;
 - in a workflow, the step: `5-opt1`, `5-freq1`, `5-uv1`.
 
-The codes appear on the chips in **Your calculations**, in every structure picker (energy scheme, reaction builder, "a complex I already have"), and on the TS, complex and product cards of a search. When a re-run reuses a structure, the copy gets the code of its new search. Calculations made before codes existed were numbered in the order they were made.
+**Initials in front.** The code is shown with the initials of the person who ran the calculation: `NM-3-TS1`. The initials come from the profile's *Initials*, if set (as for lab-book codes); otherwise from the first letters of the first and last name; otherwise from the email address. They are stored with the number when the calculation is made, so a later change of name leaves existing codes as they were. Every structure of one calculation keeps the same initials. Calculations made before initials were added got their owner's current initials.
+
+The codes appear in these places:
+- the chips in **Your calculations**;
+- every structure picker (energy scheme, reaction builder, "a complex I already have") and the 3D viewers;
+- the TS, complex and product cards of a search, and the levels of an energy profile (in its CSV);
+- the S₁/T₁ minima;
+- the names of downloaded files: `NM-3-TS1-input.xyz`, and DFT inputs such as `NM-3-TS1_…-optfreq.inp`;
+- the Refine with DFT inputs and zip (`01-ground_NM-3-gs1.inp`, `NM-3-redox-dft-inputs.zip`).
+
+When a re-run reuses a structure, the copy gets the code of its new search. Calculations made before codes existed were numbered in the order they were made.
+
+**Finding a calculation by its code.** Pickers search their labels, so a code typed without the initials (`3-TS1`) still finds it. The API looks a calculation up by either form: `/api/compute-jobs/?code=NM-3-TS1` or `?code=3-TS1`.
 
 ## Rotational barriers
 The **Rotational barrier** tab estimates how hard it is to turn a bond, which tells you, for example, whether a biaryl will exist as separable atropisomers or whether an amide shows two rotamers in the NMR.
@@ -367,6 +379,12 @@ The panel does three things:
      - for ΔH and ΔG, the GoodVibes quasi-harmonic correction on or off (Grimme qRRHO entropy, Head-Gordon enthalpy, 100 cm⁻¹ cutoff).
 
      The choice applies to both levels, so the comparison is like for like: a redox potential, BDE, pKa, barrier or profile level from ΔG at xtb is compared with the same from ΔG at DFT. Each value's label says which energy it comes from. **Show the energies used** lists, for every species, the energy (Eh) behind the numbers at each level. The chart and the CSV/image export follow the choice. BDEs keep their own choice, ΔH by default as BDEs are usually quoted; every other property shares the Studio-wide choice.
+   - **DFT energies (.csv).** Every energy read from the DFT outputs, one row per species, in absolute Eh, with the original method's values in the same row:
+     - code, species, the file it came from, program, method and basis set (from the route);
+     - charge and multiplicity;
+     - E, the ZPE correction, H and G (each quasi-harmonic and RRHO), and the number of imaginary frequencies.
+
+     This is in addition to the comparison CSV (the property values), and is the same whatever energy the comparison uses. The energy profile's Refine panel offers it too.
    - **Without frequencies.** ΔE + ZPE, ΔH and ΔG need frequencies for every species, at that level. Where some are missing they are greyed out, with the species named. Examples: the S₁/T₁ minima (optimisations without frequencies), a TD-DFT optimisation of S₁, or an output from an Opt without Freq. ΔE is always available.
    - H, G and the ZPE at both levels come from CheMTlab's own thermochemistry (as for xtb) at the same temperature, cutoff and standard state. Only the electronic structure differs. On the ORCA test file, this G agrees with ORCA's own to within 0.5 kcal/mol.
    - One method-specific term differs: xtb redox potentials include GFN2-xTB's IP/EA shift, and DFT potentials do not (ΔG − 4.68 V vs SCE).

@@ -195,3 +195,70 @@ def rmsd(a: str, b: str) -> float | None:
 def formula(xyz: str) -> str:
     sym, _ = read_xyz(xyz)
     return " ".join(f"{s}{sym.count(s)}" for s in sorted(set(sym)))
+
+
+# ORCA keywords that are not the method or the basis set
+_ORCA_WORDS = {
+    "opt",
+    "freq",
+    "numfreq",
+    "optts",
+    "sp",
+    "tightscf",
+    "verytightscf",
+    "tightopt",
+    "looseopt",
+    "uks",
+    "rks",
+    "roks",
+    "uhf",
+    "rhf",
+    "d3bj",
+    "d3zero",
+    "d4",
+    "rijcosx",
+    "rij",
+    "nori",
+    "defgrid1",
+    "defgrid2",
+    "defgrid3",
+    "grid4",
+    "grid5",
+    "finalgrid6",
+    "largeprint",
+    "miniprint",
+    "normalprint",
+    "slowconv",
+    "veryslowconv",
+    "irc",
+    "scanTS".lower(),
+    "printbasis",
+    "keepdens",
+}
+_BASIS = re.compile(
+    r"^(def2-|ma-def2|cc-p|aug-cc|jun-cc|6-31|6-311|sto-|pcseg|x2c|sv\(p\)|svp|tzvp)", re.I
+)
+
+
+def level(p: dict) -> tuple[str, str]:
+    """(method, basis set) from a parsed output's route, '' where it can't be told."""
+    route = p.get("route", "")
+    if p.get("program") == "gaussian":
+        m = re.search(
+            r"(?:^|\s)#\w?\s*(?:\S+\s+)*?([A-Za-z0-9\-+()]+)/([A-Za-z0-9\-+*(),]+)", route
+        )
+        return (m.group(1), m.group(2)) if m else ("", "")
+    method = basis = ""
+    for w in route.replace("!", " ").split():
+        lw = w.lower()
+        if lw in _ORCA_WORDS or "(" in lw or lw.startswith(("aux", "def2/j", "def2-tzvp/c")):
+            continue
+        if "/" in lw:
+            continue  # auxiliary basis sets
+        if _BASIS.match(w):
+            basis = basis or w
+        elif not method:
+            method = w
+    if method.lower().endswith("-3c"):
+        basis = basis or "(built in)"
+    return method, basis

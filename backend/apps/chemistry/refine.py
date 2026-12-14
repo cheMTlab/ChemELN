@@ -49,16 +49,27 @@ class Species:
     def xyz(self) -> str:
         return self.job.result_xyz or self.job.input_xyz
 
+    @property
+    def code(self) -> str:
+        """The calculation's code with its owner's initials (NM-3-gs1), as everywhere."""
+        return getattr(self.job, "full_code", "") or ""
+
+    def file(self, n: int) -> str:
+        """Input and output name: 01-ground_NM-3-gs1 (the order, the species, the code)."""
+        safe = re.sub(r"[^A-Za-z0-9-]", "", self.code)
+        return f"{n:02d}-{self.key}" + (f"_{safe}" if safe else "")
+
     def info(self, n: int) -> dict:
         return {
             "key": self.key,
+            "code": self.code,
             "label": self.label,
             "task": self.task,
             "charge": self.charge,
             "mult": self.mult,
             "solvent": self.solvent,
             "xyz": self.xyz,
-            "file": f"{n:02d}-{self.key}",
+            "file": self.file(n),
             "job": str(self.job.id),
             "done": self.job.status == "done",
         }
@@ -391,9 +402,12 @@ def values(recipe: Recipe, en: dict, ctx: dict, xtb: bool) -> list[dict]:
 
 
 def _name_match(name: str, sp: Species, n: int) -> bool:
+    """Named after the species (01-ground…, …ground…) or its code, with or without the
+    initials (NM-3-gs1, 3-gs1)."""
     stem = re.sub(r"\.[A-Za-z0-9]+$", "", name.rsplit("/", 1)[-1]).lower()
-    return stem.startswith(f"{n:02d}-{sp.key}") or bool(
-        re.search(rf"(^|[^a-z0-9]){re.escape(sp.key)}([^a-z0-9]|$)", stem)
+    tokens = [sp.key, getattr(sp.job, "code", "") or "", sp.code]
+    return stem.startswith(f"{n:02d}-{sp.key}") or any(
+        t and re.search(rf"(^|[^a-z0-9]){re.escape(t.lower())}([^a-z0-9]|$)", stem) for t in tokens
     )
 
 
@@ -488,8 +502,12 @@ def dft_energies(recipe: Recipe, got: dict, ctx: dict) -> tuple[dict, dict]:
                 },
             )
         out[s.key] = en
+        method, basis = dftout.level(main)
         info[s.key] = {
             "has_freq": en["g"] is not None,
+            "method": method,
+            "basis": basis,
+            "imaginary": freq["imaginary"] if freq else None,
             "program": main["program"],
             "route": main.get("route", "")[:120],
             "single_point_on_top": sp_only is not None and freq is not None,
@@ -512,9 +530,66 @@ def compare(recipe: Recipe, outputs: list[tuple[str, str]], ctx: dict) -> dict:
         "species_dft": info,
         "values": vals,
         "energies": used(recipe, orig, dft, ctx),
+        "energy_table": energy_table(recipe, orig, dft, info, rows),
         "available": {"original": availability(recipe, orig), "dft": availability(recipe, dft)},
         "missing": [s.label for s in recipe.species if s.key not in dft],
     }
+
+
+def _xtb_imaginary(job) -> int | None:
+    r = job.results or {}
+    if r.get("imaginary") is not None:
+        return int(r["imaginary"])
+    fr = r.get("frequencies")
+    if not fr:
+        return None
+    return sum(1 for f in fr if (f.get("freq") if isinstance(f, dict) else f) < 0)
+
+
+def energy_table(recipe: Recipe, orig: dict, dft: dict, info: dict, rows: list[dict]) -> list[dict]:
+    """Every energy of every species at both levels, one row each (the DFT energies CSV):
+    E, E+ZPE, H and G (quasi-harmonic and RRHO), in Eh, and the imaginary frequencies."""
+    out = []
+    for n, s in enumerate(recipe.species, 1):
+        d, o, i = dft.get(s.key) or {}, orig.get(s.key) or {}, info.get(s.key) or {}
+        files = [r["file"] for r in rows if r.get("species") == s.key]
+
+        def zpe(x):
+            return None if x.get("zpe") is None else x["zpe"] - x["e"]
+
+        out.append(
+            {
+                "code": s.code,
+                "key": s.key,
+                "label": s.label,
+                "file": "; ".join(files),
+                "expected_file": s.file(n),
+                "program": i.get("program", ""),
+                "method": i.get("method", ""),
+                "basis": i.get("basis", ""),
+                "charge": s.charge,
+                "mult": s.mult,
+                "dft": {
+                    "e": d.get("e"),
+                    "zpe": zpe(d) if d else None,
+                    "h_qh": d.get("h"),
+                    "h_rrho": d.get("h_rrho"),
+                    "g_qh": d.get("g"),
+                    "g_rrho": d.get("g_rrho"),
+                    "imaginary": i.get("imaginary"),
+                },
+                "original": {
+                    "e": o.get("e"),
+                    "zpe": zpe(o) if o else None,
+                    "h_qh": o.get("h"),
+                    "h_rrho": o.get("h_rrho"),
+                    "g_qh": o.get("g"),
+                    "g_rrho": o.get("g_rrho"),
+                    "imaginary": _xtb_imaginary(s.job),
+                },
+            }
+        )
+    return out
 
 
 def used(recipe: Recipe, orig: dict, dft: dict | None, ctx: dict) -> list[dict]:

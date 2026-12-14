@@ -541,7 +541,8 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
   const charge = Number(job.options?.charge ?? 0)
   const mult = Number(job.options?.multiplicity ?? 1)
   const solvent = String(job.options?.solvent ?? '')
-  const name = `${job.kind}-${job.id.slice(0, 6)}`
+  // downloads are named by the calculation's code, with its owner's initials (NM-3-TS1)
+  const name = job.code || `${job.kind}-${job.id.slice(0, 6)}`
   const frames = job.ensemble ?? []
   const emin = Math.min(...frames.map((f) => f.energy_eh ?? Infinity))
   const geom = job.result_xyz || job.input_xyz
@@ -579,7 +580,7 @@ function JobDetail({ job, onUseGeometry, onShowCurve, onStudy }: { job: ComputeJ
           <details open={job.status === 'done'}>
             <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>Prepare a DFT input from this geometry (ORCA / Gaussian)</summary>
             <Box mt="xs">
-              <DftInput xyz={geom} charge={charge} mult={mult} title={job.title || job.smiles || 'structure'} task={defaultTask(job.kind, r.imaginary)} solvent={solvent} compact />
+              <DftInput xyz={geom} charge={charge} mult={mult} title={[job.code, job.title || job.smiles || 'structure'].filter(Boolean).join(' ')} task={defaultTask(job.kind, r.imaginary)} solvent={solvent} compact />
             </Box>
           </details>
         </Paper>

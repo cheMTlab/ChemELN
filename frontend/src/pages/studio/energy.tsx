@@ -90,10 +90,11 @@ export function EnergyChooser({ value, onChange, unavailable }: { value: EnergyC
   )
 }
 
-/** The rows of a profile as a table: label, kind and every energy, kcal/mol. */
-export function energyTable(sp: ({ label: string; kind: string } & EnergyRow)[]): unknown[][] {
+/** The rows of a profile as a table: label, the calculations' codes, kind and every energy,
+ * kcal/mol. */
+export function energyTable(sp: ({ label: string; kind: string; codes?: string[] } & EnergyRow)[]): unknown[][] {
   return [
-    ['species', 'kind', 'ΔE', 'ΔE+ZPE', 'ΔH (RRHO)', 'ΔH (quasi-harmonic)', 'ΔG (RRHO)', 'ΔG (quasi-harmonic)'],
-    ...sp.map((x) => [x.label, x.kind === 'ts' ? 'TS' : 'minimum', x.e, x.e_zpe, x.h_rrho, x.h, x.g_rrho, x.g]),
+    ['species', 'calculations', 'kind', 'ΔE', 'ΔE+ZPE', 'ΔH (RRHO)', 'ΔH (quasi-harmonic)', 'ΔG (RRHO)', 'ΔG (quasi-harmonic)'],
+    ...sp.map((x) => [x.label, (x.codes ?? []).join('; '), x.kind === 'ts' ? 'TS' : 'minimum', x.e, x.e_zpe, x.h_rrho, x.h, x.g_rrho, x.g]),
   ]
 }

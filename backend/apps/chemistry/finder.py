@@ -1414,13 +1414,13 @@ def status(finder: str, user) -> dict:
     rc_from = pc_from = None
     ends_info: dict = {}
     irc = None
-    codes: dict = {"ts": ts.code if ts else ""}
+    codes: dict = {"ts": ts.full_code if ts else ""}
     if scan_backed:
         ends_jobs = [x for x in (e["rc"], e["rc_held"], e["pc"], *e["frags"]) if x]
         stages["ends"] = [brief(x) for x in ends_jobs]
         rc_job = finder_ends.complex_job(e)
         pc_job = e["pc"] if e["pc"] and e["pc"].status == "done" else None
-        codes.update(rc=rc_job.code if rc_job else "", pc=pc_job.code if pc_job else "")
+        codes.update(rc=rc_job.full_code if rc_job else "", pc=pc_job.full_code if pc_job else "")
         if rc_job:
             geoms["rc"] = rc_job.result_xyz or rc_job.input_xyz
             ro = rc_job.options or {}
@@ -1484,7 +1484,7 @@ def status(finder: str, user) -> dict:
         m = (mecp_job.results or {}).get("mecp") or {}
         mecp = {
             "job": str(mecp_job.id),
-            "code": mecp_job.code,
+            "code": mecp_job.full_code,
             "status": mecp_job.status,
             "error": mecp_job.error,
             "from": (mecp_job.options or {}).get("mecp_from") or "start",
@@ -1497,7 +1497,7 @@ def status(finder: str, user) -> dict:
             "xyz": mecp_job.result_xyz if mecp_job.status == "done" else "",
             "s0": {
                 "job": str(s0_job.id),
-                "code": s0_job.code,
+                "code": s0_job.full_code,
                 "status": s0_job.status,
                 "energy_eh": s0_job.energy_eh,
                 "xyz": s0_job.result_xyz if s0_job.status == "done" else "",
@@ -1545,7 +1545,7 @@ def status(finder: str, user) -> dict:
         "ts_attempts": [
             {
                 "id": str(j.id),
-                "code": j.code,
+                "code": j.full_code,
                 "freq": abs(((j.results or {}).get("imaginary_freqs") or [0])[0]),
                 "energy_eh": j.energy_eh,
                 "mode_on_bond": (j.results or {}).get("mode_on_bond"),

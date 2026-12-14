@@ -14,7 +14,7 @@ import Viewer3D from './Viewer3D'
 
 const SOLVENTS = ['', 'water', 'methanol', 'acetonitrile', 'dmso', 'thf', 'ch2cl2', 'chcl3', 'toluene', 'benzene', 'hexane']
 
-type Row = { state: 'S0' | 'S1' | 'T1'; id: string; status: string; error: string; energy_eh: number | null; xyz: string; adiabatic_ev?: number; vertical_emission_ev?: number; vertical_emission_nm?: number | null }
+type Row = { state: 'S0' | 'S1' | 'T1'; id: string; code?: string; status: string; error: string; energy_eh: number | null; xyz: string; adiabatic_ev?: number; vertical_emission_ev?: number; vertical_emission_nm?: number | null }
 type Res = { complete: boolean; gxtb: boolean; gxtb_available: boolean; states: Row[]; delta_st_ev?: number }
 
 const NAME: Record<string, string> = { S0: 'S₀ (ground state)', S1: 'S₁ (first excited singlet)', T1: 'T₁ (lowest triplet)' }
@@ -76,7 +76,7 @@ export function ExcitedOptResults({ workflow }: { workflow: string }) {
         <Table.Tbody>
           {d.states.map((r) => (
             <Table.Tr key={r.state}>
-              <Table.Td>{NAME[r.state]}</Table.Td>
+              <Table.Td>{NAME[r.state]}{r.code && <Text span size="xs" c="dimmed" ff="monospace"> {r.code}</Text>}</Table.Td>
               <Table.Td>{r.status === 'failed' ? <Text size="xs" c="red">{r.error || 'failed'}</Text> : <Badge size="xs" variant="light" color={r.status === 'done' ? 'teal' : 'gray'}>{r.status}</Badge>}</Table.Td>
               <Table.Td>{r.adiabatic_ev != null ? `${r.adiabatic_ev.toFixed(2)} eV` : r.state === 'S0' ? '0' : '–'}</Table.Td>
               <Table.Td>{r.vertical_emission_ev != null ? `${r.vertical_emission_ev.toFixed(2)} eV${r.vertical_emission_nm ? ` (${r.vertical_emission_nm} nm)` : ''}` : '–'}</Table.Td>
@@ -95,7 +95,7 @@ export function ExcitedOptResults({ workflow }: { workflow: string }) {
             <SegmentedControl size="xs" value={shown?.state ?? ''} onChange={setPick} data={withXyz.map((r) => ({ value: r.state, label: r.state === 'S0' ? 'S₀' : r.state === 'S1' ? 'S₁' : 'T₁' }))} />
             {shown?.energy_eh != null && <Text size="xs" c="dimmed">{NAME[shown.state]}: {shown.energy_eh.toFixed(6)} Eh</Text>}
           </Group>
-          {shown && <Viewer3D key={shown.state} xyz={shown.xyz} height={260} name={`${shown.state}-minimum`} />}
+          {shown && <Viewer3D key={shown.state} xyz={shown.xyz} height={260} name={`${shown.code ? `${shown.code}-` : ''}${shown.state}-minimum`} />}
         </Stack>
       )}
       <RefineDft workflow={workflow} ready={d.complete} />

@@ -8,9 +8,10 @@ import { type DragEvent, useRef, useState } from 'react'
 
 import { api } from '../../api/client'
 import ExportMenu from '../../components/ExportMenu'
+import { downloadCsv } from '../../components/exporting'
 import { BASES, COMPOSITE, type DftOptions, METHODS, type Program } from './dft'
 import { type EnergyChoice, EnergyChooser, type EnergyScope, SYMBOL, useEnergyChoice } from './energy'
-import { barScale, comparisonTable, energyQuery, refineEnergyLabel, outExt, readme, type RefineInfo, refineInputs, type RefineValue, runScripts, TASK_LABEL, unavailable } from './refine'
+import { barScale, calcPrefix, comparisonTable, dftEnergiesTable, energyQuery, refineEnergyLabel, zipName, outExt, readme, type RefineInfo, refineInputs, type RefineValue, runScripts, TASK_LABEL, unavailable } from './refine'
 import { Refs } from './Refs'
 import { dftRefs, QH_REFS } from './refsFor'
 import { download } from './xyz'
@@ -74,7 +75,7 @@ function Panel({ info, query, energy, setEnergy }: { info: RefineInfo; query: st
   const res = files.length ? compare.data : undefined
   const bundle = () => {
     const names = inputs.map((x) => x.name)
-    downloadZip(`${info.property}-dft-inputs.zip`, [...inputs, ...runScripts(o, names), { name: 'README.txt', text: readme(info, o) }])
+    downloadZip(zipName(info), [...inputs, ...runScripts(o, names), { name: 'README.txt', text: readme(info, o) }])
   }
   return (
     <Stack gap="xs" mt="xs">
@@ -101,7 +102,7 @@ function Panel({ info, query, energy, setEnergy }: { info: RefineInfo; query: st
             const got = res?.files?.find((f) => f.species === s.key)
             return (
               <Table.Tr key={s.key}>
-                <Table.Td>{s.label}</Table.Td>
+                <Table.Td>{s.code && <Text span size="xs" ff="monospace" c="dimmed">{s.code} </Text>}{s.label}</Table.Td>
                 <Table.Td>{s.charge}, {s.mult}</Table.Td>
                 <Table.Td>{TASK_LABEL[s.task] ?? s.task}{s.solvent ? `, ${s.solvent}` : ''}</Table.Td>
                 <Table.Td>{got ? <Badge size="xs" color="teal" variant="light" style={{ textTransform: 'none' }}>{got.file}</Badge> : <code>{s.file}.{outExt(o)}</code>}</Table.Td>
@@ -173,7 +174,12 @@ function Results({ res, energy, setEnergy }: { res: RefineInfo; energy: EnergyCh
       {res.missing && res.missing.length > 0 && <Text size="xs" c="dimmed">Still missing: {res.missing.join(', ')}.</Text>}
       <Group justify="space-between" wrap="wrap" gap="xs">
         <EnergyChooser value={energy} onChange={setEnergy} unavailable={off} />
-        <ExportMenu target={chart} name={`${res.property}-dft-vs-xtb-${SYMBOL[energy.kind]}`} csv={() => comparisonTable(res, energy)} />
+        <Group gap="xs">
+          <Tooltip label={`Every energy read from the DFT outputs (E, ZPE, H and G, quasi-harmonic and RRHO, imaginary frequencies), one row per species, with ${res.original}'s in the same row`} multiline w={300}>
+            <Button size="compact-xs" variant="light" leftSection={<IconDownload size={12} />} disabled={!res.energy_table?.length} onClick={() => downloadCsv(`${[calcPrefix(res), res.property].filter(Boolean).join('-')}-dft-energies.csv`, dftEnergiesTable(res))}>DFT energies (.csv)</Button>
+          </Tooltip>
+          <ExportMenu target={chart} name={`${[calcPrefix(res), res.property].filter(Boolean).join('-')}-dft-vs-xtb-${SYMBOL[energy.kind]}`} csv={() => comparisonTable(res, energy)} />
+        </Group>
       </Group>
       {off.kinds.includes(energy.kind) && <Alert color="yellow" p="xs">{SYMBOL[energy.kind]} needs frequencies for every species. {off.reason} Choose ΔE, or add the frequency calculations.</Alert>}
       {!off.kinds.includes(energy.kind) && off.reason && <Text size="xs" c="dimmed">{off.reason}</Text>}

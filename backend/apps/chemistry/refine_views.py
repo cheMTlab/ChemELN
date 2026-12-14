@@ -87,6 +87,7 @@ def refine_dft(request):
                 **base,
                 "values": refine.values(recipe, orig, ctx, True),
                 "energies": refine.used(recipe, orig, None, ctx),
+                "energy_table": refine.energy_table(recipe, orig, {}, {}, []),
                 "available": {"original": refine.availability(recipe, orig)},
             }
         )
@@ -190,6 +191,7 @@ def excited_opt_results(request, workflow):
         row = {
             "state": name,
             "id": str(j.id),
+            "code": j.full_code,
             "status": j.status,
             "error": j.error,
             "energy_eh": j.energy_eh if j.status == "done" else None,

@@ -8,9 +8,16 @@ Each job of a calculation gets a code from its number and what it is, counted in
 jobs were made: 1-sm1, 1-sm2 (the starting materials), 1-scan1, 1-complex1, 1-TS1, 1-TS2 (a second
 TS attempt), 1-product1, 1-irc1… Pickers and viewers show the code first, so "the TS of 3" is
 always 3-TS1, wherever it is listed.
+
+The owner's initials lead the code everywhere it is shown: NM-3-TS1. They are stored with the
+number when the calculation is made (`ComputeJob.initials`), so a later change of name or initials
+leaves existing codes as they were. The stored `code` stays "3-TS1": a code typed without the
+initials still finds the calculation (`lookup`).
 """
 
 from __future__ import annotations
+
+import re
 
 from django.db import transaction
 
@@ -85,6 +92,40 @@ KIND_CODE = {
 }
 
 
+def initials_of(user) -> str:
+    """The person's initials: those set in their profile, else from first and last name, else
+    from the email they log in with. Letters and digits only, at most 6."""
+    if user is None:
+        return ""
+    raw = (getattr(user, "initials", "") or "").strip()
+    if not raw:
+        names = [p for p in (user.first_name, user.last_name) if p and p.strip()]
+        if names:
+            # Nuno Miguel Silva → NS: the first letter of the first and of the last name
+            raw = "".join(p.strip()[0] for p in names)
+        else:
+            login = getattr(user, "email", "") or getattr(user, "username", "") or ""
+            raw = re.sub(r"[^A-Za-z0-9]", "", login.split("@")[0])[:2]
+    return re.sub(r"[^A-Za-z0-9]", "", raw).upper()[:6]
+
+
+def full_code(initials: str, code: str) -> str:
+    """NM-3-TS1: the initials in front of the code (just the code where there are none)."""
+    return f"{initials}-{code}" if initials and code else code
+
+
+def lookup(qs, text: str):
+    """Calculations whose code is `text`, with the initials (NM-3-TS1) or without (3-TS1)."""
+    text = (text or "").strip()
+    m = re.fullmatch(r"(?:([A-Za-z0-9]+)-)?(\d+-[A-Za-z0-9-]+?\d+)", text)
+    if not m:
+        return qs.none()
+    ini, code = m.group(1), m.group(2)
+    if ini and not ini.isdigit():
+        return qs.filter(code__iexact=code, initials__iexact=ini)
+    return qs.filter(code__iexact=text)
+
+
 def word(job) -> str:
     o = job.options or {}
     role = str(o.get("role") or "")
@@ -124,7 +165,9 @@ def assign(job) -> None:
         first = peers.order_by("created_at").first()
         if first is not None:
             job.calc_no = first.calc_no
+            job.initials = first.initials or initials_of(job.user)
         else:
+            job.initials = initials_of(job.user)
             counter.last += 1
             counter.save(update_fields=["last"])
             job.calc_no = counter.last
@@ -153,6 +196,12 @@ def renamed(job) -> None:
         user_id=job.user_id, calc_no=job.calc_no, code__startswith=f"{job.calc_no}-{w}"
     ).count()
     job.code = f"{job.calc_no}-{w}{n + 1}"
+
+
+def backfill_initials(ComputeJob, User) -> None:  # noqa: N803 - historical models in migrations
+    """Existing calculations get their owner's initials as they are now."""
+    for user in User.objects.filter(pk__in=ComputeJob.objects.values("user_id")):
+        ComputeJob.objects.filter(user_id=user.pk, initials="").update(initials=initials_of(user))
 
 
 def backfill(ComputeJob, CalcCounter) -> None:  # noqa: N803 - historical models in migrations

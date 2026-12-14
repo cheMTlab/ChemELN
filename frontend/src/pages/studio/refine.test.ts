@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { type DftOptions, dftInput } from './dft'
-import { barScale, comparisonTable, energyQuery, readme, type RefineInfo, refineInputs, type RefineSpecies, runScripts, unavailable } from './refine'
+import { barScale, calcPrefix, comparisonTable, dftEnergiesTable, energyQuery, readme, type RefineInfo, refineInputs, type RefineSpecies, runScripts, unavailable } from './refine'
 import { crc32, zip } from './zip'
 
 const XYZ = '4\nformaldehyde\nC 0 0 0\nO 1.21 0 0\nH -0.55 0.94 0\nH -0.55 -0.94 0\n'
@@ -89,5 +89,33 @@ describe('Refine with DFT energy choice', () => {
     expect(rows.at(-1)).toEqual(['the molecule', 'ΔG (harmonic RRHO, 298.15 K, 1 mol/L)', -11.4, -114.45])
     expect(comparisonTable({ ...info(), concentration: '1atm', cutoff: 100 }, { kind: 'g', qh: true })[1][4]).toBe('ΔG (quasi-harmonic, cutoff 100 cm⁻¹, 298.15 K, 1 atm)')
     expect(comparisonTable(info(), { kind: 'e', qh: true })[1][4]).toBe('ΔE (electronic)')
+  })
+})
+
+describe('Refine with DFT: codes and the DFT energies CSV', () => {
+  const lv = (e: number, imaginary = 0) => ({ e, zpe: 0.0265, h_qh: e + 0.03, h_rrho: e + 0.031, g_qh: e + 0.005, g_rrho: e + 0.004, imaginary })
+  const info: RefineInfo = {
+    property: 'redox', title: 'Redox', note: '', original: 'GFN2-xTB', temperature: 298.15, cutoff: 100, concentration: '1M',
+    species: [{ ...sp('ground', 'optfreq'), code: 'NM-3-gs1' }], values: [],
+    energy_table: [{
+      code: 'NM-3-gs1', key: 'ground', label: 'the molecule', file: 'a.out', expected_file: '01-ground_NM-3-gs1', program: 'orca',
+      method: 'r2SCAN-3c', basis: '(built in)', charge: 0, mult: 1, dft: lv(-114.468), original: lv(-11.4),
+    }],
+  }
+
+  it('names the inputs, the README and the zip by the calculation code with its initials', () => {
+    expect(calcPrefix(info)).toBe('NM-3')
+    expect(refineInputs(info.species, o, 'H2CO', true)[0].text).toContain('NM-3-gs1 H2CO: ground')
+    expect(readme(info, o)).toContain('NM-3-gs1, ground (charge 0')
+  })
+
+  it('has one row per species, DFT and xtb energies side by side', () => {
+    const t = dftEnergiesTable(info)
+    expect(t[0].slice(0, 9)).toEqual(['code', 'species', 'file', 'program', 'method', 'basis set', 'charge', 'multiplicity', 'DFT E (Eh)'])
+    expect(t[0]).toContain('GFN2-xTB G quasi-harmonic (Eh)')
+    expect(t[0]).toHaveLength(8 + 7 * 2)
+    expect(t[1].slice(0, 9)).toEqual(['NM-3-gs1', 'the molecule', 'a.out', 'orca', 'r2SCAN-3c', '(built in)', 0, 1, -114.468])
+    expect(t[1][8 + 7]).toBe(-11.4) // the xtb E in the same row
+    expect(String(t.at(-1)?.[0])).toContain('298.15 K')
   })
 })
