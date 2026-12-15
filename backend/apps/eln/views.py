@@ -423,6 +423,33 @@ class ExperimentViewSet(viewsets.ModelViewSet):
         exp.refresh_from_db()
         return Response(ExperimentSerializer(exp, context={"request": request}).data)
 
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=True, methods=["post"], url_path="apply-template")
+    def apply_template(self, request, pk=None):
+        """Fill an empty experiment from a template. Body: {"template": "<id>"}"""
+        exp = self._unlocked()
+        tpl = (
+            ExperimentTemplate.objects.filter(
+                Q(group__isnull=True) | Q(group__in=contributor_group_ids(request.user))
+            )
+            .filter(pk=request.data.get("template"))
+            .first()
+        )
+        if tpl is None:
+            raise ValidationError({"template": "Choose a template."})
+        if exp.components.exists():
+            raise ValidationError({"detail": "Templates fill an empty experiment only."})
+        exp.template = tpl
+        exp.kind = tpl.kind or exp.kind
+        if not exp.title:
+            exp.title = tpl.name
+        exp.save()
+        services.apply_template(exp)
+        services.recalculate(exp)
+        services.sync_scheme(exp, 1)
+        exp.refresh_from_db()
+        return Response(ExperimentSerializer(exp, context={"request": request}).data)
+
     @action(detail=True, methods=["post"], url_path="add-step")
     def add_step(self, request, pk=None):
         """Append an empty step to a multi-step sequence. Body: {"title": ""}"""

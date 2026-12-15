@@ -26,21 +26,13 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { api, post } from '../../api/client'
-import type { Experiment, ExperimentSummary, Project, Template } from '../../api/modules'
+import type { Experiment, ExperimentSummary, Project } from '../../api/modules'
 import type { Page } from '../../api/types'
-import { useApp } from '../../components/context'
+import { contributorGroups, useApp } from '../../components/context'
 import { defaultGroup, fmt, fmtDate, GroupPicker, notifyError, StatusBadge } from '../../components/pickers'
 import { ExperimentPreview } from '../../components/Previews'
 import { ReactionScheme } from '../../components/SmilesImage'
 import { REACTION_TYPES } from './Meta'
-
-const KINDS = [
-  { value: 'synthesis', label: 'Synthesis' },
-  { value: 'analysis', label: 'Analysis' },
-  { value: 'biology', label: 'Biology' },
-  { value: 'screening', label: 'Screening run' },
-  { value: 'general', label: 'General' },
-]
 
 export default function Notebook() {
   const [params0, setParams0] = useSearchParams()
@@ -56,7 +48,7 @@ export default function Notebook() {
   const [subRole, setSubRole] = useState('any')
   const [picked, setPicked] = useState<string[]>([])
   // everything at once, each entry with its scheme and numbers (no hovering, no pages)
-  const [showAll, setShowAll] = useState(localStorage.getItem('ct-eln-all') === '1')
+  const [showAll, setShowAll] = useState(localStorage.getItem('ct-eln-view') !== 'list')
   const navigate = useNavigate()
   const [newExp, setNewExp] = useState(params0.get('new') === '1')
   const [newProject, setNewProject] = useState(false)
@@ -124,7 +116,7 @@ export default function Notebook() {
               Mine
             </Button>
             <Switch label="Show all, with details" checked={showAll}
-              onChange={(e) => { const v = e.currentTarget.checked; setShowAll(v); localStorage.setItem('ct-eln-all', v ? '1' : '0') }} />
+              onChange={(e) => { const v = e.currentTarget.checked; setShowAll(v); localStorage.setItem('ct-eln-view', v ? 'all' : 'list') }} />
             <Select placeholder="Reaction type" clearable searchable data={REACTION_TYPES} value={rtype} onChange={setRtype} w={220} />
             <Group gap={6}>
               <Text size="xs" c="dimmed">at least</Text>
@@ -161,7 +153,7 @@ export default function Notebook() {
                       <div style={{ minWidth: 0 }}>
                         <Group gap={6}><Badge variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{e.code}</Badge><StatusBadge status={e.status} />
                           {e.signed_at && <Badge size="xs" color={e.witnessed_at ? 'green' : 'teal'} variant="light">{e.witnessed_at ? 'witnessed' : 'signed'}</Badge>}</Group>
-                        <Text fw={600} mt={4} style={{ wordBreak: 'break-word' }}>{e.title}</Text>
+                        <Text fw={600} mt={4} style={{ wordBreak: 'break-word' }}>{e.title || 'Untitled experiment'}</Text>
                         <Text size="xs" c="dimmed">{e.owner_name} · {fmtDate(e.created_at)}{e.project_name ? ` · ${e.project_name}` : ''}{e.tags.map((t) => ` #${t}`)}</Text>
                       </div>
                       {e.best_yield !== null && <Text fz={22} fw={700} c={e.best_yield >= 70 ? 'teal' : e.best_yield >= 40 ? 'orange' : 'red'}>{Math.round(e.best_yield)}%</Text>}
@@ -198,7 +190,7 @@ export default function Notebook() {
                     </ExperimentPreview>
                   </Table.Td>
                   <Table.Td>
-                    {e.title}
+                    {e.title || 'Untitled experiment'}
                     <Text size="xs" c="dimmed">
                       {e.project_name || e.group_name} · {fmtDate(e.created_at)}
                       {e.tags.map((t) => ` #${t}`)}
@@ -230,6 +222,8 @@ export default function Notebook() {
   )
 }
 
+/** "New experiment" opens the new page at once. The only thing asked first is the group, and
+ * only when the user writes in more than one (and no project in the sidebar settles it). */
 function NewExperiment({
   opened,
   onClose,
@@ -244,57 +238,39 @@ function NewExperiment({
   const { me } = useApp()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const projectGroup = projects.find((p) => p.id === project)?.group
-  const [v, setV] = useState({
-    group: projectGroup ?? defaultGroup(me),
-    project: project,
-    title: '',
-    kind: 'synthesis',
-    template: null as string | null,
-    aim: '',
-  })
-  // Opened again (perhaps from another project): start from the project picked now.
-  const [wasOpen, setWasOpen] = useState(opened)
-  if (opened !== wasOpen) {
-    setWasOpen(opened)
-    if (opened) setV((x) => ({ ...x, project, group: projectGroup ?? x.group, title: '', template: null, aim: '' }))
-  }
-  const templates = useQuery({ queryKey: ['templates'], queryFn: () => api<Page<Template>>('/api/experiment-templates/') })
+  const groups = contributorGroups(me)
+  const projectGroup = projects.find((p) => p.id === project)?.group ?? null
+  const known = projectGroup ?? (groups.length === 1 ? groups[0].group_id : null)
+  const [group, setGroup] = useState<string | null>(defaultGroup(me))
   const create = useMutation({
-    mutationFn: () => post<Experiment>('/api/experiments/', v),
+    mutationFn: (g: string) => post<Experiment>('/api/experiments/', { group: g, project: g === projectGroup ? project : null }),
     onSuccess: (e) => {
       qc.invalidateQueries({ queryKey: ['experiments'] })
       onClose()
-      navigate(`/eln/${e.id}`)
+      navigate(`/eln/${e.id}?fresh=1`)
     },
-    onError: notifyError,
+    onError: (err) => { notifyError(err); onClose() },
   })
+  // Opened with the group already settled: create straight away (once per opening).
+  const [started, setStarted] = useState(false)
+  if (!opened && started) setStarted(false)
+  if (opened && !started && known && me) {
+    setStarted(true)
+    create.mutate(known)
+  }
+  if (!opened || known) return null
+  if (!groups.length) {
+    return (
+      <Modal opened onClose={onClose} title="New experiment">
+        <Text size="sm">You are not a member of a research group yet. Ask your PI to add you.</Text>
+      </Modal>
+    )
+  }
   return (
-    <Modal opened={opened} onClose={onClose} title="New experiment" size="lg">
+    <Modal opened onClose={onClose} title="New experiment" size="sm">
       <Stack>
-        <TextInput label="Title" required value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} data-autofocus />
-        <Group grow>
-          <GroupPicker value={v.group} onChange={(g) => setV({ ...v, group: g, project: null })} />
-          <Select
-            label="Project"
-            clearable
-            data={projects.filter((p) => p.group === v.group).map((p) => ({ value: p.id, label: p.name }))}
-            value={v.project}
-            onChange={(p) => setV({ ...v, project: p })}
-          />
-        </Group>
-        <Group grow>
-          <Select label="Type" data={KINDS} value={v.kind} onChange={(k) => k && setV({ ...v, kind: k })} />
-          <Select
-            label="Start from template"
-            clearable
-            data={(templates.data?.results ?? []).map((t) => ({ value: t.id, label: t.name }))}
-            value={v.template}
-            onChange={(t) => setV({ ...v, template: t })}
-          />
-        </Group>
-        <Textarea label="Aim" autosize minRows={2} value={v.aim} onChange={(e) => setV({ ...v, aim: e.target.value })} />
-        <Button onClick={() => create.mutate()} disabled={!v.title || !v.group} loading={create.isPending}>
+        <GroupPicker value={group} onChange={setGroup} data-autofocus />
+        <Button onClick={() => group && create.mutate(group)} disabled={!group} loading={create.isPending}>
           Create
         </Button>
       </Stack>
