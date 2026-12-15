@@ -4,7 +4,7 @@
 **Projects** group the **experiments** of a research group. Each experiment gets a notebook code made of the author's initials and a number (`AB-42`, no leading zeros). The code goes on labels, sample vials and the products the experiment creates.
 
 ## A synthesis, step by step
-1. **New experiment.** Pick the group and project. Optionally start from a **template** (for example "Fischer esterification") that pre-fills the procedure and reagent rows.
+1. **New experiment** opens the new page straight away, with the cursor in the title. Nothing else is asked first, except which group it belongs to if you work in more than one (and no project is picked in the sidebar). Name it on the page, and choose the kind of entry and the project under the title. While the entry is still empty, **Start from a template** (for example "Fischer esterification") fills in the title, procedure and reagent rows.
 2. **Draw the reaction** in the structure editor, or paste a reaction SMILES (`A.B>>C`). Reactants and products become rows of the stoichiometry table, with molar masses calculated by RDKit.
 3. **Set the scale** on the limiting reagent by entering its mass, volume or mmol. The first starting material (or the one carried over from the previous step) is marked *limiting*; choose **make limiting** on another starting material to change it. For every other row, type whatever you know: **equivalents, mmol, mass or volume**. CheMTlab works out the rest from molar mass, density, purity and molarity:
    - typing equivalents fills in mmol, mass and volume;
@@ -42,6 +42,7 @@ The ⚙ button of each reagent row also records what really happened:
 Under the title, give the experiment a **reaction type** (Suzuki coupling, reductive amination, …) and an **outcome rating** (1–5 stars). Both can be searched later, e.g. all Suzuki couplings rated 4 or better. The **Literature** card in the sidebar keeps the DOIs and citations the procedure follows.
 
 ## Finding and comparing experiments
+- The lab notebook shows **every experiment with its details** (scheme, yield, conditions) by default. Switch off *Show all, with details* for a compact table; the choice is remembered.
 - **Hover** over an experiment code anywhere (lists, lab books, screening runs) to see its scheme, yield, conditions and rating without opening it. Hover over a screening campaign to see its runs, ranked by the first response, with the best result highlighted.
 - **Filters** in the lab notebook: reaction type, minimum outcome rating, and a **substructure** search (SMILES or SMARTS) that looks anywhere in a reaction, only in products, or only in starting materials and reagents. For example, `c1ccccc1-c1ccccc1` in a product finds every biaryl you made.
 - Tick up to six experiments and press **Compare side by side**. Conditions, every reagent with its equivalents and amount, yields, ratings, characterisation and observations line up in columns. Rows that differ are highlighted, and the best yield is marked.

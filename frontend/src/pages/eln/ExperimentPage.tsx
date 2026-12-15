@@ -41,7 +41,7 @@ import {
 } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { api, del, patch, post } from '../../api/client'
 import type { Component, Experiment, SafetyReport } from '../../api/modules'
@@ -76,6 +76,8 @@ const NAV = [
 
 export default function ExperimentPage() {
   const { id } = useParams()
+  const [search] = useSearchParams()
+  const fresh = search.get('fresh') === '1' // just created: put the cursor in the title
   const { me, config } = useApp()
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -111,7 +113,7 @@ export default function ExperimentPage() {
     mutationFn: ({ path, body }: { path: string; body?: unknown }) => post<unknown>(`/api/experiments/${id}/${path}/`, body),
     onSuccess: (_d, { path }) => {
       notifyOk(
-        { sign: 'Signed. The record is now locked.', witness: 'Witnessed. Thank you.', 'deduct-inventory': 'Amounts booked out of the inventory.', 'import-reaction': 'Reaction imported.' }[path] ?? 'Done',
+        { sign: 'Signed. The record is now locked.', witness: 'Witnessed. Thank you.', 'deduct-inventory': 'Amounts booked out of the inventory.', 'import-reaction': 'Reaction imported.', 'apply-template': 'Filled in from the template.' }[path] ?? 'Done',
       )
       refresh()
     },
@@ -157,7 +159,7 @@ export default function ExperimentPage() {
             {locked && <Badge size="lg" color="teal" leftSection={<IconLock size={12} />}>{e.witnessed_at ? 'Signed & witnessed' : 'Signed'}</Badge>}
             {locked && !e.witnessed_at && config.features?.witness_required && <Badge size="lg" color="orange" variant="light">Witness needed</Badge>}
           </Group>
-          <EditableTitle value={e.title} disabled={!editable} onSave={(title) => update.mutate({ title })} />
+          <EditableTitle value={e.title} disabled={!editable} autoFocus={fresh && !e.title} onSave={(title) => update.mutate({ title })} />
           <Text size="sm" c="dimmed" mt={4}>
             {e.owner_name} · {e.group_name} · created {fmtDate(e.created_at)} · last change {fmtDateTime(e.updated_at)}
             {e.parent_code && (
@@ -167,7 +169,7 @@ export default function ExperimentPage() {
               </>
             )}
           </Text>
-          <TypeAndRating e={e} editable={canWrite && !locked} onUpdate={(b) => update.mutate(b)} />
+          <TypeAndRating e={e} editable={canWrite && !locked} onUpdate={(b) => update.mutate(b)} onTemplate={(template) => action.mutate({ path: 'apply-template', body: { template } })} />
           {e.project && <TasksAbout experiment={e.id} />}
         </div>
         <Group gap="xs" wrap="wrap" className="ct-noprint" justify="flex-end" style={{ flex: '0 1 auto' }}>
@@ -384,16 +386,18 @@ export default function ExperimentPage() {
   )
 }
 
-function EditableTitle({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => void }) {
+function EditableTitle({ value, disabled, autoFocus, onSave }: { value: string; disabled: boolean; autoFocus?: boolean; onSave: (v: string) => void }) {
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
-  if (disabled) return <Title order={1} fz={30}>{value}</Title>
+  if (disabled) return <Title order={1} fz={30} c={value ? undefined : 'dimmed'}>{value || 'Untitled experiment'}</Title>
   return (
     <Textarea
       variant="unstyled"
       autosize
       minRows={1}
       className="ct-inline-edit"
+      placeholder="Name this experiment"
+      autoFocus={autoFocus}
       value={v}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => v.trim() && v !== value && onSave(v.trim())}

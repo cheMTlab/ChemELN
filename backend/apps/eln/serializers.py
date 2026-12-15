@@ -407,6 +407,9 @@ class ExperimentSerializer(GroupWritableMixin, serializers.ModelSerializer):
             "signed_at",
             "witnessed_at",
         ]
+        # "New experiment" opens the page at once: only the group is needed; the title and
+        # everything else are filled in on the page.
+        extra_kwargs = {"title": {"required": False, "allow_blank": True}}
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

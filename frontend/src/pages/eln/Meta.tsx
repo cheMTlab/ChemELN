@@ -1,9 +1,20 @@
 /** Reaction type, how well it worked, and the literature it follows. */
-import { ActionIcon, Anchor, Autocomplete, Button, Card, Group, Rating, Stack, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Anchor, Autocomplete, Button, Card, Group, Rating, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { IconExternalLink, IconPlus, IconTrash } from '@tabler/icons-react'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import type { Experiment } from '../../api/modules'
+import { api } from '../../api/client'
+import type { Experiment, Project, Template } from '../../api/modules'
+import type { Page } from '../../api/types'
+
+export const KINDS = [
+  { value: 'synthesis', label: 'Synthesis' },
+  { value: 'analysis', label: 'Analysis' },
+  { value: 'biology', label: 'Biology' },
+  { value: 'screening', label: 'Screening run' },
+  { value: 'general', label: 'General' },
+]
 
 export const REACTION_TYPES = [
   'Suzuki–Miyaura coupling', 'Buchwald–Hartwig amination', 'Sonogashira coupling', 'Heck reaction', 'Negishi coupling',
@@ -16,11 +27,40 @@ export const REACTION_TYPES = [
   'Crystallisation / purification',
 ]
 
-export function TypeAndRating({ e, editable, onUpdate }: { e: Experiment; editable: boolean; onUpdate: (b: Partial<Experiment>) => void }) {
+/** Kind of entry, project, template (empty entries only), reaction type and outcome: all chosen
+ * here, on the page, since "New experiment" asks for nothing but the group. */
+export function TypeAndRating({ e, editable, onUpdate, onTemplate }: { e: Experiment; editable: boolean; onUpdate: (b: Partial<Experiment>) => void; onTemplate?: (id: string) => void }) {
   const [t, setT] = useState(e.reaction_type ?? '')
   useEffect(() => setT(e.reaction_type ?? ''), [e.reaction_type])
+  const projects = useQuery({
+    queryKey: ['projects', 'group', e.group],
+    queryFn: () => api<Page<Project>>(`/api/projects/?group=${e.group}&page_size=200`),
+    enabled: editable,
+  })
+  const empty = e.components.length === 0
+  const templates = useQuery({
+    queryKey: ['templates'],
+    queryFn: () => api<Page<Template>>('/api/experiment-templates/'),
+    enabled: editable && !!onTemplate && empty,
+  })
+  const tpls = templates.data?.results ?? []
+  const projectOptions = (projects.data?.results ?? [])
+    .filter((p) => p.status === 'active' || p.id === e.project)
+    .map((p) => ({ value: p.id, label: p.name }))
   return (
     <Group gap="md" mt={8} wrap="wrap" className="ct-noprint">
+      {editable && (
+        <>
+          <Select size="xs" w={140} aria-label="Kind of entry" data={KINDS} value={e.kind} allowDeselect={false}
+            onChange={(k) => k && k !== e.kind && onUpdate({ kind: k })} />
+          <Select size="xs" w={200} placeholder="No project" clearable aria-label="Project" data={projectOptions}
+            value={e.project} onChange={(p) => p !== e.project && onUpdate({ project: p })} />
+          {onTemplate && empty && tpls.length > 0 && (
+            <Select size="xs" w={220} placeholder="Start from a template" aria-label="Start from a template" value={null}
+              data={tpls.map((x) => ({ value: x.id, label: x.name }))} onChange={(x) => x && onTemplate(x)} />
+          )}
+        </>
+      )}
       {editable ? (
         <Autocomplete
           size="xs"

@@ -305,7 +305,7 @@ export function LabBookPage() {
                       <ExperimentPreview id={e.id}><span>{e.code}</span></ExperimentPreview>
                     </Table.Td>
                     <Table.Td>
-                      {e.title}
+                      {e.title || 'Untitled experiment'}
                       {e.tags.length > 0 && <Text size="xs" c="dimmed">{e.tags.map((t) => `#${t}`).join(' ')}</Text>}
                     </Table.Td>
                     <Table.Td className="ct-nowrap"><Text size="sm">{fmtDate(e.created_at)}</Text></Table.Td>
