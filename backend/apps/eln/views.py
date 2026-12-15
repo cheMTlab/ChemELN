@@ -26,6 +26,7 @@ from .models import (
     Comment,
     ComponentRole,
     Experiment,
+    ExperimentStatus,
     ExperimentTemplate,
     Notebook,
     Project,
@@ -377,12 +378,45 @@ class ExperimentViewSet(viewsets.ModelViewSet):
         exp = serializer.save(owner=self.request.user)
         services.apply_template(exp)
 
-    def perform_destroy(self, exp):
+    def _why_not_deletable(self, exp) -> str:
+        """Only planned entries, by their author, can be deleted (anything else is the record)."""
         if exp.is_locked:
-            raise ValidationError("Signed experiments cannot be deleted.")
+            return "Signed experiments cannot be deleted."
+        if exp.status != ExperimentStatus.PLANNED:
+            return "Only planned experiments can be deleted."
         if exp.owner_id != self.request.user.id and not self.request.user.is_staff:
-            raise PermissionDenied("Only the author can delete a draft experiment.")
+            return "Only the author can delete an experiment."
+        return ""
+
+    @transaction.atomic
+    def _delete(self, exp) -> None:
+        for c in exp.components.all():  # booked amounts go back to their bottles
+            booking.release_component(c, self.request.user)
         exp.delete()
+
+    def perform_destroy(self, exp):
+        if why := self._why_not_deletable(exp):
+            if why.startswith("Only the author"):
+                raise PermissionDenied(why)
+            raise ValidationError({"detail": why})
+        self._delete(exp)
+
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=False, methods=["post"], url_path="bulk-delete")
+    def bulk_delete(self, request):
+        """Delete several planned experiments. Body: {"ids": [...]}. Entries that cannot be
+        deleted are left alone and listed with the reason."""
+        ids = request.data.get("ids") or []
+        if not isinstance(ids, list) or len(ids) > 500:
+            raise ValidationError({"ids": "Give a list of up to 500 experiments."})
+        deleted, skipped = [], []
+        for exp in self.get_queryset().filter(pk__in=[str(i) for i in ids]):
+            if why := self._why_not_deletable(exp):
+                skipped.append({"id": str(exp.id), "code": exp.code, "reason": why})
+            else:
+                deleted.append(exp.code)
+                self._delete(exp)
+        return Response({"deleted": deleted, "skipped": skipped})
 
     def _writable(self) -> Experiment:
         exp = self.get_object()

@@ -8,7 +8,7 @@ with stored content or the signature ledger is detectable (21 CFR Part 11-style)
 import hashlib
 
 from django.conf import settings
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from simple_history.models import HistoricalRecords
 
 from apps.core.models import BaseModel
@@ -206,12 +206,22 @@ class Experiment(BaseModel):
         return self.signed_at is not None
 
     def save(self, *args, **kwargs):
-        if not self.code:
-            nb = self.notebook if self.notebook_id else None
+        if self.code:
+            return super().save(*args, **kwargs)
+        # Two entries created at the same moment can be given the same next number: the
+        # second one then takes the number after (instead of failing with a server error).
+        nb = self.notebook if self.notebook_id else None
+        for attempt in range(5):
             self.code = next_code(
                 self.owner, nb.prefix if nb else None, start=nb.start_number if nb else 1
             )
-        super().save(*args, **kwargs)
+            try:
+                with transaction.atomic():
+                    return super().save(*args, **kwargs)
+            except IntegrityError:
+                clash = Experiment.objects.filter(code=self.code).exclude(pk=self.pk).exists()
+                if attempt == 4 or not clash:
+                    raise
 
 
 def next_code(user, prefix: str | None = None, start: int = 1) -> str:
