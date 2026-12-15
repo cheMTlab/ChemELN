@@ -6,10 +6,12 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
   Code,
   CopyButton,
   FileInput,
   Group,
+  Menu,
   Modal,
   NumberInput,
   Progress,
@@ -24,9 +26,9 @@ import {
   Textarea,
   Title,
 } from '@mantine/core'
-import { IconBook2, IconChartDots3, IconPlus, IconUserPlus } from '@tabler/icons-react'
+import { IconBook2, IconChartDots3, IconChevronDown, IconFileTypePdf, IconPlus, IconPrinter, IconUserPlus } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { api, patch, post, type Role } from '../../api/client'
@@ -35,6 +37,9 @@ import type { Page } from '../../api/types'
 import { can, canManageMembers, contributorGroups, isPi, isPiAnywhere, ROLE_LABELS, useApp } from '../../components/context'
 import { fmt, fmtDate, fmtDateTime, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
 import { CampaignPreview, ExperimentPreview } from '../../components/Previews'
+import PrintExperiments, { type PrintJob } from './print/PrintExperiments'
+import { downloadPdf } from './print/pdf'
+import { StatusDot } from './status'
 
 const initials = (name: string) =>
   name
@@ -55,6 +60,17 @@ export default function LabBooks() {
     queryFn: () => api<Page<Notebook>>(`/api/notebooks/?page_size=200${scope === 'mine' ? '&mine=1' : ''}`),
   })
   const manager = isPiAnywhere(me) || can(me, 'user_manager')
+  const shown = books.data?.results ?? []
+  const [picked, setPicked] = useState<string[]>([])
+  const toggle = (id: string, on: boolean) => setPicked((p) => (on ? [...p, id] : p.filter((x) => x !== id)))
+  const inOrder = shown.filter((b) => picked.includes(b.id)).map((b) => b.id)
+  const [printing, setPrinting] = useState<PrintJob | null>(null)
+  const stopPrinting = useCallback(() => setPrinting(null), [])
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const exportPdf = () => {
+    setPdfBusy(true)
+    downloadPdf('notebooks', inOrder).catch(notifyError).finally(() => setPdfBusy(false))
+  }
   return (
     <Stack gap="xl">
       <Group justify="space-between" align="end">
@@ -72,11 +88,40 @@ export default function LabBooks() {
           )}
         </Group>
       </Group>
+      {shown.length > 0 && (
+        <Group gap="xs" p={picked.length ? 'xs' : 0} style={picked.length ? { background: 'var(--mantine-color-apple-light)', borderRadius: 12 } : undefined}>
+          <Button size="xs" variant="default" onClick={() => setPicked(picked.length === shown.length ? [] : shown.map((b) => b.id))}>
+            {picked.length === shown.length ? 'Untick all' : `Select all ${shown.length}`}
+          </Button>
+          {picked.length > 0 ? (
+            <>
+              <Text size="sm">{picked.length} lab book{picked.length === 1 ? '' : 's'} selected</Text>
+              <Menu position="bottom-start" shadow="md">
+                <Menu.Target>
+                  <Button size="xs" variant="default" leftSection={<IconPrinter size={14} />} rightSection={<IconChevronDown size={12} />}>Print</Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item onClick={() => setPrinting({ mode: 'short', books: inOrder })}>Short: 2 pages at most per entry</Menu.Item>
+                  <Menu.Item onClick={() => setPrinting({ mode: 'long', books: inOrder })}>Full record of every entry</Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+              <Button size="xs" variant="default" leftSection={<IconFileTypePdf size={14} />} loading={pdfBusy} onClick={exportPdf}>Download PDF</Button>
+              <Button size="xs" variant="subtle" color="gray" onClick={() => setPicked([])}>Clear</Button>
+            </>
+          ) : (
+            <Text size="xs" c="dimmed">Tick lab books to print them or download them as one PDF.</Text>
+          )}
+        </Group>
+      )}
+      {printing && <PrintExperiments job={printing} onDone={stopPrinting} />}
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="lg">
         {books.data?.results.map((b) => (
-          <Card key={b.id} component={Link} to={`/labbooks/${b.id}`} padding="lg" style={{ opacity: b.is_active ? 1 : 0.6 }}>
+          <Card key={b.id} component={Link} to={`/labbooks/${b.id}`} padding="lg"
+            style={{ opacity: b.is_active ? 1 : 0.6, ...(picked.includes(b.id) ? { outline: '2px solid var(--mantine-color-apple-5)' } : {}) }}>
             <Group justify="space-between" align="start">
               <Group gap="sm">
+                <Checkbox size="sm" aria-label={`Select ${b.title}`} checked={picked.includes(b.id)}
+                  onClick={(ev) => ev.stopPropagation()} onChange={(ev) => toggle(b.id, ev.currentTarget.checked)} />
                 <Avatar color="apple" radius="xl">{initials(b.owner_name)}</Avatar>
                 <div>
                   <Text fw={600}>{b.title}</Text>
@@ -235,6 +280,8 @@ export function LabBookPage() {
   const exps = useQuery({ queryKey: ['experiments', 'nb', id], queryFn: () => api<Page<ExperimentSummary>>(`/api/experiments/?notebook=${id}&page_size=500`) })
   const camps = useQuery({ queryKey: ['campaigns', 'nb', id], queryFn: () => api<Page<Campaign>>(`/api/campaigns/?notebook=${id}`) })
   const [title, setTitle] = useState('')
+  const [printing, setPrinting] = useState<PrintJob | null>(null)
+  const stopPrinting = useCallback(() => setPrinting(null), [])
   const create = useMutation({
     mutationFn: () => post<Experiment>('/api/experiments/', { notebook: id, group: nb.data?.group, title, kind: 'synthesis' }),
     onSuccess: (e) => nav(`/eln/${e.id}`),
@@ -265,6 +312,17 @@ export function LabBookPage() {
             <Title order={1} fz={32}>{b.title}</Title>
             <Text c="dimmed">{b.owner_name} · {b.group_name} · entries {b.prefix}-{b.start_number ?? 1}…</Text>
           </div>
+          <Menu position="bottom-end" shadow="md">
+            <Menu.Target>
+              <Button variant="default" leftSection={<IconPrinter size={16} />} rightSection={<IconChevronDown size={14} />}>Print or PDF</Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item leftSection={<IconPrinter size={15} />} onClick={() => setPrinting({ mode: 'short', books: [b.id] })}>Print, short (2 pages at most per entry)</Menu.Item>
+              <Menu.Item leftSection={<IconPrinter size={15} />} onClick={() => setPrinting({ mode: 'long', books: [b.id] })}>Print, full record</Menu.Item>
+              <Menu.Item leftSection={<IconFileTypePdf size={15} />} onClick={() => downloadPdf('notebooks', [b.id]).catch(notifyError)}>Download PDF (full record)</Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+          {printing && <PrintExperiments job={printing} onDone={stopPrinting} />}
           <Button variant="default" component="a" href={`/api/notebooks/${b.id}/export/`}>Export (JSON)</Button>
           {canWrite && (
             <Group>
@@ -312,8 +370,8 @@ export function LabBookPage() {
                     <Table.Td className="ct-nowrap">{e.best_yield != null ? `${fmt(e.best_yield, 1)} %` : ''}</Table.Td>
                     <Table.Td className="ct-nowrap">
                       <Group gap={4}>
-                        <StatusBadge status={e.status} />
-                        {e.is_locked && <Badge size="sm" color="teal">{e.witnessed_at ? 'witnessed' : 'signed'}</Badge>}
+                        <StatusDot e={{ status: e.status }} size="xs" />
+                        {e.is_locked && <StatusDot e={e} size="xs" />}
                       </Group>
                     </Table.Td>
                   </Table.Tr>

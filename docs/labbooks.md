@@ -11,6 +11,7 @@ Each researcher writes in their own **lab book**. Entries are numbered with the 
 - **Who can read**: the group's PIs, PostDocs and PhDs, or only the owner and PIs if the book is set to *private*. Students read their own book and the entries of the projects they are assigned to.
 - **Supervised students**: on a project where the student has a supervisor, a planned experiment can be started only after the supervisor (or the PI) approves the procedure ([Project Organizer](project-organizer.md)).
 - **When a student leaves**: archive the book. It becomes read-only and stays in the institution's record.
+- **Printing lab books**: tick one or more books on the Lab books page (or **Select all**), then **Print** (short, two pages at most per entry, or the full record) or **Download PDF** (always the full record). Each book starts with a cover page (title, prefix, owner, group, number of entries), then its entries oldest first, each on a new page. Inside a book, **Print or PDF** does the same for that book. You only get the entries you are allowed to read. **Export (JSON)** is unchanged and is the file to move a book to another CheMTlab.
 
 ## Cloning a reaction
 On an entry, **Clone** offers:

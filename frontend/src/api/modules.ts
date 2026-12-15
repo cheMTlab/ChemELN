@@ -163,6 +163,8 @@ export interface ExperimentSummary {
   owner: string
   owner_name: string
   reaction_smiles: string
+  reaction_type?: string
+  rating?: number | null
   is_locked: boolean
   can_write?: boolean
   signed_at: string | null
