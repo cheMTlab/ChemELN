@@ -195,13 +195,13 @@ export default function ExperimentPage() {
               <Menu.Item leftSection={<IconPrinter size={15} />} onClick={() => window.print()}>Print or save as PDF</Menu.Item>
               <Menu.Item leftSection={<IconDownload size={15} />} component="a" href={`/api/experiments/${id}/rocrate/`}>Export RO-Crate (FAIR)</Menu.Item>
               <Menu.Item leftSection={<IconShieldCheck size={15} />} onClick={async () => { try { setVerify(await api(`/api/experiments/${id}/verify/`)) } catch (err) { notifyError(err) } }}>Verify signatures</Menu.Item>
-              {!locked && isOwner && (
+              {!locked && isOwner && e.status === 'planned' && (
                 <>
                   <Menu.Divider />
                   <Menu.Item color="red" leftSection={<IconTrash size={15} />} onClick={async () => {
-                    if (!confirm('Delete this draft experiment?')) return
+                    if (!confirm('Delete this planned experiment? This cannot be undone.')) return
                     try { await del(`/api/experiments/${id}/`); navigate('/eln') } catch (err) { notifyError(err) }
-                  }}>Delete draft</Menu.Item>
+                  }}>Delete experiment</Menu.Item>
                 </>
               )}
             </Menu.Dropdown>

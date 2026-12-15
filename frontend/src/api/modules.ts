@@ -160,6 +160,7 @@ export interface ExperimentSummary {
   notebook_title: string
   parent: string | null
   parent_code: string
+  owner: string
   owner_name: string
   reaction_smiles: string
   is_locked: boolean

@@ -18,18 +18,19 @@ import {
   TextInput,
   Textarea,
   Title,
+  Tooltip,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { IconColumns, IconHexagon } from '@tabler/icons-react'
+import { IconColumns, IconHexagon, IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { api, post } from '../../api/client'
 import type { Experiment, ExperimentSummary, Project } from '../../api/modules'
 import type { Page } from '../../api/types'
 import { contributorGroups, useApp } from '../../components/context'
-import { defaultGroup, fmt, fmtDate, GroupPicker, notifyError, StatusBadge } from '../../components/pickers'
+import { defaultGroup, fmt, fmtDate, GroupPicker, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
 import { ExperimentPreview } from '../../components/Previews'
 import { ReactionScheme } from '../../components/SmilesImage'
 import { REACTION_TYPES } from './Meta'
@@ -64,10 +65,37 @@ export default function Notebook() {
     params.set('sub_role', subRole)
   }
   if (showAll) params.set('page_size', '1000')
+  const { me } = useApp()
+  const qc = useQueryClient()
+  const toggle = (id: string, on: boolean) => setPicked(on ? [...picked, id] : picked.filter((x) => x !== id))
   const exps = useQuery({
     queryKey: ['experiments', params.toString()],
     queryFn: () => api<Page<ExperimentSummary>>(`/api/experiments/?${params}`),
   })
+  // Only planned, unsigned entries of your own can be deleted (the rest is the record).
+  const rows = exps.data?.results ?? []
+  const deletable = (e: ExperimentSummary) =>
+    e.status === 'planned' && !e.is_locked && !!me && (e.owner === me.id || me.is_staff)
+  const pickedRows = rows.filter((e) => picked.includes(e.id))
+  const toDelete = pickedRows.filter(deletable)
+  const myPlanned = rows.filter(deletable)
+  const remove = useMutation({
+    mutationFn: (ids: string[]) =>
+      post<{ deleted: string[]; skipped: { code: string; reason: string }[] }>('/api/experiments/bulk-delete/', { ids }),
+    onSuccess: (r) => {
+      notifyOk(`Deleted ${r.deleted.length} experiment${r.deleted.length === 1 ? '' : 's'}${r.skipped.length ? `; kept ${r.skipped.map((s) => s.code).join(', ')}` : ''}.`)
+      setPicked([])
+      qc.invalidateQueries({ queryKey: ['experiments'] })
+      qc.invalidateQueries({ queryKey: ['projects'] })
+    },
+    onError: notifyError,
+  })
+  const confirmDelete = () => {
+    const kept = pickedRows.length - toDelete.length
+    const msg = `Delete ${toDelete.length} planned experiment${toDelete.length === 1 ? '' : 's'} (${toDelete.map((e) => e.code).join(', ')})? This cannot be undone.`
+      + (kept ? `\n\n${kept} selected experiment${kept === 1 ? ' is' : 's are'} not planned or not yours and will be kept.` : '')
+    if (confirm(msg)) remove.mutate(toDelete.map((e) => e.id))
+  }
   return (
     <Grid>
       <Grid.Col span={{ base: 12, md: 3 }}>
@@ -136,11 +164,24 @@ export default function Notebook() {
             />
             <SegmentedControl size="xs" value={subRole} onChange={setSubRole} data={[{ value: 'any', label: 'anywhere' }, { value: 'product', label: 'in a product' }, { value: 'starting', label: 'in a starting material / reagent' }]} />
           </Group>
-          {picked.length > 0 && (
+          {picked.length > 0 ? (
             <Group gap="xs" p="xs" style={{ background: 'var(--mantine-color-apple-light)', borderRadius: 12 }}>
               <Text size="sm">{picked.length} selected</Text>
-              <Button size="xs" leftSection={<IconColumns size={14} />} disabled={picked.length < 2} onClick={() => navigate(`/eln/compare?ids=${picked.join(',')}`)}>Compare side by side</Button>
+              <Tooltip label="Pick 2 to 6 experiments" disabled={picked.length >= 2 && picked.length <= 6}>
+                <Button size="xs" leftSection={<IconColumns size={14} />} disabled={picked.length < 2 || picked.length > 6} onClick={() => navigate(`/eln/compare?ids=${picked.join(',')}`)}>Compare side by side</Button>
+              </Tooltip>
+              <Tooltip label="Only planned experiments of your own can be deleted" disabled={toDelete.length === picked.length && toDelete.length > 0}>
+                <Button size="xs" color="red" variant="light" leftSection={<IconTrash size={14} />} disabled={!toDelete.length} loading={remove.isPending} onClick={confirmDelete}>
+                  Delete {toDelete.length || ''} planned
+                </Button>
+              </Tooltip>
               <Button size="xs" variant="subtle" color="gray" onClick={() => setPicked([])}>Clear</Button>
+            </Group>
+          ) : myPlanned.length > 0 && (
+            <Group gap="xs">
+              <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setPicked(myPlanned.map((e) => e.id))}>
+                Select my planned experiments ({myPlanned.length})
+              </Button>
             </Group>
           )}
           {showAll ? (
@@ -148,10 +189,14 @@ export default function Notebook() {
               <Text size="sm" c="dimmed">{exps.data?.count ?? 0} experiments</Text>
               <SimpleGrid cols={{ base: 1, sm: 2, xl: 3 }} spacing="sm">
                 {exps.data?.results.map((e) => (
-                  <Card key={e.id} withBorder padding="sm" component={Link} to={`/eln/${e.id}`}>
+                  <Card key={e.id} withBorder padding="sm" style={{ cursor: 'pointer', ...(picked.includes(e.id) ? { borderColor: 'var(--mantine-color-apple-5)', background: 'var(--mantine-color-apple-light)' } : {}) }}
+                    onClick={() => navigate(`/eln/${e.id}`)}>
                     <Group justify="space-between" wrap="nowrap" align="start">
                       <div style={{ minWidth: 0 }}>
-                        <Group gap={6}><Badge variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{e.code}</Badge><StatusBadge status={e.status} />
+                        <Group gap={6}>
+                          <Checkbox size="xs" aria-label={`Select ${e.code}`} checked={picked.includes(e.id)}
+                            onClick={(ev) => ev.stopPropagation()} onChange={(ev) => toggle(e.id, ev.currentTarget.checked)} />
+<Badge variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{e.code}</Badge><StatusBadge status={e.status} />
                           {e.signed_at && <Badge size="xs" color={e.witnessed_at ? 'green' : 'teal'} variant="light">{e.witnessed_at ? 'witnessed' : 'signed'}</Badge>}</Group>
                         <Text fw={600} mt={4} style={{ wordBreak: 'break-word' }}>{e.title || 'Untitled experiment'}</Text>
                         <Text size="xs" c="dimmed">{e.owner_name} · {fmtDate(e.created_at)}{e.project_name ? ` · ${e.project_name}` : ''}{e.tags.map((t) => ` #${t}`)}</Text>
@@ -180,7 +225,7 @@ export default function Notebook() {
               {exps.data?.results.map((e) => (
                 <Table.Tr key={e.id} bg={picked.includes(e.id) ? 'var(--mantine-color-apple-light)' : undefined}>
                   <Table.Td>
-                    <Checkbox size="xs" aria-label={`Select ${e.code}`} checked={picked.includes(e.id)} onChange={(ev) => setPicked(ev.currentTarget.checked ? [...picked, e.id].slice(-6) : picked.filter((x) => x !== e.id))} />
+                    <Checkbox size="xs" aria-label={`Select ${e.code}`} checked={picked.includes(e.id)} onChange={(ev) => toggle(e.id, ev.currentTarget.checked)} />
                   </Table.Td>
                   <Table.Td className="ct-nowrap">
                     <ExperimentPreview id={e.id}>
@@ -251,13 +296,20 @@ function NewExperiment({
     },
     onError: (err) => { notifyError(err); onClose() },
   })
-  // Opened with the group already settled: create straight away (once per opening).
-  const [started, setStarted] = useState(false)
-  if (!opened && started) setStarted(false)
-  if (opened && !started && known && me) {
-    setStarted(true)
-    create.mutate(known)
-  }
+  // Opened with the group already settled: create straight away, exactly once per opening.
+  // (Not during rendering: React may render twice, which used to post two entries at once.)
+  const started = useRef(false)
+  const { mutate } = create
+  useEffect(() => {
+    if (!opened) {
+      started.current = false
+      return
+    }
+    if (known && me && !started.current) {
+      started.current = true
+      mutate(known)
+    }
+  }, [opened, known, me, mutate])
   if (!opened || known) return null
   if (!groups.length) {
     return (
