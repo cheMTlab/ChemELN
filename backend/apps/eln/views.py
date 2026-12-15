@@ -6,6 +6,7 @@ from rest_framework import serializers, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.inventory import booking
@@ -64,11 +65,41 @@ def _err(fn):
         raise ValidationError({"detail": str(e)}) from e
 
 
+def _ids(request, limit: int = 1000) -> list[str]:
+    ids = request.data.get("ids") or []
+    if not isinstance(ids, list) or not ids or len(ids) > limit:
+        raise ValidationError({"ids": f"Choose between 1 and {limit}."})
+    return [str(i) for i in ids]
+
+
+def _for_pdf(qs):
+    return qs.select_related("owner", "group", "project", "notebook", "parent").prefetch_related(
+        "attachments",
+        "comments__author",
+        "signatures__user",
+        "components__container",
+        "components__registered_container",
+    )
+
+
+def _pdf_response(data: bytes, filename: str):
+    from django.http import HttpResponse
+
+    res = HttpResponse(data, content_type="application/pdf")
+    res["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return res
+
+
 class NotebookViewSet(viewsets.ModelViewSet):
     """Personal lab books. PIs and user managers create them for students; the owner writes."""
 
     serializer_class = NotebookSerializer
     permission_classes = [GroupScopedPermission]
+
+    def get_permissions(self):
+        if self.action == "pdf":  # read-only, filtered to what you may read
+            return [IsAuthenticated()]
+        return super().get_permissions()
 
     def object_group_id(self, obj):
         return obj.group_id
@@ -203,6 +234,29 @@ class NotebookViewSet(viewsets.ModelViewSet):
             }
         )
 
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=False, methods=["post"])
+    def pdf(self, request):
+        """Whole lab books as one PDF (full record). Body: {"ids": [...]}; each book starts
+        with a cover page, then its entries you may read, oldest first."""
+        from . import pdf
+
+        ids = _ids(request)
+        books = list(
+            self.get_queryset()
+            .filter(pk__in=ids)
+            .select_related("owner", "group")
+            .order_by("title")
+        )
+        readable = readable_experiments(Experiment.objects.all(), request.user)
+        groups = [
+            (nb, list(_for_pdf(readable.filter(notebook=nb)).order_by("created_at")))
+            for nb in books
+        ]
+        name = books[0].prefix if len(books) == 1 else "lab-books"
+        title = books[0].title if len(books) == 1 else f"{len(books)} lab books"
+        return _pdf_response(pdf.build([], title=title, books=groups), f"{name}.pdf")
+
     @action(detail=True, methods=["get"])
     def export(self, request, pk=None):
         """The whole lab book as JSON, to import into another CheMTlab (or keep)."""
@@ -321,6 +375,11 @@ class ExperimentViewSet(viewsets.ModelViewSet):
 
     permission_classes = [GroupScopedPermission]
 
+    def get_permissions(self):
+        if self.action == "pdf":  # read-only, filtered to what you may read
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
     def get_serializer_class(self):
         return ExperimentListSerializer if self.action == "list" else ExperimentSerializer
 
@@ -417,6 +476,27 @@ class ExperimentViewSet(viewsets.ModelViewSet):
                 deleted.append(exp.code)
                 self._delete(exp)
         return Response({"deleted": deleted, "skipped": skipped})
+
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=False, methods=["post"])
+    def pdf(self, request):
+        """Experiments as one PDF, the full record of each. Body: {"ids": [...]}, in the
+        order wanted (entries you may not read are left out)."""
+        from . import pdf
+
+        ids = _ids(request)
+        found = {
+            str(e.id): e
+            for e in _for_pdf(readable_experiments(Experiment.objects.all(), request.user)).filter(
+                pk__in=ids
+            )
+        }
+        exps = [found[i] for i in ids if i in found]
+        name = exps[0].code if len(exps) == 1 else "experiments"
+        title = (
+            f"{exps[0].code} · {exps[0].title}" if len(exps) == 1 else f"{len(exps)} experiments"
+        )
+        return _pdf_response(pdf.build(exps, title=title), f"{name}.pdf")
 
     def _writable(self) -> Experiment:
         exp = self.get_object()

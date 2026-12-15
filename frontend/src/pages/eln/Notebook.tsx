@@ -9,6 +9,7 @@ import {
   Switch,
   Grid,
   Group,
+  Menu,
   Modal,
   NavLink,
   Select,
@@ -21,19 +22,23 @@ import {
   Tooltip,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { IconColumns, IconHexagon, IconTrash } from '@tabler/icons-react'
+import { IconChevronDown, IconColumns, IconFileTypePdf, IconHexagon, IconPrinter, IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { api, post } from '../../api/client'
 import type { Experiment, ExperimentSummary, Project } from '../../api/modules'
 import type { Page } from '../../api/types'
 import { contributorGroups, useApp } from '../../components/context'
-import { defaultGroup, fmt, fmtDate, GroupPicker, notifyError, notifyOk, StatusBadge } from '../../components/pickers'
+import { defaultGroup, fmt, fmtDate, GroupPicker, notifyError, notifyOk } from '../../components/pickers'
 import { ExperimentPreview } from '../../components/Previews'
 import { ReactionScheme } from '../../components/SmilesImage'
 import { REACTION_TYPES } from './Meta'
+import PrintExperiments, { type PrintJob } from './print/PrintExperiments'
+import { downloadPdf } from './print/pdf'
+import { SelectMenu } from './SelectMenu'
+import { StatusDot } from './status'
 
 export default function Notebook() {
   const [params0, setParams0] = useSearchParams()
@@ -78,7 +83,18 @@ export default function Notebook() {
     e.status === 'planned' && !e.is_locked && !!me && (e.owner === me.id || me.is_staff)
   const pickedRows = rows.filter((e) => picked.includes(e.id))
   const toDelete = pickedRows.filter(deletable)
-  const myPlanned = rows.filter(deletable)
+  // Printouts and PDFs go oldest first, like a paper notebook
+  const ordered = (ids: string[]) => {
+    const shown = [...rows].reverse().map((e) => e.id).filter((id) => ids.includes(id))
+    return [...shown, ...ids.filter((id) => !shown.includes(id))]
+  }
+  const [printing, setPrinting] = useState<PrintJob | null>(null)
+  const stopPrinting = useCallback(() => setPrinting(null), [])
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const exportPdf = () => {
+    setPdfBusy(true)
+    downloadPdf('experiments', ordered(picked)).catch(notifyError).finally(() => setPdfBusy(false))
+  }
   const remove = useMutation({
     mutationFn: (ids: string[]) =>
       post<{ deleted: string[]; skipped: { code: string; reason: string }[] }>('/api/experiments/bulk-delete/', { ids }),
@@ -164,26 +180,37 @@ export default function Notebook() {
             />
             <SegmentedControl size="xs" value={subRole} onChange={setSubRole} data={[{ value: 'any', label: 'anywhere' }, { value: 'product', label: 'in a product' }, { value: 'starting', label: 'in a starting material / reagent' }]} />
           </Group>
-          {picked.length > 0 ? (
-            <Group gap="xs" p="xs" style={{ background: 'var(--mantine-color-apple-light)', borderRadius: 12 }}>
-              <Text size="sm">{picked.length} selected</Text>
-              <Tooltip label="Pick 2 to 6 experiments" disabled={picked.length >= 2 && picked.length <= 6}>
-                <Button size="xs" leftSection={<IconColumns size={14} />} disabled={picked.length < 2 || picked.length > 6} onClick={() => navigate(`/eln/compare?ids=${picked.join(',')}`)}>Compare side by side</Button>
-              </Tooltip>
-              <Tooltip label="Only planned experiments of your own can be deleted" disabled={toDelete.length === picked.length && toDelete.length > 0}>
-                <Button size="xs" color="red" variant="light" leftSection={<IconTrash size={14} />} disabled={!toDelete.length} loading={remove.isPending} onClick={confirmDelete}>
-                  Delete {toDelete.length || ''} planned
-                </Button>
-              </Tooltip>
-              <Button size="xs" variant="subtle" color="gray" onClick={() => setPicked([])}>Clear</Button>
-            </Group>
-          ) : myPlanned.length > 0 && (
-            <Group gap="xs">
-              <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setPicked(myPlanned.map((e) => e.id))}>
-                Select my planned experiments ({myPlanned.length})
-              </Button>
-            </Group>
-          )}
+          <Group gap="xs" p={picked.length ? 'xs' : 0} wrap="wrap" style={picked.length ? { background: 'var(--mantine-color-apple-light)', borderRadius: 12 } : undefined}>
+            <SelectMenu rows={rows} isMine={(e) => !!me && e.owner === me.id} onPick={setPicked} />
+            {picked.length > 0 && (
+              <>
+                <Text size="sm">{picked.length} selected</Text>
+                <Menu position="bottom-start" shadow="md">
+                  <Menu.Target>
+                    <Button size="xs" variant="default" leftSection={<IconPrinter size={14} />} rightSection={<IconChevronDown size={12} />}>Print</Button>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    <Menu.Item onClick={() => setPrinting({ mode: 'short', ids: ordered(picked) })}>Short: 2 pages at most each</Menu.Item>
+                    <Menu.Item onClick={() => setPrinting({ mode: 'long', ids: ordered(picked) })}>Full record of each</Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
+                <Button size="xs" variant="default" leftSection={<IconFileTypePdf size={14} />} loading={pdfBusy} onClick={exportPdf}>Download PDF</Button>
+                <Tooltip label="Pick 2 to 6 experiments" disabled={picked.length >= 2 && picked.length <= 6}>
+                  <Button size="xs" variant="default" leftSection={<IconColumns size={14} />} disabled={picked.length < 2 || picked.length > 6} onClick={() => navigate(`/eln/compare?ids=${picked.join(',')}`)}>Compare</Button>
+                </Tooltip>
+                <Tooltip label="Only planned experiments of your own can be deleted" disabled={toDelete.length === picked.length && toDelete.length > 0}>
+                  <Button size="xs" color="red" variant="light" leftSection={<IconTrash size={14} />} disabled={!toDelete.length} loading={remove.isPending} onClick={confirmDelete}>
+                    Delete {toDelete.length || ''} planned
+                  </Button>
+                </Tooltip>
+                <Button size="xs" variant="subtle" color="gray" onClick={() => setPicked([])}>Clear</Button>
+              </>
+            )}
+            {!!exps.data && exps.data.count > rows.length && (
+              <Text size="xs" c="dimmed">Selecting among the {rows.length} shown; switch on “Show all” to reach all {exps.data.count}.</Text>
+            )}
+          </Group>
+          {printing && <PrintExperiments job={printing} onDone={stopPrinting} />}
           {showAll ? (
             <>
               <Text size="sm" c="dimmed">{exps.data?.count ?? 0} experiments</Text>
@@ -196,8 +223,8 @@ export default function Notebook() {
                         <Group gap={6}>
                           <Checkbox size="xs" aria-label={`Select ${e.code}`} checked={picked.includes(e.id)}
                             onClick={(ev) => ev.stopPropagation()} onChange={(ev) => toggle(e.id, ev.currentTarget.checked)} />
-<Badge variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{e.code}</Badge><StatusBadge status={e.status} />
-                          {e.signed_at && <Badge size="xs" color={e.witnessed_at ? 'green' : 'teal'} variant="light">{e.witnessed_at ? 'witnessed' : 'signed'}</Badge>}</Group>
+<Badge variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{e.code}</Badge><StatusDot e={{ status: e.status }} size="xs" />
+                          {e.signed_at && <StatusDot e={e} size="xs" />}</Group>
                         <Text fw={600} mt={4} style={{ wordBreak: 'break-word' }}>{e.title || 'Untitled experiment'}</Text>
                         <Text size="xs" c="dimmed">{e.owner_name} · {fmtDate(e.created_at)}{e.project_name ? ` · ${e.project_name}` : ''}{e.tags.map((t) => ` #${t}`)}</Text>
                       </div>
@@ -244,14 +271,10 @@ export default function Notebook() {
                   <Table.Td>{e.owner_name}</Table.Td>
                   <Table.Td className="ct-nowrap">{e.best_yield !== null ? `${fmt(e.best_yield, 1)} %` : ''}</Table.Td>
                   <Table.Td className="ct-nowrap">
-                    <StatusBadge status={e.status} />
+                    <StatusDot e={{ status: e.status }} />
                   </Table.Td>
                   <Table.Td className="ct-nowrap">
-                    {e.witnessed_at ? (
-                      <Badge color="green">witnessed</Badge>
-                    ) : e.signed_at ? (
-                      <Badge color="teal" variant="light">signed</Badge>
-                    ) : null}
+                    {e.signed_at && <StatusDot e={e} />}
                   </Table.Td>
                 </Table.Tr>
               ))}

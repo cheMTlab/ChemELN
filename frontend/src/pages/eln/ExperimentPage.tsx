@@ -30,7 +30,7 @@ import {
   IconCopy,
   IconDownload,
   IconInfoCircle,
-  IconLock,
+  IconFileTypePdf,
   IconPrinter,
   IconShieldCheck,
   IconSignature,
@@ -40,7 +40,7 @@ import {
   IconRoute,
 } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { api, del, patch, post } from '../../api/client'
@@ -56,6 +56,9 @@ import LinkedCalculations from './LinkedCalculations'
 import { DataFiles, Discussion, Products, RegisterProduct, Section, TextBlock } from './parts'
 import ReactionSteps, { compoundNumbers, stepLabels } from './Steps'
 import { Literature, TypeAndRating } from './Meta'
+import PrintExperiments, { type PrintJob } from './print/PrintExperiments'
+import { downloadPdf } from './print/pdf'
+import { StatusDot } from './status'
 import { ExperimentPreview } from '../../components/Previews'
 import { TasksAbout } from '../projects/Linked'
 
@@ -98,6 +101,8 @@ export default function ExperimentPage() {
   const [verify, setVerify] = useState<null | { intact: boolean | null; content_hash: string }>(null)
   const [cloning, setCloning] = useState(false)
   const [screening, setScreening] = useState(false)
+  const [printing, setPrinting] = useState<PrintJob | null>(null)
+  const stopPrinting = useCallback(() => setPrinting(null), [])
   // 'Gather reagents' panel (handy on the phone), remembered across entries
   const [gathering, setGathering] = useState(localStorage.getItem('ct-gather-on') === '1')
 
@@ -156,7 +161,7 @@ export default function ExperimentPage() {
         <div style={{ minWidth: 0, flex: '1 1 420px' }}>
           <Group gap="xs" mb={4}>
             <Badge size="lg" variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{e.code}</Badge>
-            {locked && <Badge size="lg" color="teal" leftSection={<IconLock size={12} />}>{e.witnessed_at ? 'Signed & witnessed' : 'Signed'}</Badge>}
+            {locked && <Badge size="lg" variant="light" color="green" leftSection={<StatusDot e={e} size="xs" label={false} />}>{e.witnessed_at ? 'Signed & witnessed' : 'Signed'}</Badge>}
             {locked && !e.witnessed_at && config.features?.witness_required && <Badge size="lg" color="orange" variant="light">Witness needed</Badge>}
           </Group>
           <EditableTitle value={e.title} disabled={!editable} autoFocus={fresh && !e.title} onSave={(title) => update.mutate({ title })} />
@@ -175,13 +180,13 @@ export default function ExperimentPage() {
         <Group gap="xs" wrap="wrap" className="ct-noprint" justify="flex-end" style={{ flex: '0 1 auto' }}>
           <Menu position="bottom-end" shadow="lg">
             <Menu.Target>
-              <Button variant="default" rightSection={<IconChevronDown size={14} />}>
+              <Button variant="default" leftSection={<StatusDot e={{ status: e.status }} size="xs" label={false} />} rightSection={<IconChevronDown size={14} />}>
                 {STATUS.find((s) => s.value === e.status)?.label}
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
               {STATUS.map((s) => (
-                <Menu.Item key={s.value} disabled={!canWrite} onClick={() => update.mutate({ status: s.value as Experiment['status'] })} rightSection={s.value === e.status ? <IconCheck size={14} /> : null}>
+                <Menu.Item key={s.value} disabled={!canWrite} leftSection={<StatusDot e={{ status: s.value }} size="xs" label={false} />} onClick={() => update.mutate({ status: s.value as Experiment['status'] })} rightSection={s.value === e.status ? <IconCheck size={14} /> : null}>
                   {s.label}
                 </Menu.Item>
               ))}
@@ -192,7 +197,11 @@ export default function ExperimentPage() {
             <Menu.Dropdown>
               <Menu.Item leftSection={<IconCopy size={15} />} onClick={() => setCloning(true)}>Clone (as-is, with changes, series)…</Menu.Item>
               <Menu.Item leftSection={<IconCopy size={15} />} onClick={() => duplicate.mutate()}>Quick repeat</Menu.Item>
-              <Menu.Item leftSection={<IconPrinter size={15} />} onClick={() => window.print()}>Print or save as PDF</Menu.Item>
+              <Menu.Label>Print or save</Menu.Label>
+              <Menu.Item leftSection={<IconPrinter size={15} />} onClick={() => setPrinting({ mode: 'short', ids: [e.id] })}>Print, short (2 pages at most)</Menu.Item>
+              <Menu.Item leftSection={<IconPrinter size={15} />} onClick={() => setPrinting({ mode: 'long', ids: [e.id] })}>Print, full record</Menu.Item>
+              <Menu.Item leftSection={<IconFileTypePdf size={15} />} onClick={() => downloadPdf('experiments', [e.id]).catch(notifyError)}>Download PDF (full record)</Menu.Item>
+              <Menu.Divider />
               <Menu.Item leftSection={<IconDownload size={15} />} component="a" href={`/api/experiments/${id}/rocrate/`}>Export RO-Crate (FAIR)</Menu.Item>
               <Menu.Item leftSection={<IconShieldCheck size={15} />} onClick={async () => { try { setVerify(await api(`/api/experiments/${id}/verify/`)) } catch (err) { notifyError(err) } }}>Verify signatures</Menu.Item>
               {!locked && isOwner && e.status === 'planned' && (
@@ -369,6 +378,7 @@ export default function ExperimentPage() {
       <RegisterProduct component={registering} onClose={() => setRegistering(null)} onDone={refresh} />
       <CloneDialog e={e} opened={cloning} onClose={() => setCloning(false)} />
       <ScreenDialog e={e} opened={screening} onClose={() => setScreening(false)} />
+      {printing && <PrintExperiments job={printing} onDone={stopPrinting} />}
       <Modal opened={!!verify} onClose={() => setVerify(null)} title="Signature verification">
         {verify && (
           <Stack>

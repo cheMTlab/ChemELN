@@ -316,6 +316,8 @@ class ExperimentListSerializer(serializers.ModelSerializer):
             "owner",
             "owner_name",
             "reaction_smiles",
+            "reaction_type",
+            "rating",
             "started_on",
             "completed_on",
             "is_locked",

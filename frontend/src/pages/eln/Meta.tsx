@@ -29,6 +29,10 @@ export const REACTION_TYPES = [
 
 /** Kind of entry, project, template (empty entries only), reaction type and outcome: all chosen
  * here, on the page, since "New experiment" asks for nothing but the group. */
+/** Labels of the fields under the title: 2.5 times the old 12 px text, easy to read at the bench. */
+const FIELD_LABEL = { fz: 'calc(var(--mantine-font-size-xs) * 2.5)', fw: 600, lh: 1.2, mb: 4 } as const
+const fieldProps = { size: 'lg' as const, labelProps: FIELD_LABEL }
+
 export function TypeAndRating({ e, editable, onUpdate, onTemplate }: { e: Experiment; editable: boolean; onUpdate: (b: Partial<Experiment>) => void; onTemplate?: (id: string) => void }) {
   const [t, setT] = useState(e.reaction_type ?? '')
   useEffect(() => setT(e.reaction_type ?? ''), [e.reaction_type])
@@ -48,24 +52,25 @@ export function TypeAndRating({ e, editable, onUpdate, onTemplate }: { e: Experi
     .filter((p) => p.status === 'active' || p.id === e.project)
     .map((p) => ({ value: p.id, label: p.name }))
   return (
-    <Group gap="md" mt={8} wrap="wrap" className="ct-noprint">
+    <Group gap="lg" mt={12} wrap="wrap" align="end" className="ct-noprint">
       {editable && (
         <>
-          <Select size="xs" w={140} aria-label="Kind of entry" data={KINDS} value={e.kind} allowDeselect={false}
+          <Select {...fieldProps} w={200} label="Kind" data={KINDS} value={e.kind} allowDeselect={false}
             onChange={(k) => k && k !== e.kind && onUpdate({ kind: k })} />
-          <Select size="xs" w={200} placeholder="No project" clearable aria-label="Project" data={projectOptions}
+          <Select {...fieldProps} w={280} label="Project" placeholder="No project" clearable data={projectOptions}
             value={e.project} onChange={(p) => p !== e.project && onUpdate({ project: p })} />
           {onTemplate && empty && tpls.length > 0 && (
-            <Select size="xs" w={220} placeholder="Start from a template" aria-label="Start from a template" value={null}
+            <Select {...fieldProps} w={300} label="Template" placeholder="Start from a template" value={null}
               data={tpls.map((x) => ({ value: x.id, label: x.name }))} onChange={(x) => x && onTemplate(x)} />
           )}
         </>
       )}
       {editable ? (
         <Autocomplete
-          size="xs"
-          w={260}
-          placeholder="Reaction type (e.g. Suzuki coupling)"
+          {...fieldProps}
+          w={340}
+          label="Reaction type"
+          placeholder="e.g. Suzuki coupling"
           data={REACTION_TYPES}
           value={t}
           onChange={setT}
@@ -77,9 +82,9 @@ export function TypeAndRating({ e, editable, onUpdate, onTemplate }: { e: Experi
         e.reaction_type && <Text size="sm" fw={500}>{e.reaction_type}</Text>
       )}
       <Tooltip label="How well did it work? (for finding the good conditions later)">
-        <Group gap={6}>
-          <Text size="xs" c="dimmed">Outcome</Text>
-          <Rating size="sm" value={e.rating ?? 0} readOnly={!editable} onChange={(r) => onUpdate({ rating: r || null })} />
+        <Group gap={8} align="center">
+          <Text {...FIELD_LABEL} mb={0}>Outcome</Text>
+          <Rating size="lg" value={e.rating ?? 0} readOnly={!editable} onChange={(r) => onUpdate({ rating: r || null })} />
         </Group>
       </Tooltip>
     </Group>

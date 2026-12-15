@@ -7,6 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { Component, Experiment } from '../../api/modules'
 import { ReactionScheme } from '../../components/SmilesImage'
+import { StatusDot, statusWord } from './status'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const sig = (x: number | null | undefined, n = 3) => (x === null || x === undefined ? '' : String(Number(x.toPrecision(n))))
@@ -98,7 +99,7 @@ export default function Compare() {
               <Row label="Isolated" values={exps.map((e) => { const p = finalProduct(e); return p?.actual_mass_mg ? `${sig(p.actual_mass_mg)} mg` : '' })} />
               <Row label="Outcome" values={exps.map((e) => String(e.rating ?? ''))} render={(v) => (v ? <Rating value={Number(v)} readOnly size="sm" /> : <Text size="sm" c="dimmed">—</Text>)} />
               <Row label="Reaction type" values={exps.map((e) => e.reaction_type ?? '')} />
-              <Row label="Status" values={exps.map((e) => e.status.replace('_', ' '))} />
+              <Row label="Status" values={exps.map((e) => statusWord(e))} render={(_v, i) => <StatusDot e={exps[i]} />} />
               <Row label="Scale" values={exps.map((e) => { const l = e.components.find((c) => c.is_limiting && c.step === 1); return l?.mmol ? `${sig(l.mmol)} mmol` : '' })} />
               <Row label="Temperature" values={exps.map((e) => e.temperature)} />
               <Row label="Time" values={exps.map((e) => e.duration)} />
