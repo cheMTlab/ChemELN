@@ -41,6 +41,7 @@ import Viewer3D from './studio/Viewer3D'
 import { JobsPanel, WorkflowBuilder } from './studio/Workflows'
 import MethodsSettings from './studio/MethodsSettings'
 import { ExcitedOptPanel } from './studio/ExcitedOpt'
+import ViewOutputs from './studio/ViewOutputs'
 
 function download(name: string, text: string) {
   const a = document.createElement('a')
@@ -317,6 +318,7 @@ export default function Studio() {
             <Tabs.Tab value="excited">Find a property</Tabs.Tab>
             <Tabs.Tab value="dft">DFT inputs</Tabs.Tab>
             <Tabs.Tab value="jobs">Your calculations</Tabs.Tab>
+            <Tabs.Tab value="view">View outputs</Tabs.Tab>
             <Tabs.Tab value="methods">Methods</Tabs.Tab>
           </Tabs.List>
 
@@ -386,6 +388,10 @@ export default function Studio() {
                 )}
               </Stack>
             ) : needStructure('A DFT input')}
+          </Tabs.Panel>
+
+          <Tabs.Panel value="view" pt="md">
+            {seen.has('view') && <ViewOutputs />}
           </Tabs.Panel>
 
           <Tabs.Panel value="methods" pt="md">

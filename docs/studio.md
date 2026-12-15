@@ -16,6 +16,8 @@
   - **Find a property**: a guided list, from instant descriptors (logP, TPSA, solubility, drug-likeness) to logP and pKa with xtb, BDEs, excited states and UV-Vis (with OMNI-P3x), redox potentials.
   - **DFT inputs**.
   - **Your calculations**.
+  - **View outputs**: drop output files to see what is in them; nothing is saved.
+  - **Methods**.
 
 The tabs that need a structure say so. They also work from a geometry taken from any finished calculation (**Use → Start a new workflow from here**).
 
@@ -399,6 +401,48 @@ The panel does three things:
 - **Gaussian:** the last SCF Done (EUMP2 for double hybrids, the TD-DFT total energy for an excited-state optimisation), frequencies, last orientation, the route section.
 
 The tests use trimmed ORCA 6 and Gaussian 16 outputs, which keep the lines CheMTlab reads in each program's own layout (`tests/data/dft`). They check every energy choice at both levels against `thermo.thermo` on those outputs, and the cases without frequencies.
+
+## View outputs (nothing saved)
+
+The **View outputs** tab, just before Methods, shows what is in a calculation's files. Drop them on the box, or click it to choose them from your computer. Several files can be open at once.
+
+**Nothing is stored.** Cube and .xyz files are read in your browser and never sent. The other files are sent one at a time to `/api/chem/view-outputs/`, which:
+- holds each upload in memory only (no temporary file, whatever its size; up to 80 MB a request);
+- parses it (`outview.py`) and returns the result;
+- writes no database row and no media file.
+
+| File | What is shown |
+|---|---|
+| ORCA output (.out, .log) | everything in the list below |
+| Gaussian output (.log, .out) | everything in the list below; ⟨S²⟩ before annihilation |
+| ORCA .hess | geometry, frequencies, animated normal modes |
+| ORCA .engrad | energy, geometry, largest and RMS gradient |
+| Gaussian .fchk | method, basis, charge, multiplicity, energy, dipole, frontier orbitals, Mulliken charges |
+| xtb output | method, charge, multiplicity, solvent, energy, convergence, HOMO/LUMO/gap, dipole, charges, frequencies, ZPE/H/G |
+| xtbopt.log, any multi-structure .xyz | every frame with its energy, played back |
+| .molden | geometry, frequencies with modes and IR intensities, frontier orbitals |
+| Cube (.cube, .cub) | isosurfaces on the molecule, isovalue slider, ± lobes (blue +, red −), grid summary |
+
+For ORCA and Gaussian outputs, where the file has them:
+- **Parameters table:** program and version, method, basis set, keywords, charge, multiplicity, solvent, final energy, SCF and optimisation convergence, dipole, HOMO, LUMO and gap, ⟨S²⟩.
+- **With frequencies:** number of imaginary frequencies, lowest frequency, ZPE/H/G as the program printed them, and CheMTlab's quasi-harmonic G (298.15 K, 1 M, from `thermo.thermo`, as Refine with DFT computes it).
+- **Optimisation:** the energy of every step (kcal/mol relative to the last). Click a point, or use the slider, to see that step's geometry. The steps download as a trajectory .xyz.
+- **Frequencies:** click one to animate the mode; the full-page view lists every mode. An IR spectrum (Lorentzian bands, adjustable width) with the computed sticks.
+- **TD-DFT:**
+  - a UV-Vis spectrum (Gaussian bands, σ in eV) with the oscillator strengths;
+  - an ECD spectrum when the file has rotatory strengths;
+  - a table of the states with their main transitions (weights ≥ 0.05; for Gaussian's restricted runs, 2c²).
+- **NMR:** absolute isotropic shieldings and anisotropies (δ = σ(reference) − σ at the same level).
+- **Charges:** Mulliken, Löwdin, Hirshfeld and CM5, side by side per atom.
+
+**Several files:**
+- **One at a time** (click a file's name to show it);
+- **Side by side** (two columns);
+- **Compare table**: one column per file, every quantity once, plus ΔE to the lowest final energy when every file with an energy has the same atoms and method.
+
+Every table has a **CSV** button. Every plot has **Export**: its data as CSV, a PNG, or an SVG. Geometries download as .xyz. The 3D views export as in the rest of the Studio (PNG, ChimeraX, and the cube itself).
+
+Tests: `test_outview.py` and `outview.test.ts` read trimmed ORCA 6.1, Gaussian 16, xtb 6.7, .hess, .engrad, .fchk, .molden, trajectory and cube files (`tests/data/outputs`). The endpoint test checks that no row, media file or temporary file is left behind.
 
 ## Find a TS (step by step)
 **Calculations → Find a TS** finds a transition state in four touch-friendly steps:

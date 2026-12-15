@@ -1,0 +1,20 @@
+formaldehyde
+SP        RB3LYP                                                      def2SVP
+Number of atoms                            I                4
+Charge                                     I                0
+Multiplicity                               I                1
+Number of alpha electrons                  I                8
+Atomic numbers                             I   N=           4
+           6           8           1           1
+Current cartesian coordinates              R   N=          12
+  0.00000000E+00  0.00000000E+00 -1.00098793E+00  0.00000000E+00  0.00000000E+00
+  1.27367541E+00  0.00000000E+00  1.76670495E+00 -2.10931230E+00  0.00000000E+00
+ -1.76670495E+00 -2.10931230E+00
+Total Energy                               R     -1.143814572270000E+02
+Alpha Orbital Energies                     R   N=          10
+ -1.92000000E+01 -1.03000000E+01 -1.09000000E+00 -6.60000000E-01 -5.10000000E-01
+ -4.60000000E-01 -4.30000000E-01 -2.70000000E-01 -4.10000000E-02  5.10000000E-02
+Mulliken Charges                           R   N=           4
+  8.10000000E-02 -2.71000000E-01  9.50000000E-02  9.50000000E-02
+Dipole Moment                              R   N=           3
+  0.00000000E+00  0.00000000E+00 -9.12345000E-01

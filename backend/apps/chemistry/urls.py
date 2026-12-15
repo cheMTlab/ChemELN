@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import method_views, property_views, refine_views, studio_views, views
+from . import method_views, outview_views, property_views, refine_views, studio_views, views
 
 router = DefaultRouter()
 router.register("compounds", views.CompoundViewSet, basename="compound")
@@ -53,6 +53,8 @@ urlpatterns = [
     path("chem/excited/<uuid:workflow>/", studio_views.excited_results, name="excited-results"),
     path("chem/descriptors/", property_views.describe_properties, name="descriptors"),
     path("chem/refine/", refine_views.refine_dft, name="refine-dft"),
+    # View outputs: parse and show, keep nothing
+    path("chem/view-outputs/", outview_views.view_outputs, name="view-outputs"),
     path("chem/excited-opt/", refine_views.start_excited_opt, name="excited-opt"),
     path(
         "chem/excited-opt/<uuid:workflow>/",
