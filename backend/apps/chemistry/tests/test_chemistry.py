@@ -129,6 +129,35 @@ def test_substructure_search(api, contributor, compound):
     assert [c["name"] for c in res.json()["results"]] == ["Phenol"]
 
 
+def test_exact_structure_search(api, contributor, compound):
+    compound("Phenol", "Oc1ccccc1")
+    compound("Toluene", "Cc1ccccc1")
+    compound("Cresol", "Cc1ccc(O)cc1")
+    res = api.get("/api/compounds/", {"exact": "c1ccc(O)cc1"})
+    assert res.status_code == 200
+    assert [c["name"] for c in res.json()["results"]] == ["Phenol"]
+    res = api.get("/api/compounds/", {"exact": PHENOL_MOLFILE})
+    assert [c["name"] for c in res.json()["results"]] == ["Phenol"]
+    assert api.get("/api/compounds/", {"exact": "C1CC("}).status_code == 400
+
+
+def test_available_filter_keeps_compounds_with_a_usable_bottle(api, contributor, compound, group):
+    from apps.inventory.models import Container
+
+    phenol = compound("Phenol", "Oc1ccccc1")
+    toluene = compound("Toluene", "Cc1ccccc1")
+    compound("Ethanol", "CCO")  # no bottle
+    Container.objects.create(
+        compound=phenol, group=group, amount=5, unit="g", status="almost_finished"
+    )
+    Container.objects.create(compound=toluene, group=group, amount=5, unit="mL", status="finished")
+    res = api.get("/api/compounds/", {"available": "true"})
+    assert [c["name"] for c in res.json()["results"]] == ["Phenol"]
+    res = api.get("/api/compounds/", {"available": "true", "exact": "Cc1ccccc1"})
+    assert res.json()["results"] == []
+    assert len(api.get("/api/compounds/").json()["results"]) == 3
+
+
 def test_similarity_search_is_ranked(api, contributor, compound):
     compound("Toluene", "Cc1ccccc1")
     compound("Ethylbenzene", "CCc1ccccc1")

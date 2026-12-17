@@ -79,7 +79,9 @@ def test_zenodo_draft(api, make_user, member_of, group, settings, monkeypatch):
     member_of(u)
     api.force_authenticate(u)
     exp = api.post(
-        "/api/experiments/", {"group": str(group.id), "title": "Data"}, format="json"
+        "/api/experiments/",
+        {"group": str(group.id), "title": "Data", "status": "completed"},
+        format="json",
     ).json()
     assert (
         api.post(

@@ -49,7 +49,7 @@ export default function Compare() {
   const [sp] = useSearchParams()
   const ids = (sp.get('ids') ?? '').split(',').filter(Boolean).slice(0, 6)
   const qs = useQueries({ queries: ids.map((id) => ({ queryKey: ['experiment', id], queryFn: () => api<Experiment>(`/api/experiments/${id}/`) })) })
-  if (ids.length < 2) return <Text>Choose two or more experiments in the lab notebook and press “Compare”.</Text>
+  if (ids.length < 2) return <Text>Choose two or more experiments in the lab book and press “Compare”.</Text>
   if (qs.some((q) => q.isPending)) return <Group justify="center" p="xl"><Loader /></Group>
   const exps = qs.map((q) => q.data).filter(Boolean) as Experiment[]
 

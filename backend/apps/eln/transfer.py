@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from django.db import transaction
 
-from .models import Comment, Experiment, Notebook, ReactionComponent
+from .models import AnalyticalData, Comment, Experiment, Notebook, ReactionComponent
 
 FORMAT = "chemtlab-notebook"
 VERSION = 1
@@ -36,8 +36,17 @@ EXP_FIELDS = [
     "literature",
     "steps",
     "started_on",
-    "completed_on",
+    "finished_on",
+    "outcome",
+    "project_name",
+    "short_note",
+    "is_final",
+    "reference",
+    "scheme_above_text",
+    "scheme_below_text",
 ]
+# old exports: statuses and field names before the abspace lab book
+_OLD_STATUS = {"planned": ("draft", None), "failed": ("completed", "failed")}
 COMP_FIELDS = [
     "role",
     "position",
@@ -56,12 +65,22 @@ COMP_FIELDS = [
     "volume_ml",
     "actual_mass_mg",
     "product_purity",
+    "yield_percent",
+    "outcomes",
     "notes",
     "used_mass_mg",
     "used_volume_ml",
     "addition",
     "characterization",
 ]
+# analysis field → longest text kept (None = any)
+ANALYSIS_FIELDS = {
+    "name": 200,
+    "document_type": 64,
+    "parameters": None,
+    "result_type": 100,
+    "result_value": None,
+}
 
 
 def _jsonable(v):
@@ -73,7 +92,7 @@ def _jsonable(v):
 def export_notebook(nb: Notebook) -> dict:
     exps = []
     for e in nb.experiments.order_by("created_at").prefetch_related(
-        "components", "comments", "attachments"
+        "components", "comments", "attachments", "analyses"
     ):
         exps.append(
             {
@@ -89,6 +108,7 @@ def export_notebook(nb: Notebook) -> dict:
                     for c in e.comments.select_related("author")
                 ],
                 "attachments": [a.name for a in e.attachments.all()],
+                "analyses": [{f: getattr(a, f) for f in ANALYSIS_FIELDS} for a in e.analyses.all()],
             }
         )
     return {
@@ -98,7 +118,7 @@ def export_notebook(nb: Notebook) -> dict:
             "title": nb.title,
             "prefix": nb.prefix,
             "description": nb.description,
-            "owner": nb.owner.display_name,
+            "owner": nb.owner.display_name if nb.owner_id else nb.owner_name,
         },
         "experiments": exps,
     }
@@ -110,14 +130,14 @@ class ImportError_(ValueError):
 
 @transaction.atomic
 def import_notebook(data: dict, *, group, owner, user, prefix: str | None = None) -> Notebook:
-    from .models import prefix_taken
+    from .identity import prefix_taken
 
     if data.get("format") != FORMAT:
         raise ImportError_("Not a CheMTlab lab-book export.")
     if int(data.get("version", 0)) > VERSION:
         raise ImportError_("This export comes from a newer CheMTlab: update first.")
     meta = data.get("notebook") or {}
-    prefix = (prefix or meta.get("prefix") or owner.notebook_prefix()).upper()[:8]
+    prefix = (prefix or meta.get("prefix") or owner.notebook_prefix()).upper()[:64]
     if prefix_taken(prefix, owner.id):
         raise ImportError_(f"The initials {prefix} are used by someone else here: choose others.")
     nb = Notebook.objects.create(
@@ -131,13 +151,19 @@ def import_notebook(data: dict, *, group, owner, user, prefix: str | None = None
         ).strip(),
     )
     for raw in data.get("experiments") or []:
+        raw = dict(raw)
+        if "completed_on" in raw and "finished_on" not in raw:
+            raw["finished_on"] = raw.pop("completed_on")
+        if raw.get("status") in _OLD_STATUS:
+            raw["status"], outcome = _OLD_STATUS[raw["status"]]
+            raw.setdefault("outcome", outcome)
         fields = {f: raw.get(f) for f in EXP_FIELDS if f in raw and f != "code"}
         for f in ("tags", "literature", "steps"):
             fields[f] = fields.get(f) or []
-        for f in ("started_on", "completed_on"):
+        for f in ("started_on", "finished_on"):
             fields[f] = fields.get(f) or None
         for f in list(fields):
-            if fields[f] is None and f not in ("rating", "started_on", "completed_on"):
+            if fields[f] is None and f not in ("rating", "started_on", "finished_on", "outcome"):
                 fields.pop(f)
         code = raw.get("code") or ""
         old = code.rsplit("-", 1)
@@ -159,6 +185,12 @@ def import_notebook(data: dict, *, group, owner, user, prefix: str | None = None
             ReactionComponent.objects.create(
                 experiment=exp, **{f: c[f] for f in COMP_FIELDS if f in c and c[f] is not None}
             )
+        for a in raw.get("analyses") or []:
+            if (a.get("name") or "").strip():
+                AnalyticalData.objects.create(
+                    experiment=exp,
+                    **{f: str(a.get(f) or "")[:n] for f, n in ANALYSIS_FIELDS.items()},
+                )
         for c in raw.get("comments") or []:
             Comment.objects.create(
                 experiment=exp,

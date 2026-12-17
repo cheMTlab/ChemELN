@@ -140,7 +140,7 @@ def test_flexible_screen_materials_and_runs(api, suzuki):
     e2 = api.post(f"/api/campaign-runs/{run['id']}/to-experiment/").json()
     e2 = api.get(f"/api/experiments/{e2['id']}/").json()
     comps = {c["name"]: c for c in e2["components"]}
-    assert comps["Pd(dppf)Cl2"]["container"] == str(b["dppf"].id)
+    assert comps["Pd(dppf)Cl2"]["container_id"] == str(b["dppf"].id)
     assert comps["Pd(dppf)Cl2"]["equivalents"] == pytest.approx(0.02)
     assert comps["XPhos"]["equivalents"] == pytest.approx(0.1)
     assert comps["1,4-Dioxane"]["volume_ml"] == pytest.approx(2.0)

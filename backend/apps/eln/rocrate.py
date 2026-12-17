@@ -105,6 +105,17 @@ def build(experiment: Experiment) -> bytes:
             "workup": experiment.workup,
             "conclusion": experiment.conclusion,
             "reaction_smiles": experiment.reaction_smiles,
+            "analyses": [
+                {
+                    "name": an.name,
+                    "technique": an.document_type,
+                    "parameters": an.parameters,
+                    "result_type": an.result_type,
+                    "result": an.result_value,
+                    "product": an.component.name if an.component_id else None,
+                }
+                for an in experiment.analyses.select_related("component")
+            ],
         },
         "signatures": [
             {

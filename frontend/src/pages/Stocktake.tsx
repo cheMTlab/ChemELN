@@ -145,7 +145,7 @@ export default function Stocktake() {
                 setInput('')
               }}
             >
-              <TextInput mt="md" size="md" placeholder="Scan or type a barcode / notebook code" value={input} onChange={(e) => setInput(e.target.value)} autoFocus />
+              <TextInput mt="md" size="md" placeholder="Scan or type a barcode / experiment code" value={input} onChange={(e) => setInput(e.target.value)} autoFocus />
             </form>
             {mode === 'lookup' && lookupMsg && <Text size="sm" c="orange" mt="xs">{lookupMsg}</Text>}
           </Card>
@@ -158,7 +158,7 @@ export default function Stocktake() {
                 <Text size="sm">• Chemical containers (CT…): opens the bottle, use or move it.</Text>
                 <Text size="sm">• Bio samples (BCT…) and plates (PCT…).</Text>
                 <Text size="sm">• Location labels: shelves, cabinets, freezers.</Text>
-                <Text size="sm">• Notebook codes (AB-0042): opens the experiment.</Text>
+                <Text size="sm">• Experiment codes (AB-0042): opens the experiment.</Text>
               </Stack>
             </Card>
           ) : (

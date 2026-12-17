@@ -104,7 +104,7 @@ def digest_for(user) -> list[str]:
     if witness.exists():
         lines.append(f"{witness.count()} signed experiment(s) in your groups need a witness.")
     unsigned = Experiment.objects.filter(
-        owner=user, signed_at__isnull=True, status__in=["completed", "failed"]
+        owner=user, signed_at__isnull=True, status__in=["completed", "discarded"]
     )
     if unsigned.exists():
         lines.append(f"{unsigned.count()} of your finished experiments are not signed yet.")

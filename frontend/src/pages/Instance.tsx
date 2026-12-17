@@ -1,6 +1,6 @@
 /** Root (the organisation distributing CheMTlab) and administrators: branding, the set-up
  * profile, an announcement for everyone and a numbers-only overview. Nothing here shows the
- * labs' records: no names, structures or notebook text. */
+ * labs' records: no names, structures or lab book text. */
 import { Alert, Badge, Button, Card, ColorInput, FileButton, Group, Image, Select, SimpleGrid, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core'
 import { IconUpload } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -132,7 +132,7 @@ function OverviewCard() {
   return (
     <Card withBorder>
       <Title order={4} mb={4}>How the instance is doing</Title>
-      <Text size="sm" c="dimmed" mb="sm">Counts only: no names, structures or notebook content, so the labs' privacy is kept.</Text>
+      <Text size="sm" c="dimmed" mb="sm">Counts only: no names, structures or lab book content, so the labs' privacy is kept.</Text>
       <SimpleGrid cols={{ base: 2, sm: 5 }} spacing="xs">
         {Object.entries(d.counts).map(([k, v]) => (
           <div key={k}><Text fz={22} fw={600}>{v}</Text><Text size="xs" c="dimmed">{COUNT_LABELS[k] ?? k}</Text></div>

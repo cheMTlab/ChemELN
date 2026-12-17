@@ -88,10 +88,10 @@ const SECTIONS: { title: string; links: Link[] }[] = [
     ],
   },
   {
-    title: 'Notebook',
+    title: 'Lab book',
     links: [
-      { to: '/labbooks', label: 'Lab books', icon: <IconBook2 {...I} /> },
-      { to: '/eln', label: 'All experiments', icon: <IconNotebook {...I} /> },
+      { to: '/eln', label: 'Experiments', icon: <IconNotebook {...I} />, match: ['/labbooks'] },
+      { to: '/eln?view=labbooks', label: 'Lab books', icon: <IconBook2 {...I} /> },
       { to: '/screening', label: 'Reaction screening', icon: <IconChartDots3 {...I} /> },
       { to: '/instruments', label: 'Instrument inbox', icon: <IconInbox {...I} /> },
     ],
@@ -137,9 +137,10 @@ const SECTIONS: { title: string; links: Link[] }[] = [
 /** Research pages (projects, lab books, screening, studio, biology) are hidden from technicians
  * and IT technicians, who have no research role in any group. Inventory, tools and structure
  * search stay. */
-const RESEARCH_SECTIONS = new Set(['Projects', 'Notebook', 'Biology'])
+const RESEARCH_SECTIONS = new Set(['Projects', 'Lab book', 'Biology'])
 const RESEARCH_LINKS = new Set(['/studio'])
-const NOT_FOR_STUDENTS = new Set(['/eln', '/screening', '/instruments', '/studio', '/viewer', '/bio', '/plates', '/locations', '/import', '/people', '/network', '/safety/cmr', '/instance'])
+const NOT_FOR_STUDENTS = new Set(['/screening', '/instruments', '/studio', '/viewer', '/bio', '/plates', '/locations', '/import', '/people', '/network', '/safety/cmr', '/instance'])
+const QUERY_LINKS = SECTIONS.flatMap((s) => s.links.map((l) => l.to)).filter((to) => to.includes('?'))
 const LINK_SECTION = new Map(SECTIONS.flatMap((s) => s.links.map((l) => [l.to, s.title] as const)))
 
 function showLink(l: Link, config: InstanceConfig, me: Me | undefined): boolean {
@@ -155,7 +156,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
   const [opened, { toggle, close }] = useDisclosure()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search: query } = useLocation()
   const [q, setQ] = useState('')
   useEffect(() => { document.title = config.instance_name || 'CheMTlab' }, [config.instance_name])
   const me = useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/api/me/') })
@@ -171,7 +172,14 @@ export default function Layout({ config }: { config: InstanceConfig }) {
     window.location.assign('/login')
   }
 
-  const isActive = (l: Link) =>
+  // A link with a query (Lab books: /eln?view=labbooks) is active on that address, and the plain link of the same
+  // page (/eln) is not
+  const here = `${pathname}${query}`
+  const isActive = (l: Link): boolean =>
+    l.to.includes('?')
+      ? here.startsWith(l.to)
+      : !QUERY_LINKS.some((q) => q.startsWith(`${l.to}?`) && here.startsWith(q)) && plainActive(l)
+  const plainActive = (l: Link) =>
     l.exact
       ? pathname === l.to
       : !(l.not ?? []).some((m) => pathname.startsWith(m)) &&
@@ -183,7 +191,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
     e.preventDefault()
     const s = q.trim()
     if (!s) return
-    // Notebook codes (NMT-1, AB-0001) go to the ELN, SMILES to a structure search, everything else to
+    // Experiment codes (NMT-1, AB-001) go to the lab book, SMILES to a structure search, everything else to
     // the inventory search.
     if (/^[A-Za-z][A-Za-z0-9]{0,7}-\d{1,6}$/.test(s)) navigate(`/eln?q=${encodeURIComponent(s)}`)
     else if (looksLikeSmiles(s)) navigate(`/inventory?substructure=${encodeURIComponent(s)}`)

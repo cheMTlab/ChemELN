@@ -18,7 +18,7 @@ from apps.orgs.models import ResearchGroup
 from apps.orgs.permissions import IsStaffOrReadOnly, inventory_group_ids
 
 from . import importer, labels, services
-from .models import Container, ContainerEvent, EventKind, StatusOption
+from .models import Container, ContainerEvent, ContainerStatus, EventKind, StatusOption
 from .serializers import (
     AdjustSerializer,
     BulkSerializer,
@@ -77,7 +77,7 @@ class ContainerViewSet(viewsets.ModelViewSet):
         )
         if code := p.get("label_code"):
             qs = qs.filter(label_code__iexact=code)
-        if any(p.get(k) for k in ("q", "substructure", "similar")):
+        if any(p.get(k) for k in ("q", "substructure", "similar", "exact")):
             compounds = apply_structure_search(Compound.objects.all(), p, self._search_context)
             qs = qs.filter(compound__in=compounds)
         if loc := uuid_param(p, "location"):
@@ -215,6 +215,32 @@ class ContainerViewSet(viewsets.ModelViewSet):
             )
         except services.InventoryError as exc:
             raise ValidationError({"detail": str(exc)}) from exc
+        return Response(ContainerSerializer(container, context={"request": request}).data)
+
+    @extend_schema(request=None, responses=ContainerSerializer)
+    @action(detail=True, methods=["post"])
+    def take(self, request, pk=None):
+        """'Assign to me' from the lab book (abspace take): an available bottle becomes in use
+        by you; already yours: nothing changes."""
+        from rest_framework.exceptions import APIException
+
+        class Conflict(APIException):
+            status_code = 409
+
+        container = self.get_object()
+        if container.status == ContainerStatus.IN_USE and container.in_use_by_id:
+            if container.in_use_by_id != request.user.id:
+                raise Conflict(f"The container is in use by {container.in_use_by.display_name}")
+        elif container.status != ContainerStatus.AVAILABLE:
+            raise Conflict(
+                f"This container is {container.status.replace('_', ' ')}: only an available "
+                "container can be taken"
+            )
+        else:
+            try:
+                container = services.set_status(container, ContainerStatus.IN_USE, request.user)
+            except services.InventoryError as exc:
+                raise ValidationError({"detail": str(exc)}) from exc
         return Response(ContainerSerializer(container, context={"request": request}).data)
 
     @extend_schema(request=BulkSerializer)

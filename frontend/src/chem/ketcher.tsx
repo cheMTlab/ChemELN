@@ -1,7 +1,7 @@
 /** Ketcher (Apache-2.0) adapter, the default structure editor. Loaded lazily (it is large). */
 import 'ketcher-react/dist/index.css'
 
-import type { Ketcher } from 'ketcher-core'
+import { ChemicalMimeType, type Ketcher } from 'ketcher-core'
 import { Editor } from 'ketcher-react'
 import { StandaloneStructServiceProvider } from 'ketcher-standalone'
 import { createRoot, type Root } from 'react-dom/client'
@@ -70,6 +70,26 @@ export const createKetcher: EditorFactory = async (container) => {
             setMolfile: (molfile) => ketcher.setMolecule(unquote(molfile)),
             getSmiles: () => ketcher.getSmiles().then(unquote),
             getRxn: () => ketcher.getRxn().then(unquote),
+            getKet: () => ketcher.getKet().then(unquote),
+            setStructure: (structure) => ketcher.setMolecule(structure),
+            toKet: (structure) =>
+              ketcher.indigo.convert(structure, { outputFormat: ChemicalMimeType.KET }).then((r) => unquote(r.struct)),
+            toInchiKey: (structure) =>
+              ketcher.indigo.convert(structure, { outputFormat: ChemicalMimeType.InChIKey }).then((r) => unquote(r.struct).trim()),
+            containsReaction: () => ketcher.containsReaction(),
+            isEmpty: () => ketcher.editor.struct().isBlank(),
+            onChange: (listener) => {
+              const handler = () => listener()
+              const editor = ketcher.editor as unknown as { subscribe: (e: string, h: () => void) => unknown; unsubscribe: (e: string, s: unknown) => void }
+              const subscription = editor.subscribe('change', handler)
+              return () => {
+                try {
+                  editor.unsubscribe('change', subscription)
+                } catch {
+                  // the editor is gone already
+                }
+              }
+            },
             destroy: () => {
               if (destroyed) return
               destroyed = true

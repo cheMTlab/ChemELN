@@ -6,6 +6,7 @@ import { type ReactElement, useState } from 'react'
 
 import { api } from '../api/client'
 import type { Campaign, Experiment, Run } from '../api/modules'
+import { statusLabel } from '../eln/labels'
 import { ReactionScheme } from './SmilesImage'
 
 const MONO = 'ui-monospace, Menlo, monospace'
@@ -105,7 +106,7 @@ function ExperimentBody({ id }: { id: string }) {
             {n > 1 && <Badge variant="light" color="grape">{n} steps</Badge>}
           </Group>
           <Text fw={700} mt={4} style={{ wordBreak: 'break-word' }}>{e.title}</Text>
-          <Text size="xs" c="dimmed">{e.owner_name} · {new Date(e.created_at).toLocaleDateString()} · {e.status.replace('_', ' ')}</Text>
+          <Text size="xs" c="dimmed">{e.owner_name} · {new Date(e.created_at).toLocaleDateString()} · {statusLabel(e.status)}</Text>
         </div>
         {product?.yield_percent != null && (
           <Box ta="right">

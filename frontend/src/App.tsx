@@ -15,18 +15,20 @@ const PlateList = lazy(() => import('./pages/bio/Plates').then((m) => ({ default
 const PlatePage = lazy(() => import('./pages/bio/Plates').then((m) => ({ default: m.PlatePage })))
 const Registry = lazy(() => import('./pages/bio/Registry'))
 const ContainerDetail = lazy(() => import('./pages/ContainerDetail'))
-const ExperimentPage = lazy(() => import('./pages/eln/ExperimentPage'))
+const ExperimentPage = lazy(() => import('./pages/eln/experiment/ExperimentPage'))
+const PathwayPage = lazy(() => import('./pages/eln/experiment/ExperimentPathway'))
 const PickRound = lazy(() => import('./pages/eln/PickRound'))
 const PhoneHome = lazy(() => import('./pages/PhoneHome'))
-const LabBooks = lazy(() => import('./pages/eln/LabBooks'))
+const ElnLayout = lazy(() => import('./pages/eln/labbook/ElnLayout'))
+const ElnPage = lazy(() => import('./pages/eln/labbook/ElnPage'))
+const ExperimentsPrint = lazy(() => import('./pages/eln/labbook/ExperimentsPrint'))
+const LabBookRedirect = lazy(() => import('./pages/eln/labbook/LabBookRedirect'))
 const Projects = lazy(() => import('./pages/projects/Projects'))
 const TrainingPage = lazy(() => import('./pages/projects/RoleHome').then((m) => ({ default: m.TrainingPage })))
 const CharacterisationQueue = lazy(() => import('./pages/projects/Compounds').then((m) => ({ default: m.CharacterisationQueue })))
 const DailyWork = lazy(() => import('./pages/projects/DailyWork'))
 const IdeasPage = lazy(() => import('./pages/projects/Ideas').then((m) => ({ default: m.IdeasPage })))
 const ProjectPage = lazy(() => import('./pages/projects/Projects').then((m) => ({ default: m.ProjectPage })))
-const LabBookPage = lazy(() => import('./pages/eln/LabBooks').then((m) => ({ default: m.LabBookPage })))
-const Notebook = lazy(() => import('./pages/eln/Notebook'))
 const Import = lazy(() => import('./pages/Import'))
 const Instruments = lazy(() => import('./pages/Instruments'))
 const Inventory = lazy(() => import('./pages/Inventory'))
@@ -84,11 +86,17 @@ export default function App() {
         <Route path="projects/characterisation" element={<CharacterisationQueue />} />
         <Route path="projects/training" element={<TrainingPage />} />
         <Route path="projects/:id" element={<ProjectPage />} />
-        <Route path="labbooks" element={<LabBooks />} />
-        <Route path="labbooks/:id" element={<LabBookPage />} />
-        <Route path="eln" element={<Notebook />} />
-        <Route path="eln/compare" element={<Compare />} />
-        <Route path="eln/:id" element={<ExperimentPage />} />
+        {/* The lab books: abspace's navigation (side panel, open tabs, dashboard, Search, Lab Books, trash) */}
+        <Route path="labbooks" element={<Navigate to="/eln?view=labbooks" replace />} />
+        <Route path="labbooks/:id" element={<LabBookRedirect />} />
+        <Route path="eln" element={<ElnLayout />}>
+          <Route index element={<ElnPage />} />
+          <Route path="print" element={<ExperimentsPrint />} />
+          <Route path="settings" element={<Navigate to="/eln" replace />} />
+          <Route path="compare" element={<Compare />} />
+          <Route path="pathway/:id" element={<PathwayPage />} />
+          <Route path=":id" element={<ExperimentPage />} />
+        </Route>
         <Route path="pick/:id" element={<PickRound />} />
         <Route path="phone" element={<PhoneHome />} />
         <Route path="screening" element={<Campaigns />} />

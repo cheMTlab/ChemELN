@@ -75,7 +75,7 @@ READS_EXPERIMENTS = {
     "pi": {"a", "b"},
     "postdoc": {"a", "b"},
     "phd": {"a", "b"},
-    "student": {"a"},
+    "student": {"a", "b"},  # abspace lab book: students read their whole group
     "labmanager": {"a", "b"},
     "technician": set(),
     "it": set(),
@@ -91,7 +91,9 @@ def test_who_reads_which_experiments(api, world, role):
         assert res.status_code == expected, (role, key)
 
 
-def test_private_lab_books_stay_private_inside_a_project(api, world):
+def test_lab_book_visibility_follows_the_author_group(api, world):
+    """abspace: visibility is decided on the author's research group; the old private lab-book
+    flag no longer hides entries from the group."""
     student, postdoc = world["people"]["student"], world["people"]["postdoc"]
     priv = Notebook.objects.create(
         group=world["group"],
@@ -104,9 +106,9 @@ def test_private_lab_books_stay_private_inside_a_project(api, world):
         group=world["group"], owner=postdoc, notebook=priv, project=world["a"], title="hidden"
     )
     api.force_authenticate(student)
-    assert api.get(f"/api/experiments/{exp.id}/").status_code == 404
-    api.force_authenticate(world["people"]["pi"])
     assert api.get(f"/api/experiments/{exp.id}/").status_code == 200
+    api.force_authenticate(world["people"]["outsider"])
+    assert api.get(f"/api/experiments/{exp.id}/").status_code == 404
 
 
 def test_writing_only_in_own_lab_book(api, world):
@@ -155,8 +157,11 @@ def test_linking_experiments_needs_project_membership(api, world):
     )
 
 
-def test_students_do_not_see_other_lab_books(api, world):
+def test_students_see_the_lab_books_of_their_group(api, world):
     api.force_authenticate(world["people"]["student"])
+    codes = {n["code"] for n in api.get("/api/notebooks/").json()["results"]}
+    assert codes == {"PD", "PH"}
+    api.force_authenticate(world["people"]["outsider"])
     assert api.get("/api/notebooks/").json()["count"] == 0
     api.force_authenticate(world["people"]["phd"])
     assert api.get("/api/notebooks/").json()["count"] == 2
