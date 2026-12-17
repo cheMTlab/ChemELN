@@ -1,7 +1,7 @@
 // Calls of the Lab Book navigation (port of the matching functions of abspace modules/eln/api.js) on ChemELN's API:
 // lists come as DRF pages ({count, results}) and are returned as abspace's {items, total}.
 import { api, del, patch, post } from '../../../api/client'
-import type { ElnTrash, Experiment, ExperimentSummary, Notebook } from '../../../api/modules'
+import type { ElnTrash, Experiment, ExperimentSummary, Notebook, Project } from '../../../api/modules'
 import type { Page } from '../../../api/types'
 
 type Options = { signal?: AbortSignal }
@@ -31,12 +31,14 @@ export function listNotebooks(options: Options = {}, { groupId = null, mine = fa
 }
 
 export interface ExperimentGroup {
+  /** by project: the project id; by type: the type; null = not set */
   value: string | null
+  label?: string | null
   count: number
 }
 
 /** Projects (by = 'project') or types ('type') with their count; value null = not set. projectIs: the types of that
- * project only ('' = no project) */
+ * project only (its id; '' = no project) */
 export function experimentGroups(by: string, { groupId = null, mine = false, people = null, projectIs = null }: ScopeFilters & { projectIs?: string | null } = {}, options: Options = {}) {
   const params = new URLSearchParams({ by })
   if (groupId != null) params.set('group_id', groupId)
@@ -53,6 +55,7 @@ export const updateNotebook = (code: string, changes: { name?: string; archived?
 export const deleteNotebook = (code: string) => del(`/api/notebooks/${encodeURIComponent(code)}/`)
 
 export interface SearchParams {
+  exploratory?: boolean | null
   q?: string
   notebook?: string
   project?: string
@@ -75,6 +78,7 @@ export function searchExperiments(
   {
     q = '', notebook = '', project = '', status = '', signed = '', structure = '', page = 1, pageSize = 50,
     projectIs = null, typeIs = null, groupId = null, mine = false, people = null, board = false, sort = '',
+    exploratory = null,
   }: SearchParams = {},
   options: Options = {},
 ): Promise<ExperimentPage> {
@@ -85,6 +89,7 @@ export function searchExperiments(
   if (mine) params.set('mine', 'true')
   if (people) params.set('people', people)
   if (board) params.set('board', 'true')
+  if (exploratory != null) params.set('exploratory', exploratory ? 'true' : 'false')
   if (sort) params.set('sort', sort)
   if (q.trim()) params.set('q', q.trim())
   if (notebook.trim()) params.set('notebook', notebook.trim())
@@ -110,6 +115,11 @@ export const restoreExperiment = (id: string) => post<Experiment>(`/api/experime
 export const listTrash = (options: Options = {}) => api<ElnTrash>('/api/eln/trash/', options)
 export const experimentFieldValues = (options: Options = {}) =>
   api<{ projects: string[]; types: string[] }>('/api/eln/experiment-values/', options)
+
+/** The Project Organizer projects the user sees (group: only that group's) */
+export const listProjects = (options: Options = {}, group: string | null = null) =>
+  api<Page<Project> | Project[]>(`/api/projects/?page_size=1000${group ? `&group=${encodeURIComponent(group)}` : ''}`, options)
+    .then((page) => pageOf(page).items)
 
 export interface GroupChoice {
   id: string

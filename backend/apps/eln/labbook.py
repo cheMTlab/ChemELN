@@ -201,15 +201,21 @@ def _author_filter(user, field: str, group_id=None, mine=False, people=None) -> 
     return q
 
 
-PEOPLE = ("students", "researchers", "professors")
+PEOPLE = ("students", "researchers", "professors", "phds", "postdocs", "group")
+_ROLES_OF = {"phds": [Role.PHD], "postdocs": [Role.POSTDOC]}
 
 
 def related_people(user, people: str) -> set:
-    """abspace related_authors: my students / my researchers / my professors."""
+    """abspace related_authors: my students / my researchers / my professors; and the quick
+    filters of the Experiment panel: my PhDs / my PostDocs (of the groups I lead, or whom I
+    supervise in a project) and my group (every member of the groups where I hold a lab-book
+    role)."""
     from apps.projects.models import ProjectMember
 
     if people not in PEOPLE:
-        raise LabBookError(400, "people must be students, researchers or professors")
+        raise LabBookError(
+            400, "people must be students, researchers, professors, phds, postdocs or group"
+        )
     led = permissions.led_group_ids(user)
     mine = set(
         Membership.objects.filter(
@@ -217,7 +223,29 @@ def related_people(user, people: str) -> set:
         ).values_list("group_id", flat=True)
     )
     out: set = set()
-    if people == "students":
+    if people == "group":
+        groups = permissions.eln_group_ids(user)
+        out |= set(
+            Membership.objects.filter(
+                group__in=groups, role__in=list(permissions.ELN_ROLES)
+            ).values_list("user_id", flat=True)
+        )
+        return out | {user.id}  # the whole group, me included
+    if people in _ROLES_OF:
+        roles = _ROLES_OF[people]
+        if led:
+            out |= set(
+                Membership.objects.filter(group__in=led, role__in=roles).values_list(
+                    "user_id", flat=True
+                )
+            )
+        supervised = ProjectMember.objects.filter(supervisor=user).values_list("user_id", flat=True)
+        out |= set(
+            Membership.objects.filter(user_id__in=list(supervised), role__in=roles).values_list(
+                "user_id", flat=True
+            )
+        )
+    elif people == "students":
         out |= set(ProjectMember.objects.filter(supervisor=user).values_list("user_id", flat=True))
         if led:
             out |= set(
@@ -675,10 +703,26 @@ def append_quick_note(user, pk, text: str, field: str = "notes") -> Experiment:
 # --- update (status, dates, outcome, signatures) ----------------------------------------------
 
 
+# Fields that stay editable after signing (not part of the signed content, see
+# services.content_snapshot): the Project Organizer project and the exploratory flag.
+EDITABLE_WHEN_SIGNED = frozenset({"project", "exploratory"})
+
+
+def only_project_fields(data: dict) -> bool:
+    return bool(data) and set(data) <= EDITABLE_WHEN_SIGNED
+
+
 def apply_update_rules(exp: Experiment, user, data: dict, sign, countersign, bases) -> dict:
     """abspace update_experiment, the rules before saving `data` (already validated). Returns
-    what else to do: {"sign": bool, "countersign": bool}. Raises LabBookError."""
+    what else to do: {"sign": bool, "countersign": bool}. Raises LabBookError.
+    The project and the exploratory flag stay editable after signing, by whoever may edit the
+    experiment (nothing else may come with them)."""
     check_not_trashed(exp, user)
+    if exp.signed and only_project_fields(data) and sign is not False:
+        check_author(exp, user)
+        if countersign and not exp.counter_signed:
+            _raise(permissions.countersign_problem(user, exp))
+        return {"sign": False, "countersign": bool(countersign) and not exp.counter_signed}
     if exp.signed and (data or sign is False):
         raise LabBookError(409, SIGNED_LOCKED if data else "A signature cannot be undone")
     if exp.counter_signed and countersign is False:
@@ -875,7 +919,7 @@ def duplicate(user, pk, as_screening: bool = False) -> Experiment:
         "started_on": today(),
         "parent": src,
         "project": project,
-        "project_name": src.project_name,
+        "exploratory": src.exploratory and project is None,
         "reaction_type": src.reaction_type,
         "reaction_smiles": src.reaction_smiles,
         "reaction_rxn": src.reaction_rxn,
@@ -959,7 +1003,6 @@ def create_screening(user) -> Experiment:
 # --- templates --------------------------------------------------------------------------------
 
 TEMPLATE_FIELDS = (
-    "project_name",
     "reaction_type",
     "reaction_smiles",
     "reaction_rxn",
@@ -1430,23 +1473,40 @@ def best_outcomes(components) -> list[dict]:
 
 
 def field_values(user) -> dict:
+    """Names already used in the experiments the user sees: the projects (Project Organizer
+    projects linked to them) and the experiment types."""
     qs = permissions.readable_experiments(Experiment.objects.all(), user)
 
     def used(field):
-        vals = qs.exclude(**{field: ""}).values_list(field, flat=True).distinct()
+        vals = qs.exclude(**{f"{field}__isnull": True}).values_list(field, flat=True).distinct()
         return sorted({v for v in vals if v and v.strip()}, key=str.lower)[:500]
 
-    return {"projects": used("project_name"), "types": used("reaction_type")}
+    return {"projects": used("project__name"), "types": used("reaction_type")}
 
 
 def experiment_groups(user, qs, by: str) -> list[dict]:
-    field = {"project": "project_name", "type": "reaction_type"}.get(by)
+    """By project: one group per Project Organizer project (`value` = its id, `label` = its
+    name; null = no project). By type: `value` = `label` = the type."""
+    field = {"project": "project_id", "type": "reaction_type"}.get(by)
     if field is None:
         raise LabBookError(400, "by must be project or type")
+    names = {}
+    if by == "project":
+        from .models import Project
+
+        ids = {v for v in qs.values_list("project_id", flat=True) if v}
+        names = dict(Project.objects.filter(pk__in=ids).values_list("id", "name"))
     groups: dict = {}
     for value, owner_id, updated in qs.values_list(field, "owner_id", "updated_at"):
-        key = (value or "").strip() or None
-        g = groups.setdefault(key, {"value": key, "count": 0, "owners": set(), "updated_at": None})
+        if by == "project":
+            key = str(value) if value else None
+            label = names.get(value) if value else None
+        else:
+            key = label = (value or "").strip() or None
+        g = groups.setdefault(
+            key,
+            {"value": key, "label": label, "count": 0, "owners": set(), "updated_at": None},
+        )
         g["count"] += 1
         g["owners"].add(owner_id)
         if g["updated_at"] is None or updated > g["updated_at"]:
@@ -1460,4 +1520,4 @@ def experiment_groups(user, qs, by: str) -> list[dict]:
         )
         g["research_groups"] = sorted(set(names), key=str.lower)
         out.append(g)
-    return sorted(out, key=lambda g: (g["value"] is None, (g["value"] or "").lower()))
+    return sorted(out, key=lambda g: (g["value"] is None, (g["label"] or "").lower()))

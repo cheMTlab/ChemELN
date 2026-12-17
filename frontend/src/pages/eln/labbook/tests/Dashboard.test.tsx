@@ -1,4 +1,4 @@
-// Port of abspace ExperimentsPrint.test.jsx (the dashboard's selection, Assign, Export, Generate PDF; the print page)
+// Port of abspace ExperimentsPrint.test.jsx (the dashboard's selection, Assign, Export, Print / PDF; the print page)
 // and of DraftDeleted.test.jsx (deleting drafts closes their tabs and renumbers the others)
 import './matchers'
 
@@ -48,10 +48,15 @@ test('dashboard: cards are chosen one by one or all, and the same project is ass
     if (init.method === 'PATCH') {
       const id = url.split('/').filter(Boolean).pop()!
       patch(id, JSON.parse(String(init.body)))
-      if (id === '2') return json({ detail: 'Signed experiment: it can no longer be edited' }, 409)
-      return json({ ...items.find((x) => x.id === id), ...JSON.parse(String(init.body)) })
+      if (id === '2') return json({ detail: 'You are not a member of this project.' }, 400)
+      return json({ ...items.find((x) => x.id === id), ...JSON.parse(String(init.body)), project_name: 'Photo-RingClosure', exploratory: false })
     }
-    if (url.startsWith('/api/eln/experiment-values/')) return json({ projects: ['Photo-RingClosure'], types: [] })
+    if (url.startsWith('/api/projects/')) {
+      return json(page([
+        { id: 'p1', name: 'Photo-RingClosure', group: 'g1', group_name: 'OCSA', status: 'active', experiment_count: 0 },
+        { id: 'p0', name: 'Old one', group: 'g1', group_name: 'OCSA', status: 'archived', experiment_count: 3 },
+      ]))
+    }
     return json(page(items))
   })
   renderDashboard()
@@ -68,14 +73,20 @@ test('dashboard: cards are chosen one by one or all, and the same project is ass
   fireEvent.click(assign)
   fireEvent.click(screen.getByRole('menuitem', { name: 'Project…' }))
   const dialog = screen.getByRole('dialog', { name: 'Assign project' })
-  fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: ' Photo-RingClosure ' } })
+  // only Project Organizer projects (not archived), none, or exploratory: no free text
+  const select = within(dialog).getByRole('combobox')
+  await waitFor(() => expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
+    'No project', 'Exploratory (idea test, no project yet)', 'Photo-RingClosure · OCSA',
+  ]))
+  fireEvent.change(select, { target: { value: 'p1' } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Assign' }))
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  expect(patch.mock.calls).toEqual(['1', '2', '3'].map((id) => [id, { project_name: 'Photo-RingClosure' }]))
-  expect(screen.getAllByText('Photo-RingClosure')).toHaveLength(2)
+  expect(patch.mock.calls).toEqual(['1', '2', '3'].map((id) => [id, { project: 'p1' }]))
+  expect(screen.getAllByRole('link', { name: 'Photo-RingClosure' })).toHaveLength(2)
+  expect(screen.getAllByRole('link', { name: 'Photo-RingClosure' })[0]).toHaveAttribute('href', '/eln?view=project&project=p1')
 
-  // Deselect All, then Export and Generate PDF of two of them
+  // Deselect All, then Export and Print / PDF of two of them
   fireEvent.click(screen.getByRole('button', { name: 'Deselect All' }))
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select ABS-003' }))
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select ABS-001' }))
@@ -88,14 +99,15 @@ test('dashboard: cards are chosen one by one or all, and the same project is ass
   fireEvent.click(within(exportDialog).getByRole('checkbox', { name: /Excel table/ }))
   expect(within(exportDialog).getByRole('button', { name: 'Download' })).toBeDisabled()
   fireEvent.click(within(exportDialog).getByRole('button', { name: 'Cancel' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Generate PDF' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Print / PDF ▾' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Print / PDF' }))
   expect(await screen.findByText('Print page ?ids=1,3')).toBeInTheDocument()
 })
 
 test('dashboard: without the right to write there is no Assign, without the export one Export is disabled, no Import', async () => {
   mockFetch(() => json(page([card('1', 'ABS-001')])))
   renderDashboard(fakeUser('technician'))
-  expect(await screen.findByRole('button', { name: 'Generate PDF' })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Print / PDF ▾' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Assign ▾' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Delete ▾' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled()
@@ -130,7 +142,7 @@ test('a screening card: its badge, the best variant and the variant table to rea
   expect(within(table).getByText('DMF').closest('tr')).toHaveClass('variant-best')
 })
 
-test('Generate PDF: the chosen experiments as records, one per page, then the print dialog once', async () => {
+test('Print / PDF: the chosen experiments as records, one per page, then the print dialog once', async () => {
   const print = vi.fn()
   const original = window.print
   window.print = print

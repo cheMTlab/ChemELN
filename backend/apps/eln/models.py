@@ -191,8 +191,13 @@ class Experiment(BaseModel):
     )
     references = models.ManyToManyField("self", blank=True, symmetrical=False, related_name="+")
 
-    # Header (abspace): goal = aim, experiment type = reaction_type, notes = observations
-    project_name = models.CharField(max_length=200, blank=True)
+    # Header (abspace): goal = aim, experiment type = reaction_type, notes = observations.
+    # The project is always a Project Organizer project (the `project` FK above) or none;
+    # `exploratory` marks test reactions for an idea that has no project yet. Both stay
+    # editable after signing and are not part of the signed content.
+    exploratory = models.BooleanField(
+        default=False, help_text="Exploratory (idea test, no project yet)"
+    )
     short_note = models.CharField(max_length=200, blank=True)
     is_final = models.BooleanField(default=False, help_text="The data are checked (locks nothing)")
     previous_experiment = models.ForeignKey(
@@ -285,8 +290,6 @@ class Experiment(BaseModel):
         return self.witnessed_at is not None
 
     def save(self, *args, **kwargs):
-        if self.project_id and not self.project_name:
-            self.project_name = self.project.name[:200]
         if self.code:
             return super().save(*args, **kwargs)
         # Two entries created at the same moment can be given the same next number: the

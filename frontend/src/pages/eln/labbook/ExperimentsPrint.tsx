@@ -1,4 +1,4 @@
-// /eln/print?ids=…&mode=short|full (Generate PDF from the dashboard, Print from the experiment): the experiments as
+// /eln/print?ids=…&mode=short|full (Print / PDF from the dashboard, Print from the experiment): the experiments as
 // read-only records, one per page, then the browser's print dialog, which also saves them as PDF (port of abspace
 // ExperimentsPrint.jsx). Short: two pages at most each (scheme, tables, procedure, products); full: the whole record
 // with analyses and signatures. "Download PDF" asks the server for the full record as one file.

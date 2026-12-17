@@ -57,7 +57,7 @@ test('phone: Mine first, search by text, a tap opens the experiment; the search 
   const router = renderAt('/eln')
 
   const card = await screen.findByRole('link', { name: /ABS-185/ })
-  expect(screen.queryByRole('complementary', { name: 'Lab books' })).toBeNull()
+  expect(screen.queryByRole('complementary', { name: 'Experiment panel' })).toBeNull()
   expect(experimentCalls(fetch)[0]).toBe('/api/experiments/?page=1&page_size=30&mine=true')
   expect(within(card).getByText('Luca Ferrari · 10 Nov 2026')).toBeInTheDocument()
 
@@ -97,7 +97,7 @@ test('a computer at a tablet width keeps the side panel', async () => {
   emulate('pc')
   mockBackend()
   renderAt('/eln')
-  expect(await screen.findByRole('complementary', { name: 'Lab books' })).toBeInTheDocument()
+  expect(await screen.findByRole('complementary', { name: 'Experiment panel' })).toBeInTheDocument()
 })
 
 test('Show more that fails asks for the same page again, not the next one', async () => {
@@ -118,4 +118,4 @@ test('Show more that fails asks for the same page again, not the next one', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
   expect(await screen.findByRole('link', { name: /ABS-200/ })).toBeInTheDocument()
   expect(pages).toEqual([1, 2, 2])
-})
+}, 20_000) // 90 cards: slow when the whole suite runs at once

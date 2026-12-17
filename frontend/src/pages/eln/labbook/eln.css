@@ -1,10 +1,10 @@
 /* Lab Book navigation (structure of abspace's ELN, look of ChemELN). Scoped to the layout and its windows. */
 
 .eln-layout {
-  --eln-side-bg: #1d1d1f;
-  --eln-side-fg: #f5f5f7;
-  --eln-side-dim: #a1a1a6;
-  --eln-side-hover: #2c2c2e;
+  --eln-side-bg: #f2f2f5;
+  --eln-side-fg: #1d1d1f;
+  --eln-side-dim: #6e6e73;
+  --eln-side-hover: #e5e5ea;
   --eln-line: var(--ct-line, #e5e5ea);
   --eln-accent: var(--mantine-primary-color-filled, #0071e3);
   display: flex;
@@ -93,126 +93,75 @@
 .badge-notebook { margin-left: 0 !important; font-family: ui-monospace, Menlo, monospace; }
 .badge-success { background: #e6f7ec !important; color: #1b7a3a !important; }
 
-/* --- side panel ------------------------------------------------------------------------------------------- */
-.eln-sidebar {
+/* --- Experiment panel (light grey, on the left)  ------------------------------------------------------------- */
+.eln-panel {
   position: sticky;
   top: 76px;
-  width: 264px;
+  width: 256px;
   flex-shrink: 0;
   max-height: calc(100vh - 100px);
   overflow-y: auto;
   background: var(--eln-side-bg);
   color: var(--eln-side-fg);
+  border: 1px solid var(--eln-line);
   border-radius: 14px;
   padding: 10px;
   font-size: 13px;
+  box-sizing: border-box;
 }
-.eln-sidebar-collapsed { width: auto; padding: 6px; }
-.eln-side-tools { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
-.eln-side-icon {
+.eln-panel-collapsed { width: auto; padding: 6px; }
+.eln-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.eln-panel-title, .eln-panel-heading {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--eln-side-dim);
+}
+.eln-panel-heading { margin: 10px 4px 4px; }
+.eln-panel-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 8px;
   color: var(--eln-side-fg);
   background: none;
   border: none;
   cursor: pointer;
 }
-.eln-side-icon:hover { background: var(--eln-side-hover); }
-.eln-side-collapse { margin-left: auto; }
-.eln-new-menu { position: relative; }
-.eln-new-button {
-  font: inherit;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 8px;
-  border: none;
-  background: var(--eln-accent);
-  color: #fff;
-  cursor: pointer;
-}
-.eln-new-list {
-  position: absolute;
-  z-index: 20;
-  top: 34px;
-  left: 0;
-  min-width: 240px;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
-  background: #fff;
-  color: #1d1d1f;
-  border-radius: 10px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
-}
-.eln-new-list button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  font: inherit;
-  padding: 7px 10px;
-  border: none;
-  background: none;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.eln-new-list button:hover:not(:disabled) { background: #f2f2f7; }
-.eln-new-list button:disabled { color: #aeaeb2; cursor: default; }
-.eln-sidebar .error { color: #ff8a80; }
-.eln-side-scope { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-.eln-side-group {
-  width: 100%;
-  font: inherit;
-  padding: 4px 6px;
-  border-radius: 6px;
-  background: var(--eln-side-hover);
-  color: var(--eln-side-fg);
-  border: 1px solid #3a3a3c;
-}
-.eln-side-mine {
+.eln-panel-icon:hover { background: var(--eln-side-hover); }
+.eln-panel-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.eln-chip {
   font: inherit;
   font-size: 12px;
   padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid #48484a;
-  background: none;
-  color: var(--eln-side-dim);
+  border: 1px solid #d2d2d7;
+  background: #fff;
+  color: var(--eln-side-fg);
   cursor: pointer;
 }
-.eln-side-mine[aria-pressed='true'] { background: var(--eln-side-fg); color: var(--eln-side-bg); border-color: var(--eln-side-fg); }
-.eln-side-filter {
+.eln-chip:hover { border-color: #aeaeb2; }
+.eln-chip[aria-pressed='true'] { background: var(--eln-accent); color: #fff; border-color: var(--eln-accent); }
+.eln-chip-exploratory[aria-pressed='true'] { background: #af52de; border-color: #af52de; }
+.eln-panel-filter {
   width: 100%;
   box-sizing: border-box;
   font: inherit;
   padding: 6px 8px;
   border-radius: 8px;
-  border: 1px solid #3a3a3c;
-  background: var(--eln-side-hover);
+  border: 1px solid #d2d2d7;
+  background: #fff;
   color: var(--eln-side-fg);
-  margin-bottom: 8px;
 }
-.eln-side-tabs { display: flex; gap: 2px; border-bottom: 1px solid #3a3a3c; margin-bottom: 6px; }
-.eln-side-tab {
-  flex: 1;
-  font: inherit;
-  padding: 5px 0;
-  border: none;
-  background: none;
-  color: var(--eln-side-dim);
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-}
-.eln-side-tab.active { color: var(--eln-side-fg); border-bottom-color: var(--eln-accent); }
-.eln-side-note { color: var(--eln-side-dim); margin: 6px 4px; list-style: none; }
-.eln-side-error { color: #ff8a80; }
-.eln-tree, .eln-tree-experiments { list-style: none; margin: 0; padding: 0; }
-.eln-tree-experiments { padding-left: 10px; margin-bottom: 4px; }
-.eln-tree-notebook, .eln-tree-archived {
+.eln-panel-note { color: var(--eln-side-dim); margin: 6px 4px; }
+.eln-panel-list { list-style: none; margin: 0; padding: 0; }
+.eln-panel-item, .eln-panel-archived {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   width: 100%;
   font: inherit;
@@ -224,26 +173,35 @@
   cursor: pointer;
   text-align: left;
 }
-.eln-tree-notebook:hover, .eln-tree-archived:hover { background: var(--eln-side-hover); }
-.eln-tree-notebook.active { background: #3a3a3c; }
-.eln-tree-none .eln-tree-code { font-style: italic; color: var(--eln-side-dim); }
-.eln-tree-code { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.eln-tree-count { color: var(--eln-side-dim); font-size: 11px; }
-.eln-tree-archived { color: var(--eln-side-dim); margin-top: 6px; }
-.eln-tree-experiment {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 3px 6px;
-  border-radius: 6px;
-  color: #d1d1d6;
-  text-decoration: none;
-  font-family: ui-monospace, Menlo, monospace;
+.eln-panel-item:hover, .eln-panel-archived:hover { background: var(--eln-side-hover); }
+.eln-panel-item.active { background: #fff; box-shadow: inset 3px 0 0 var(--eln-accent); }
+.eln-panel-code { font-weight: 600; white-space: nowrap; }
+.eln-panel-name { overflow: hidden; text-overflow: ellipsis; }
+.eln-panel-sub { flex: 1; min-width: 0; color: var(--eln-side-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eln-panel-count { margin-left: auto; color: var(--eln-side-dim); font-size: 11px; }
+.eln-panel-none .eln-panel-code { font-weight: 400; font-style: italic; color: var(--eln-side-dim); }
+.eln-panel-archived { color: var(--eln-side-dim); margin-top: 4px; }
+
+/* Lab books | Projects in the panel: one list at a time */
+.eln-panel-tabs { display: flex; padding: 2px; margin-bottom: 8px; border-radius: 9px; background: #e3e3e8; }
+.eln-panel-tabs button {
+  flex: 1;
+  font: inherit;
   font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--eln-side-dim);
+  cursor: pointer;
 }
-.eln-tree-experiment:hover { background: var(--eln-side-hover); }
-.eln-tree-experiment.active { background: var(--eln-accent); color: #fff; }
-.eln-tree-more { display: block; color: #64a8ff; font-size: 12px; margin: 4px 6px; text-decoration: none; }
+.eln-panel-tabs button[aria-pressed='true'] { background: #fff; color: var(--eln-side-fg); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.eln-panel-filter { margin-bottom: 4px; }
+.badge-exploratory { background: #f3e8fb !important; color: #8e3cb5 !important; }
+.badge-project { background: #e8f1fd !important; color: #0058b0 !important; }
 .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #8e8e93; flex-shrink: 0; }
 .status-dot-draft { background: #8e8e93; }
 .status-dot-in_progress { background: #0a84ff; }
@@ -284,7 +242,16 @@
   border-bottom: 1px solid var(--eln-line);
   margin-bottom: 12px;
 }
-.eln-board-select { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.eln-board-actions { justify-content: flex-end; }
+.eln-board-select { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+/* the left column of the Experiment section: New Experiment and New screening in blue, then the panel */
+.eln-side { display: flex; flex-direction: column; gap: 12px; flex-shrink: 0; width: 256px; position: sticky; top: 76px; }
+.eln-side .eln-panel { position: static; width: 100%; max-height: calc(100vh - 210px); }
+.eln-side:has(.eln-panel-collapsed) { width: auto; }
+.eln-create { display: flex; flex-direction: column; gap: 8px; margin-bottom: 26px; } /* the panel starts level with the first experiment */
+.eln-create:empty { display: none; }
+.eln-create > *, .eln-create-inline > * { justify-content: center; }
+.eln-create-inline { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .rich-menu-anchor { position: relative; }
 .rich-menu {
   position: absolute;
@@ -456,3 +423,7 @@
 .touch-result-text { display: flex; flex-direction: column; gap: 2px; }
 .touch-result-badges { display: flex; align-items: center; gap: 4px; }
 .touch-more { margin-top: 10px; }
+.project-field { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.project-field select { font: inherit; padding: 2px 6px; border-radius: 6px; border: 1px solid #d2d2d7; background: #fff; max-width: 260px; }
+.project-field .checkbox-inline { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #6e6e73; white-space: nowrap; }
+.project-field .checkbox-inline input { width: auto; margin: 0; }

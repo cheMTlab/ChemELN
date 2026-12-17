@@ -40,7 +40,10 @@ class Campaign(BaseModel):
         help_text="Reaction being screened",
     )
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
-    title = models.CharField(max_length=255)
+    title = models.CharField(max_length=255, blank=True)
+    exploratory = models.BooleanField(
+        default=False, help_text="Exploratory (idea test, no project yet)"
+    )
     objective = models.TextField(blank=True)
     reaction_smiles = models.TextField(blank=True)
     reaction_rxn = models.TextField(blank=True)

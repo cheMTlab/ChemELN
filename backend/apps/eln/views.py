@@ -364,7 +364,12 @@ class ProjectViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = readable_projects(
-            Project.objects.select_related("group").annotate(experiment_count=Count("experiments")),
+            Project.objects.select_related("group").annotate(
+                experiment_count=Count(
+                    "experiments", filter=Q(experiments__deleted_at__isnull=True), distinct=True
+                ),
+                campaign_count=Count("campaigns", distinct=True),
+            ),
             self.request.user,
         )
         if group := self.request.query_params.get("group"):
@@ -551,14 +556,18 @@ def filter_experiments(qs, request):
             | Q(observations__icontains=q)
             | Q(tags__icontains=q)
             | Q(reaction_type__icontains=q)
-            | Q(project_name__icontains=q)
+            | Q(project__name__icontains=q)
             | Q(components__name__icontains=q)
         ).distinct()
     if project := (p.get("project") or "").strip():
-        if _is_uuid(project):
+        if project == "none":
+            qs = qs.filter(project__isnull=True)
+        elif _is_uuid(project):
             qs = qs.filter(project=project)
         else:
-            qs = qs.filter(project_name__icontains=project)
+            qs = qs.filter(project__name__icontains=project)
+    if (exploratory := _bool(p.get("exploratory"))) is not None:
+        qs = qs.filter(exploratory=exploratory)
     if status := (p.get("status") or "").strip():
         if status not in ExperimentStatus.values:
             raise ValidationError({"status": "draft, in_progress, completed or discarded"})
@@ -572,10 +581,11 @@ def filter_experiments(qs, request):
             raise ValidationError({"outcome": "worked, failed or none"})
     if (signed := _bool(p.get("signed"))) is not None:
         qs = qs.filter(signed_at__isnull=not signed)
-    for param, field in (("project_is", "project_name"), ("type_is", "reaction_type")):
-        if param in p:
-            v = p.get(param).strip()
-            qs = qs.filter(**{field: v}) if v else qs.filter(**{field: ""})
+    if "project_is" in p:
+        qs = _project_is(qs, p.get("project_is"))
+    if "type_is" in p:
+        v = p.get("type_is").strip()
+        qs = qs.filter(reaction_type=v)
     group_id = p.get("group_id") or None
     mine = p.get("mine") in ("1", "true")
     people = p.get("people") or None
@@ -596,6 +606,15 @@ def filter_experiments(qs, request):
         labbook.check_id("compound", compound)
         qs = qs.filter(components__compound=compound).distinct()
     return qs
+
+
+def _project_is(qs, value):
+    """project_is: the experiments of one project (its id); '' = those without a project."""
+    v = (value or "").strip()
+    if not v:
+        return qs.filter(project__isnull=True)
+    labbook.check_id("project_is", v)
+    return qs.filter(project=v)
 
 
 def _is_uuid(v) -> bool:
@@ -638,8 +657,11 @@ def _sort(qs, sort: str):
     parameters=[
         OpenApiParameter("q", str, description="Code, title, text, project, reagent name"),
         OpenApiParameter("notebook", str, description="Lab book code or id"),
-        OpenApiParameter("project", str, description="Project name contains (or project id)"),
-        OpenApiParameter("project_is", str, description="Exact project name ('' = none)"),
+        OpenApiParameter(
+            "project", str, description="Project id, 'none' (no project) or name contains"
+        ),
+        OpenApiParameter("project_is", str, description="Project id ('' = no project)"),
+        OpenApiParameter("exploratory", bool, description="Exploratory (idea test) or not"),
         OpenApiParameter("type_is", str, description="Exact experiment type ('' = none)"),
         OpenApiParameter("status", str),
         OpenApiParameter("outcome", str, description="worked | failed | none"),
@@ -647,7 +669,11 @@ def _sort(qs, sort: str):
         OpenApiParameter("group_id", str, description="Authors who are members of the group"),
         OpenApiParameter("group", str, description="The experiment's group"),
         OpenApiParameter("mine", bool),
-        OpenApiParameter("people", str, description="students | researchers | professors"),
+        OpenApiParameter(
+            "people",
+            str,
+            description="students | researchers | professors | phds | postdocs | group",
+        ),
         OpenApiParameter("kind", str),
         OpenApiParameter("structure", str, description="SMILES/SMARTS substructure"),
         OpenApiParameter("compound", str, description="Experiments using this compound"),
@@ -1523,7 +1549,8 @@ def trash_list(request):
         OpenApiParameter("group_id", str),
         OpenApiParameter("mine", bool),
         OpenApiParameter("people", str),
-        OpenApiParameter("project_is", str),
+        OpenApiParameter("project_is", str, description="Project id ('' = no project)"),
+        OpenApiParameter("exploratory", bool),
     ],
     responses=ExperimentGroupSerializer(many=True),
 )
@@ -1537,7 +1564,9 @@ def experiment_groups(request):
     if mine or people or group_id:
         qs = qs.filter(labbook._author_filter(request.user, "owner", group_id, mine, people))
     if "project_is" in p:
-        qs = qs.filter(project_name=p.get("project_is").strip())
+        qs = _project_is(qs, p.get("project_is"))
+    if (exploratory := _bool(p.get("exploratory"))) is not None:
+        qs = qs.filter(exploratory=exploratory)
     return Response(labbook.experiment_groups(request.user, qs, p.get("by", "")))
 
 

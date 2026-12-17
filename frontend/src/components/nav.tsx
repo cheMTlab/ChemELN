@@ -110,7 +110,7 @@ export const SECTIONS: Section[] = [
     hint: 'Lab books, experiments, reaction screening and instrument files.',
     research: true,
     pages: [
-      { to: '/eln', label: 'Experiments', icon: ic(IconNotebook), hint: 'Every experiment you can see: search, sign, countersign.', match: ['/labbooks'] },
+      { to: '/eln', label: 'Experiment', icon: ic(IconNotebook), hint: 'Your lab book first: the experiments of any lab book or project, quick filters by role.', match: ['/labbooks'] },
       { to: '/eln?view=labbooks', label: 'Lab books', icon: ic(IconBook2), hint: 'Your lab book and the ones of your group.' },
       { to: '/screening', label: 'Reaction screening', icon: ic(IconChartDots3), hint: 'Screening campaigns and their plates of runs.' },
       { to: '/instruments', label: 'Instrument inbox', icon: ic(IconInbox), hint: 'Files from the instruments, waiting to be attached.' },

@@ -404,7 +404,7 @@ def collect(exp: Experiment) -> ScreeningData:
     info = [
         ("Lab book", exp.notebook.prefix if exp.notebook_id else ""),
         ("Status", STATUS_LABELS.get(exp.status, exp.status)),
-        ("Project", exp.project_name or ""),
+        ("Project", exp.project.name if exp.project_id else ""),
         ("Author", exp.owner.display_name if exp.owner_id else ""),
         ("Started on", exp.started_on.isoformat() if exp.started_on else ""),
         ("Signed by", exp.signed_by.display_name if exp.signed_by_id else ""),

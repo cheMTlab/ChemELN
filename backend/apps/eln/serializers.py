@@ -183,6 +183,7 @@ class OnboardSerializer(serializers.Serializer):
 class ProjectSerializer(GroupWritableMixin, serializers.ModelSerializer):
     group_name = serializers.CharField(source="group.name", read_only=True)
     experiment_count = serializers.IntegerField(read_only=True, default=0)
+    campaign_count = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = Project
@@ -195,6 +196,7 @@ class ProjectSerializer(GroupWritableMixin, serializers.ModelSerializer):
             "description",
             "status",
             "experiment_count",
+            "campaign_count",
             "created_at",
         ]
 
@@ -648,6 +650,8 @@ class SummaryFieldsMixin(serializers.Serializer):
     notebook_title = serializers.CharField(source="notebook.title", read_only=True, default="")
     parent_code = serializers.CharField(source="parent.code", read_only=True, default="")
     group_name = serializers.CharField(source="group.name", read_only=True)
+    # the name of the Project Organizer project (read-only: the project is set by its id)
+    project_name = serializers.CharField(source="project.name", read_only=True, default=None)
     experiment_type = serializers.CharField(
         source="reaction_type", max_length=100, required=False, allow_blank=True
     )
@@ -719,6 +723,7 @@ SUMMARY_FIELDS = [
     "group_name",
     "project",
     "project_name",
+    "exploratory",
     "experiment_type",
     "reaction_type",
     "notebook",
@@ -1094,6 +1099,18 @@ class ExperimentSerializer(SummaryFieldsMixin, serializers.ModelSerializer):
                 )
         project = attrs.get("project")
         group = getattr(self.instance, "group", None) or self.context.get("group")
+        # exploratory = an idea test without a project yet: linking a project ends it
+        has_project = (
+            project is not None
+            if "project" in attrs
+            else bool(self.instance and self.instance.project_id)
+        )
+        if attrs.get("exploratory") and has_project:
+            raise serializers.ValidationError(
+                {"exploratory": "An exploratory experiment has no project: remove it first."}
+            )
+        if "project" in attrs and project is not None and "exploratory" not in attrs:
+            attrs["exploratory"] = False
         if project and (not self.instance or project != self.instance.project):
             from .permissions import check_project_link
 
@@ -1132,6 +1149,7 @@ class TrashSerializer(serializers.Serializer):
 
 class ExperimentGroupSerializer(serializers.Serializer):
     value = serializers.CharField(allow_null=True)
+    label = serializers.CharField(allow_null=True)
     count = serializers.IntegerField()
     research_groups = serializers.ListField(child=serializers.CharField())
     updated_at = serializers.DateTimeField(allow_null=True)

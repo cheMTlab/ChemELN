@@ -58,6 +58,7 @@ function mockBackend({ experiments = sampleExperiments, notebooks = sampleNotebo
     const answer = onGet?.(url)
     if (answer) return answer
     if (url.startsWith('/api/notebooks/')) return json(page(notebooks))
+    if (url.startsWith('/api/projects/')) return json(page([]))
     if (/^\/api\/experiments\/[^/?]+\/$/.test(url)) return json({ detail: 'Not found' }, 404)
     return json(page(experiments))
   })
@@ -377,7 +378,7 @@ test('Search has the filters and no create buttons; old links with filters stay 
   expect(await screen.findByRole('combobox', { name: 'Lab book filter' })).toBeInTheDocument()
 })
 
-test('New of the side panel creates the experiment at once, also from an experiment', async () => {
+test('New Experiment and New screening sit over the side panel, in blue; New Experiment creates at once', async () => {
   const onPost = vi.fn(async () => json({ id: '99', code: 'LFE-001' }, 201))
   mockBackend({ onPost })
   renderRoutes([
@@ -385,10 +386,19 @@ test('New of the side panel creates the experiment at once, also from an experim
       { index: true, element: <ElnPage /> },
       { path: ':id', element: <p>Detail page</p> },
     ] },
-  ], ['/eln/9'], fakeUser('researcher'))
+  ], ['/eln'], fakeUser('researcher'))
 
-  fireEvent.click(screen.getByRole('button', { name: 'New' }))
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New Experiment' }))
+  const panel = screen.getByRole('complementary', { name: 'Experiment panel' })
+  expect(within(panel).queryByRole('button', { name: /New/ })).toBeNull()
+  const bar = await screen.findByRole('toolbar', { name: 'Experiment actions' })
+  expect(within(bar).queryByRole('button', { name: /New/ })).toBeNull()
+  expect(within(bar).queryByRole('link', { name: 'Trash' })).toBeNull()
+  const side = panel.parentElement!
+  expect(side).toHaveClass('eln-side')
+  const create = within(side).getByRole('button', { name: 'New Experiment' })
+  expect(create).toHaveClass('btn-primary')
+  expect(within(side).getByRole('button', { name: 'New screening' })).toHaveClass('btn-primary')
+  fireEvent.click(create)
   await waitFor(() => expect(onPost).toHaveBeenCalledWith('/api/experiments/', { started_on: localToday() }))
   await waitFor(() => expect(screen.getByText('Detail page')).toBeInTheDocument())
   expect(onPost).toHaveBeenCalledTimes(1)
@@ -405,19 +415,24 @@ test('View all experiments of a lab book: its cards under its code', async () =>
   expect(experimentUrls(fetch)).toEqual(['/api/experiments/?page=1&page_size=20&board=true&sort=code&notebook=ABS'])
 })
 
-test('the lab book view without a lab book is empty until one is chosen on the left', async () => {
+test('the lab book view without a lab book lists every lab book', async () => {
   const fetch = mockBackend()
   renderPage('/eln?view=labbook')
-  expect(screen.getByText('Choose a lab book in the left column.')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'New Experiment' })).toBeNull()
-  expect(experimentUrls(fetch)).toEqual([])
+  expect(await screen.findByRole('region', { name: 'All lab books' })).toBeInTheDocument()
+  expect(experimentUrls(fetch)).toEqual(['/api/experiments/?page=1&page_size=20&board=true&sort=code'])
 })
 
-test('dashboard: the create buttons, Export and the selection controls share one action bar', async () => {
+test('dashboard: Search, Export and the selection controls share one action bar, all buttons alike', async () => {
   mockBackend()
   renderPage('/eln')
   const bar = await screen.findByRole('toolbar', { name: 'Experiment actions' })
-  for (const name of ['New Experiment', 'Select All', 'Deselect All', 'Generate PDF']) {
+  expect(within(bar).queryByRole('button', { name: /Select ▾/ })).toBeNull()
+  for (const name of ['Select All', 'Deselect All', 'Print / PDF ▾']) {
+    expect(await within(bar).findByRole('button', { name })).toHaveClass('btn-secondary')
+  }
+  expect(within(bar).getByRole('button', { name: 'Delete ▾' })).toHaveClass('btn-danger')
+  expect(within(bar).queryByRole('button', { name: 'More print options' })).toBeNull()
+  for (const name of ['Select All', 'Deselect All', 'Print / PDF ▾']) {
     expect(await within(bar).findByRole('button', { name })).toBeInTheDocument()
   }
   expect(within(bar).getByRole('button', { name: 'Deselect All' })).toBeDisabled()

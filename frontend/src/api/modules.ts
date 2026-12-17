@@ -143,6 +143,7 @@ export interface Project {
   description: string
   status: 'active' | 'on_hold' | 'archived'
   experiment_count: number
+  campaign_count?: number
 }
 export interface Template {
   id: string
@@ -162,8 +163,12 @@ export interface ExperimentSummary {
   tags: string[]
   group: string
   group_name: string
+  /** the Project Organizer project (its id), or null */
   project: string | null
+  /** its name (read-only) */
   project_name: string | null
+  /** test reactions for an idea without a project yet */
+  exploratory?: boolean
   /** = reaction_type */
   experiment_type: string | null
   reaction_type: string
@@ -434,6 +439,8 @@ export interface Campaign {
   group: string
   group_name: string
   project: string | null
+  project_name?: string | null
+  exploratory?: boolean
   notebook: string | null
   source_experiment: string | null
   owner_name: string

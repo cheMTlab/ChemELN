@@ -1,23 +1,25 @@
-// Dashboard: the user's own latest experiments as cards (each with its status); with a lab book chosen in the left
-// panel, that lab book's experiments, under its code (port of abspace ElnDashboard.jsx).
+// The centre of the Experiment section (port of abspace ElnDashboard.jsx): the experiments of a scope as cards, one
+// under the other (each with its status): a lab book (by default the user's own), every lab book, or a project
+// across the lab books, narrowed by the quick filters of the side panel. Select all or some of them to print, make
+// PDFs, export, assign a project or a type, delete drafts.
 // actions: the page's create buttons, first in the one action bar (Export next, the selection on the right)
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
-import type { Experiment, ExperimentSummary, Notebook } from '../../../api/modules'
+import type { Experiment, ExperimentSummary, Notebook, Project } from '../../../api/modules'
 import { ReactionScheme } from '../../../components/SmilesImage'
 import { notifyOk } from '../../../components/pickers'
 import { elnSettingsOf } from '../../../eln/elnSettings'
+import { type ExperimentScope, projectViewUrl, scopeSearch } from '../../../eln/experimentScope'
 import { formatDate, formatNumber } from '../../../eln/format'
 import { statusLabel } from '../../../eln/labels'
 import { NOTEBOOKS_VIEW, VIEW_PARAM } from '../../../eln/views'
 import {
   deleteDraft, duplicateAsScreening, duplicateExperiment, EXPORT_FORMATS, EXPORT_MAX, experimentFieldValues,
-  experimentsExportFormatsUrl, getExperiment, messageOf, searchExperiments, updateExperiment,
+  experimentsExportFormatsUrl, getExperiment, listProjects, messageOf, searchExperiments, updateExperiment,
 } from './api'
 import { useDraftDeleted, useElnAuth } from './context'
 import { downloadPdf } from '../print/pdf'
-import { SELECTIONS, selectionCount, selectionIds } from '../SelectMenu'
 import { PRINT_MAX, printUrl } from './ExperimentsPrint'
 import Modal from './Modal'
 
@@ -64,6 +66,9 @@ function ExperimentCard({ exp, selected, onSelect, busy, onDuplicate, onTrash, o
         <div>
           <span className={`badge badge-status-${exp.status}`}>{statusLabel(exp.status)}</span>
           {screening && <span className="badge badge-info">Screening</span>}
+          {exp.exploratory && (
+            <span className="badge badge-exploratory" title="Test reactions for an idea, not in a project yet">Exploratory</span>
+          )}
           {exp.signed && <span className="badge badge-signed" title={signedTitle(exp)}>✓ Signed</span>}
           {exp.is_final && <span className="badge badge-final">Final</span>}
         </div>
@@ -71,7 +76,9 @@ function ExperimentCard({ exp, selected, onSelect, busy, onDuplicate, onTrash, o
         {exp.short_note && <p className="eln-card-note">{exp.short_note}</p>}
         <dl className="eln-card-fields">
           <dt>Project:</dt>
-          <dd>{exp.project_name ?? ''}</dd>
+          <dd>
+            {exp.project ? <Link to={projectViewUrl(exp.project)} className="eln-card-project">{exp.project_name}</Link> : ''}
+          </dd>
           <dt>Type:</dt>
           <dd>{exp.experiment_type ?? ''}</dd>
           <dt>{screening && exp.best_variant ? 'Best:' : 'Yield:'}</dt>
@@ -275,11 +282,15 @@ function VariantsDialog({ exp, onClose }: { exp: ExperimentSummary; onClose: () 
   )
 }
 
-type AssignField = 'project_name' | 'experiment_type'
-const ASSIGN_FIELDS: Record<AssignField, string> = { project_name: 'Project', experiment_type: 'Type' }
+type AssignField = 'project' | 'experiment_type'
+const ASSIGN_FIELDS: Record<AssignField, string> = { project: 'Project', experiment_type: 'Type' }
+// the project choice: a Project Organizer project, none, or exploratory (an idea test without a project yet)
+const NONE = ''
+const EXPLORATORY = '*exploratory'
 
-// Assign ▾: the same project or type for all the chosen experiments, one save each (the server decides who can
-// change which: signed ones and experiments of others are left as they are and counted)
+// Assign ▾: the same project (of the Project Organizer) or type for all the chosen experiments, one save each (the
+// server decides who can change which: the project also on signed experiments; experiments of others are left as
+// they are and counted)
 function AssignDialog({ field, experiments, onDone, onClose }: {
   field: AssignField
   experiments: ExperimentSummary[]
@@ -289,16 +300,29 @@ function AssignDialog({ field, experiments, onDone, onClose }: {
   const listId = useId()
   const [value, setValue] = useState('')
   const [suggestions, setSuggestions] = useState<string[]>([])
+  const [projects, setProjects] = useState<Project[] | null>(null)
   const [busy, setBusy] = useState(false)
   const label = ASSIGN_FIELDS[field]
 
   useEffect(() => {
     const controller = new AbortController()
-    experimentFieldValues({ signal: controller.signal })
-      .then((values) => setSuggestions((field === 'project_name' ? values.projects : values.types) ?? []))
-      .catch(() => {})
+    if (field === 'project') {
+      listProjects({ signal: controller.signal })
+        .then((list) => setProjects(list.filter((p) => p.status !== 'archived')))
+        .catch(() => setProjects([]))
+    } else {
+      experimentFieldValues({ signal: controller.signal })
+        .then((values) => setSuggestions(values.types ?? []))
+        .catch(() => {})
+    }
     return () => controller.abort()
   }, [field])
+
+  function changes(): Record<string, unknown> {
+    if (field === 'experiment_type') return { experiment_type: value.trim() || null }
+    if (value === EXPLORATORY) return { project: null, exploratory: true }
+    return { project: value || null }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -308,7 +332,7 @@ function AssignDialog({ field, experiments, onDone, onClose }: {
     const failed: string[] = []
     for (const exp of experiments) {
       try {
-        updated.push(await updateExperiment(exp.id, { [field]: value.trim() || null }))
+        updated.push(await updateExperiment(exp.id, changes()))
       } catch (err) {
         failed.push(`${exp.code} (${messageOf(err)})`)
       }
@@ -316,18 +340,36 @@ function AssignDialog({ field, experiments, onDone, onClose }: {
     onDone(updated, failed)
   }
 
+  const target = experiments.length === 1 ? experiments[0].code : `${experiments.length} experiments`
   return (
     <Modal title={`Assign ${label.toLowerCase()}`} onClose={onClose} busy={busy}>
       <form onSubmit={handleSubmit} noValidate>
         <div className="form-group">
-          <label>
-            {label} for {experiments.length === 1 ? experiments[0].code : `${experiments.length} experiments`}
-            {' '}(empty: none):
-            <input type="text" list={listId} value={value} maxLength={field === 'project_name' ? 200 : 100}
-              data-autofocus onChange={(e) => setValue(e.target.value)} />
-          </label>
-          <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
+          {field === 'project' ? (
+            <label>
+              Project for {target}:
+              <select value={value} data-autofocus onChange={(e) => setValue(e.target.value)} disabled={!projects}>
+                <option value={NONE}>No project</option>
+                <option value={EXPLORATORY}>Exploratory (idea test, no project yet)</option>
+                {(projects ?? []).map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}{p.group_name ? ` · ${p.group_name}` : ''}</option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <>
+              <label>
+                {label} for {target} (empty: none):
+                <input type="text" list={listId} value={value} maxLength={100}
+                  data-autofocus onChange={(e) => setValue(e.target.value)} />
+              </label>
+              <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
+            </>
+          )}
         </div>
+        {field === 'project' && (
+          <p className="muted">Only projects of the Project Organizer. The project can be changed also on signed experiments.</p>
+        )}
         <div className="modal-actions">
           <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Assign'}</button>
@@ -418,11 +460,17 @@ function useClosingMenu(open: boolean, setOpen: (open: boolean) => void) {
   return ref
 }
 
-export default function ElnDashboard({ notebook = '', notebookInfo = null, actions = null }: {
-  notebook?: string
+const MY_EXPERIMENTS: ExperimentScope = { kind: 'labbook', notebook: null, project: null, who: 'mine', exploratory: false, own: true }
+
+export default function ElnDashboard({ scope = MY_EXPERIMENTS, title = null, notebookInfo = null, actions = null }: {
+  scope?: ExperimentScope
+  title?: string | null
   notebookInfo?: Notebook | null
   actions?: ReactNode
 }) {
+  const notebook = scope.kind === 'labbook' ? scope.notebook ?? '' : ''
+  const filters = scopeSearch(scope)
+  const filterKey = JSON.stringify(filters)
   const [items, setItems] = useState<ExperimentSummary[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -440,8 +488,6 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
   const [deleteOpen, setDeleteOpen] = useState(false)
   const deleteRef = useClosingMenu(deleteOpen, setDeleteOpen)
   const assignRef = useClosingMenu(assignOpen, setAssignOpen)
-  const [selectOpen, setSelectOpen] = useState(false)
-  const selectRef = useClosingMenu(selectOpen, setSelectOpen)
   const [printOpen, setPrintOpen] = useState(false)
   const printRef = useClosingMenu(printOpen, setPrintOpen)
   const [pdfBusy, setPdfBusy] = useState(false)
@@ -454,7 +500,7 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
     const controller = new AbortController()
     setLoading(true)
     setError(null)
-    searchExperiments({ notebook, mine: !notebook, page, pageSize: size, board: true, sort: 'code' }, { signal: controller.signal })
+    searchExperiments({ ...filters, page, pageSize: size, board: true, sort: 'code' }, { signal: controller.signal })
       .then((result) => {
         setItems((prev) => (page === 1 ? result.items : [...prev, ...result.items.filter((exp) => !prev.some((p) => p.id === exp.id))]))
         setTotal(result.total)
@@ -466,15 +512,13 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
         setError(err?.status ? `Could not load experiments: ${messageOf(err)}` : 'Could not load experiments. Is the backend running?')
       })
     return () => controller.abort()
-  }, [page, notebook, size, reloadKey])
+  }, [page, filterKey, size, reloadKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const groups = notebook
-    ? [{ key: notebook, title: notebook, items }]
-    : items.length > 0 ? [{ key: 'mine', title: 'My experiments', items }] : []
+  const heading = title ?? (notebook || 'My experiments')
+  const groups = notebook || items.length > 0 ? [{ key: heading, title: heading, items }] : []
 
   const subtitle = notebookInfo?.name && notebookInfo.name !== notebook ? notebookInfo.name : null
   const chosen = items.filter((exp) => selected.has(exp.id))
-  const isMine = (exp: ExperimentSummary) => !!user && (exp.owner === user.id || exp.created_by_user_id === user.id)
   // printouts and PDFs go oldest first, like a paper lab book
   const oldestFirst = (list: ExperimentSummary[]) => [...list].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })).map((exp) => exp.id)
   function serverPdf(kind: 'experiments' | 'notebooks', ids: string[]) {
@@ -533,7 +577,7 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
     try {
       const drafts: ExperimentSummary[] = []
       for (let p = 1; ; p += 1) {
-        const result = await searchExperiments({ notebook, mine: !notebook, status: 'draft', page: p, pageSize: 200 })
+        const result = await searchExperiments({ ...filters, status: 'draft', page: p, pageSize: 200 })
         drafts.push(...result.items.filter(isDraft))
         if (result.items.length < 200 || drafts.length >= result.total) break
       }
@@ -554,9 +598,10 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
   function handleAssigned(updated: Experiment[], failed: string[]) {
     if (!assigning) return
     const label = ASSIGN_FIELDS[assigning]
+    const fields = assigning === 'project' ? (['project', 'project_name', 'exploratory'] as const) : (['experiment_type'] as const)
     setItems((prev) => prev.map((exp) => {
       const saved = updated.find((u) => u.id === exp.id)
-      return saved ? { ...exp, [assigning]: saved[assigning] } : exp
+      return saved ? { ...exp, ...Object.fromEntries(fields.map((f) => [f, saved[f]])) } : exp
     }))
     setAssigning(null)
     notifyOk(failed.length
@@ -584,34 +629,14 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
           )}
           {items.length > 0 && (
             <div className="eln-board-select">
-              <button type="button" className="link-button" disabled={allChosen}
+              <button type="button" className="btn-secondary" disabled={allChosen}
                 onClick={() => setSelected(new Set(items.map((exp) => exp.id)))}>
                 Select All
               </button>
-              <button type="button" className="link-button" disabled={!chosen.length}
+              <button type="button" className="btn-secondary" disabled={!chosen.length}
                 onClick={() => setSelected(new Set())}>
                 Deselect All
               </button>
-              <div className="rich-menu-anchor" ref={selectRef}>
-                <button type="button" className="link-button" aria-haspopup="true" aria-expanded={selectOpen}
-                  title="Tick the experiments shown by status" onClick={() => setSelectOpen(!selectOpen)}>
-                  Select ▾
-                </button>
-                {selectOpen && (
-                  <div className="rich-menu" role="menu">
-                    {SELECTIONS.map((sel) => {
-                      const n = selectionCount(items, sel.id, isMine)
-                      return (
-                        <button key={sel.id} type="button" role="menuitem" className="rich-menu-item" disabled={!n}
-                          onClick={() => { setSelectOpen(false); setSelected(new Set(selectionIds(items, sel.id, isMine))) }}>
-                          {sel.dot && <span className={`status-dot status-dot-${sel.dot}`} aria-hidden="true" />} {sel.label}{' '}
-                          <span className="muted">({n})</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
               {chosen.length > 0 && <span className="muted">{chosen.length} selected</span>}
               {can('edit_eln') && (
                 <div className="rich-menu-anchor" ref={assignRef}>
@@ -631,16 +656,19 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
                   )}
                 </div>
               )}
-              <div className="split-button rich-menu-anchor" ref={printRef}>
-                <button type="button" className="btn-secondary" disabled={!chosen.length}
-                  title={chosen.length > PRINT_MAX ? `The first ${PRINT_MAX} are printed` : 'Print, or save as PDF from the print dialog'}
-                  onClick={() => navigate(printUrl(chosen.map((exp) => exp.id)))}>
-                  Generate PDF
+              <div className="rich-menu-anchor" ref={printRef}>
+                <button type="button" className="btn-secondary" disabled={!chosen.length && !notebookInfo}
+                  aria-haspopup="true" aria-expanded={printOpen} onClick={() => setPrintOpen(!printOpen)}
+                  title="Print the selected experiments, or save them as PDF">
+                  Print / PDF ▾
                 </button>
-                <button type="button" className="btn-secondary split-button-toggle" aria-label="More print options" aria-haspopup="true"
-                  aria-expanded={printOpen} onClick={() => setPrintOpen(!printOpen)}>▾</button>
                 {printOpen && (
                   <div className="rich-menu menu-end" role="menu">
+                    <button type="button" role="menuitem" className="rich-menu-item" disabled={!chosen.length}
+                      title={chosen.length > PRINT_MAX ? `The first ${PRINT_MAX} are printed` : 'Print, or save as PDF from the print dialog'}
+                      onClick={() => { setPrintOpen(false); navigate(printUrl(chosen.map((exp) => exp.id))) }}>
+                      Print / PDF
+                    </button>
                     <button type="button" role="menuitem" className="rich-menu-item" disabled={!chosen.length}
                       onClick={() => { setPrintOpen(false); navigate(printUrl(chosen.map((exp) => exp.id), 'short')) }}>
                       Print, short (2 pages at most each)
@@ -697,7 +725,8 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
         <AssignDialog field={assigning} experiments={chosen} onDone={handleAssigned} onClose={() => setAssigning(null)} />
       )}
       {groups.map((group) => (
-        <section key={group.key} className="eln-board-group" aria-label={notebook ? `Lab book ${notebook}` : group.title}>
+        <section key={group.key} className="eln-board-group"
+          aria-label={scope.kind === 'labbook' && notebook && !scope.who && !scope.exploratory ? `Lab book ${notebook}` : group.title}>
           <h2 className="eln-board-title">
             {group.title}
             {notebook && subtitle && <span className="eln-board-subtitle">{subtitle}</span>}
@@ -710,7 +739,12 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
         </section>
       ))}
       {!loading && !error && items.length === 0 && (
-        <p>{notebook ? 'No experiments in this lab book.' : 'You have no experiments yet.'}</p>
+        <p>
+          {scope.kind === 'project' ? 'No experiments in this project.'
+            : scope.who === 'mine' && !notebook ? 'You have no experiments yet.'
+              : scope.who || scope.exploratory ? 'No experiments match these filters.'
+                : notebook ? 'No experiments in this lab book.' : 'No experiments.'}
+        </p>
       )}
       {loading && <p className="status">Loading…</p>}
       {!loading && items.length < total && (
