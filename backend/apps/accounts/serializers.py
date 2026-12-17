@@ -78,13 +78,16 @@ class MeSerializer(serializers.ModelSerializer):
             colors = value["section_colors"]
             if not isinstance(colors, dict) or len(colors) > 20:
                 raise serializers.ValidationError("section_colors: a section -> colour map.")
-            if any(
-                not isinstance(k, str) or len(k) > 40 or not isinstance(v, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", v)
-                for k, v in colors.items()
-            ):
+            if not all(_section_colour(k, v) for k, v in colors.items()):
                 raise serializers.ValidationError("section_colors: each colour like #0071e3.")
         # merged into what is stored: one setting at a time, others kept
         return {**(getattr(self.instance, "preferences", None) or {}), **value}
+
+
+def _section_colour(section, colour) -> bool:
+    """One entry of section_colors: a section id and a colour like #0071e3."""
+    ok_section = isinstance(section, str) and len(section) <= 40
+    return ok_section and isinstance(colour, str) and bool(re.fullmatch(r"#[0-9a-fA-F]{6}", colour))
 
 
 class UserAdminSerializer(serializers.ModelSerializer):

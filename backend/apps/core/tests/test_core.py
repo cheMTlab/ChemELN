@@ -74,4 +74,5 @@ def test_section_colours_are_saved_per_person(api, make_user):
     r = api.patch("/api/me/", {"preferences": {"section_colors": colors}}, format="json")
     assert r.status_code == 200 and r.json()["preferences"]["section_colors"] == colors
     for bad in ({"projects": "violet"}, {"projects": "#12345"}, ["#7950f2"]):
-        assert api.patch("/api/me/", {"preferences": {"section_colors": bad}}, format="json").status_code == 400
+        r = api.patch("/api/me/", {"preferences": {"section_colors": bad}}, format="json")
+        assert r.status_code == 400
