@@ -292,7 +292,11 @@ def new_component(exp: Experiment, data: dict, user) -> ReactionComponent:
 
 def _locked_row(exp, cid) -> ReactionComponent:
     row = _row(exp, ReactionComponent, cid, "Component not found")
-    return ReactionComponent.objects.select_for_update().select_related("compound").get(pk=row.pk)
+    return (
+        ReactionComponent.objects.select_for_update(of=("self",))
+        .select_related("compound")
+        .get(pk=row.pk)
+    )
 
 
 def update_component(user, pk, cid, data: dict) -> ReactionComponent:
