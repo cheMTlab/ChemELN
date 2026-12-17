@@ -1,5 +1,10 @@
 """Who may hand work to whom, and who decides on an idea (docs/project-organizer.md §1 and §3).
 
+Ideas are open: everyone who sees a project proposes ideas in it and reads all of them. The
+PI, PostDocs and PhDs who work on the project approve or turn them down; an approved idea
+becomes a task at once, for the person chosen when approving.
+
+Handing work down (tasks, ideas given as work):
 - PI → anyone who can work on the project.
 - PostDoc / PhD → themselves and the students of the projects they work on.
 - Student → nobody: students only propose upward.
@@ -64,23 +69,38 @@ def can_read_idea(user, idea: Idea) -> bool:
 
 
 def can_take_part(user, idea: Idea) -> bool:
-    """Comment and move the discussion along: people who work on the project, the author,
-    the recipients and the assignee."""
-    if user.is_staff or can_work_on_project(user, idea.project):
+    """Comment and move the discussion along: everyone who sees the project."""
+    return user.is_staff or can_read_idea(user, idea)
+
+
+DECIDERS = (Role.PI, Role.POSTDOC, Role.PHD)
+
+
+def is_decider(user, project) -> bool:
+    """Approves or turns down the project's ideas: its PI, and the PostDocs and PhDs who work
+    on it."""
+    if user.is_staff or is_pi(user, project.group):
         return True
-    return (
-        user.pk in (idea.author_id, idea.assignee_id) or idea.recipients.filter(pk=user.pk).exists()
-    )
+    return role_in_group(user, project.group) in DECIDERS and can_work_on_project(user, project)
 
 
 def can_decide(user, idea: Idea) -> bool:
-    """Accept, park or reject: whoever may give the work to the person who would do it (the
-    PI always; a PhD/PostDoc for their own ideas and their students'). The assignee may also
-    accept work handed down to them by someone allowed to assign it."""
-    worker = idea.worker
-    if can_assign(user, worker, idea.project):
+    """Accept, park or reject. The person an idea was handed to as work may also accept it
+    when whoever handed it down was allowed to."""
+    if is_decider(user, idea.project):
         return True
+    worker = idea.worker
     return user.pk == worker.pk and can_assign(idea.author, worker, idea.project)
+
+
+def can_assign_on_accept(decider, worker, idea: Idea) -> bool:
+    """Whom the approver may give an approved idea to: the person who proposed it, the
+    approver, or anyone the approver may hand work to."""
+    if worker is None or not can_be_given_work(worker, idea.project):
+        return False
+    if worker.pk in (idea.author_id, decider.pk):
+        return True
+    return can_assign(decider, worker, idea.project)
 
 
 def can_edit(user, idea: Idea) -> bool:

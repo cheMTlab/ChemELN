@@ -294,6 +294,25 @@ class TaskSerializer(serializers.ModelSerializer):
     compute_status = serializers.CharField(source="compute_job.status", read_only=True, default="")
     char_request_detail = CharRequestSerializer(source="char_request", read_only=True)
     idea_title = serializers.CharField(source="idea.title", read_only=True, default="")
+    campaign_title = serializers.CharField(source="campaign.title", read_only=True, default="")
+    campaign_status = serializers.CharField(source="campaign.status", read_only=True, default="")
+    opens = serializers.SerializerMethodField(
+        help_text="What a task of this kind opens: experiment, campaign, calculation or ''"
+    )
+    open_linked = serializers.BooleanField(
+        write_only=True,
+        required=False,
+        default=True,
+        help_text="On creation: open the experiment, campaign or calculation of its kind",
+    )
+    smiles = serializers.CharField(
+        write_only=True,
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text="On creation: the target structure (product of the experiment, molecule of "
+        "the calculation)",
+    )
 
     class Meta:
         model = Task
@@ -322,6 +341,12 @@ class TaskSerializer(serializers.ModelSerializer):
             "compute_draft",
             "char_request",
             "char_request_detail",
+            "campaign",
+            "campaign_title",
+            "campaign_status",
+            "opens",
+            "open_linked",
+            "smiles",
             "status",
             "done_at",
             "depends_on",
@@ -333,17 +358,41 @@ class TaskSerializer(serializers.ModelSerializer):
             "idea",
             "compute_job",
             "compute_draft",
+            "campaign",
             "char_request",
             "status",
             "done_at",
             "must_today",
             "created_at",
         ]
-        extra_kwargs = {"assignee": {"required": False}, "depends_on": {"required": False}}
+        extra_kwargs = {
+            "assignee": {"required": False, "allow_null": True},
+            "depends_on": {"required": False},
+        }
+
+    def validate_assignee(self, v):
+        if v is None and self.instance is not None:
+            raise serializers.ValidationError("A task is always for someone.")
+        return v  # on creation, empty: for whoever adds it
 
     def validate_priority(self, v):
         if v not in (1, 2, 3):
             raise serializers.ValidationError("1 (high), 2 (medium) or 3 (low).")
+        return v
+
+    def get_opens(self, obj) -> str:
+        from .kinds import linked_to
+
+        return linked_to(obj.kind)
+
+    def validate_smiles(self, v):
+        v = (v or "").strip()
+        if v:
+            from rdkit import Chem
+
+            mol = Chem.MolFromSmiles(v)
+            if mol is None or mol.GetNumAtoms() == 0:
+                raise serializers.ValidationError("Cannot read this SMILES.")
         return v
 
     def validate_hours(self, v):
@@ -506,12 +555,13 @@ class IdeaSerializer(serializers.ModelSerializer):
         return out
 
     def validate_project(self, project):
-        from apps.eln.permissions import can_work_on_project
+        from apps.eln.permissions import can_read_project
 
         if self.instance and project != self.instance.project:
             raise serializers.ValidationError("Ideas do not move between projects.")
-        if not can_work_on_project(self.context["request"].user, project):
-            raise serializers.ValidationError("You do not work on this project.")
+        # the ideas board is open: everyone who sees the project may propose
+        if not can_read_project(self.context["request"].user, project):
+            raise serializers.ValidationError("You cannot see this project.")
         return project
 
     def validate(self, attrs):
@@ -865,6 +915,15 @@ class ScopeEntrySerializer(serializers.ModelSerializer):
             if v is not None and not lo <= v <= hi:
                 raise serializers.ValidationError({key: f"Between {lo} and {hi}."})
         return attrs
+
+
+class DoiLookupSerializer(serializers.Serializer):
+    doi = serializers.CharField()
+    title = serializers.CharField()
+    authors = serializers.CharField()
+    journal = serializers.CharField()
+    year = serializers.IntegerField(allow_null=True)
+    url = serializers.CharField()
 
 
 class PaperSerializer(serializers.ModelSerializer):

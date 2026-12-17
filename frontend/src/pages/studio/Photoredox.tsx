@@ -10,6 +10,7 @@ import { type Locked, lockedBody } from './locked'
 import { NoResultYet, untilComplete } from './resultState'
 import { Refs } from './Refs'
 import { QH_REFS, xtbRefs } from './refsFor'
+import RefineDft from './RefineDft'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const SOLVENTS = ['acetonitrile', 'dmf', 'dmso', 'ch2cl2', 'methanol', 'water', 'thf', 'acetone', 'toluene', 'benzene']
@@ -109,6 +110,7 @@ export function PhotoredoxResults({ workflow }: { workflow: string }) {
         </Group>
       )}
       <Text size="10px" c="dimmed" ff={MONO}>{pots.map((p) => `${p.k} = ${p.v.toFixed(2)} V`).join(' · ')}</Text>
+      <RefineDft workflow={workflow} ready={d.complete} />
     </Stack>
   )
 }

@@ -61,9 +61,14 @@ def _sync(api, world):
     return api.post(f"{C}sync/", {"project": str(world["a"].id)}, format="json")
 
 
-def test_sync_puts_products_in_the_register_once(api, world, made):
-    res = _sync(api, world)
-    assert res.status_code == 200 and res.json() == {"added": 2, "linked": 2}
+def test_products_join_the_register_by_themselves(api, world, made):
+    # saving a product in a project's experiment puts it in the register at once
+    assert ProjectCompound.objects.filter(project=world["a"]).count() == 2
+    res = _sync(api, world)  # sync finds nothing left to do
+    assert res.status_code == 200 and res.json() == {"added": 0, "linked": 0}
+    ProjectCompound.objects.all().delete()
+    # products saved before the register existed are added by sync
+    assert _sync(api, world).json() == {"added": 2, "linked": 2}
     assert _sync(api, world).json() == {"added": 0, "linked": 0}  # once
     # the same structure made again in another experiment is linked, not added
     again = Experiment.objects.create(
@@ -74,7 +79,7 @@ def test_sync_puts_products_in_the_register_once(api, world, made):
         notebook=made["exp"].notebook,
     )
     ReactionComponent.objects.create(experiment=again, role="product", smiles="O=C(OCC)c1ccccc1")
-    assert _sync(api, world).json() == {"added": 0, "linked": 1}
+    assert _sync(api, world).json() == {"added": 0, "linked": 0}  # linked when saved
     rows = api.get(f"{C}?project={world['a'].id}").json()
     assert [r["number"] for r in rows] == ["1", "2"]
     eb = next(r for r in rows if r["formula"] == "C9H10O2")

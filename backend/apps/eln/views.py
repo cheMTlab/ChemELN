@@ -30,6 +30,7 @@ from .models import (
     ComponentRole,
     Experiment,
     ExperimentStatus,
+    ExperimentTemplate,
     Notebook,
     Project,
     ReactionComponent,
@@ -81,6 +82,31 @@ def _err(fn):
         return fn()
     except services.ElnError as e:
         raise ValidationError({"detail": str(e)}) from e
+
+
+def _ids(request, limit: int = 1000) -> list[str]:
+    ids = request.data.get("ids") or []
+    if not isinstance(ids, list) or not ids or len(ids) > limit:
+        raise ValidationError({"ids": f"Choose between 1 and {limit}."})
+    return [str(i) for i in ids if _is_uuid(str(i))]
+
+
+def _for_pdf(qs):
+    return qs.select_related("owner", "group", "project", "notebook", "parent").prefetch_related(
+        "attachments",
+        "comments__author",
+        "signatures__user",
+        "components__container",
+        "components__registered_container",
+    )
+
+
+def _pdf_response(data: bytes, filename: str):
+    from django.http import HttpResponse
+
+    res = HttpResponse(data, content_type="application/pdf")
+    res["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return res
 
 
 class NotebookViewSet(viewsets.ModelViewSet):
@@ -253,6 +279,31 @@ class NotebookViewSet(viewsets.ModelViewSet):
                 "reason": "Already used by someone else." if taken else "",
             }
         )
+
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=False, methods=["post"])
+    def pdf(self, request):
+        """Whole lab books as one PDF (full record). Body: {"ids": [...]}; each book starts
+        with a cover page, then its entries you may read, oldest first."""
+        from . import pdf
+
+        ids = _ids(request)
+        books = list(
+            self.get_queryset()
+            .filter(pk__in=ids)
+            .select_related("owner", "group")
+            .order_by("title")
+        )
+        if not books:
+            raise labbook.LabBookError(404, "Lab book not found")
+        readable = readable_experiments(Experiment.objects.all(), request.user)
+        groups = [
+            (nb, list(_for_pdf(readable.filter(notebook=nb)).order_by("created_at")))
+            for nb in books
+        ]
+        name = books[0].prefix if len(books) == 1 else "lab-books"
+        title = books[0].title if len(books) == 1 else f"{len(books)} lab books"
+        return _pdf_response(pdf.build([], title=title, books=groups), f"{name}.pdf")
 
     @action(detail=True, methods=["get"])
     def export(self, request, pk=None):
@@ -843,6 +894,29 @@ class ExperimentViewSet(RowsMixin, viewsets.ModelViewSet):
         res["Content-Disposition"] = f'attachment; filename="experiments_{stamp}.xlsx"'
         return res
 
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=False, methods=["post"])
+    def pdf(self, request):
+        """Experiments as one PDF, the full record of each. Body: {"ids": [...]}, in the
+        order wanted (entries you may not read are left out)."""
+        from . import pdf
+
+        ids = _ids(request)
+        found = {
+            str(e.id): e
+            for e in _for_pdf(readable_experiments(Experiment.objects.all(), request.user)).filter(
+                pk__in=ids
+            )
+        }
+        exps = [found[i] for i in ids if i in found]
+        if not exps:
+            raise labbook.LabBookError(404, labbook.NOT_FOUND)
+        name = exps[0].code if len(exps) == 1 else "experiments"
+        title = (
+            f"{exps[0].code} · {exps[0].title}" if len(exps) == 1 else f"{len(exps)} experiments"
+        )
+        return _pdf_response(pdf.build(exps, title=title), f"{name}.pdf")
+
     def _writable(self) -> Experiment:
         exp = self.get_object()
         labbook.check_not_trashed(exp, self.request.user)
@@ -876,6 +950,33 @@ class ExperimentViewSet(RowsMixin, viewsets.ModelViewSet):
             )
         )
         services.recalculate(exp)
+        exp.refresh_from_db()
+        return Response(ExperimentSerializer(exp, context={"request": request}).data)
+
+    @extend_schema(request=serializers.Serializer)
+    @action(detail=True, methods=["post"], url_path="apply-template")
+    def apply_template(self, request, pk=None):
+        """Fill an empty experiment from a template. Body: {"template": "<id>"}"""
+        exp = self._unlocked()
+        tpl = (
+            ExperimentTemplate.objects.filter(
+                Q(group__isnull=True) | Q(group__in=contributor_group_ids(request.user))
+            )
+            .filter(pk=request.data.get("template"))
+            .first()
+        )
+        if tpl is None:
+            raise ValidationError({"template": "Choose a template."})
+        if exp.components.exists():
+            raise ValidationError({"detail": "Templates fill an empty experiment only."})
+        exp.template = tpl
+        exp.kind = tpl.kind or exp.kind
+        if not exp.title:
+            exp.title = tpl.name
+        exp.save()
+        services.apply_template(exp)
+        services.recalculate(exp)
+        services.sync_scheme(exp, 1)
         exp.refresh_from_db()
         return Response(ExperimentSerializer(exp, context={"request": request}).data)
 

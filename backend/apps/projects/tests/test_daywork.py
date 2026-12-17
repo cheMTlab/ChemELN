@@ -181,7 +181,7 @@ def test_kinds_group_and_personal(api, world):
     p, group = world["people"], world["group"]
     api.force_authenticate(p["student"])
     kinds = api.get(f"/api/organizer/kinds/?group={group.id}").json()
-    assert kinds[0]["name"] == "Synthesis" and len(kinds) == 9
+    assert kinds[0]["name"] == "Synthesis" and len(kinds) == 10
     synth = kinds[0]["id"]
     assert (
         api.patch(f"/api/organizer/kinds/{synth}/", {"default_hours": 4}, format="json").status_code

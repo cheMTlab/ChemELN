@@ -16,6 +16,8 @@ import {
   experimentsExportFormatsUrl, getExperiment, messageOf, searchExperiments, updateExperiment,
 } from './api'
 import { useDraftDeleted, useElnAuth } from './context'
+import { downloadPdf } from '../print/pdf'
+import { SELECTIONS, selectionCount, selectionIds } from '../SelectMenu'
 import { PRINT_MAX, printUrl } from './ExperimentsPrint'
 import Modal from './Modal'
 
@@ -438,6 +440,11 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
   const [deleteOpen, setDeleteOpen] = useState(false)
   const deleteRef = useClosingMenu(deleteOpen, setDeleteOpen)
   const assignRef = useClosingMenu(assignOpen, setAssignOpen)
+  const [selectOpen, setSelectOpen] = useState(false)
+  const selectRef = useClosingMenu(selectOpen, setSelectOpen)
+  const [printOpen, setPrintOpen] = useState(false)
+  const printRef = useClosingMenu(printOpen, setPrintOpen)
+  const [pdfBusy, setPdfBusy] = useState(false)
   const { can, user, role } = useElnAuth()
   const size = elnSettingsOf({ eln_settings: user?.preferences?.eln_settings as Record<string, number> | undefined }).dashboard_size
   const navigate = useNavigate()
@@ -467,6 +474,16 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
 
   const subtitle = notebookInfo?.name && notebookInfo.name !== notebook ? notebookInfo.name : null
   const chosen = items.filter((exp) => selected.has(exp.id))
+  const isMine = (exp: ExperimentSummary) => !!user && (exp.owner === user.id || exp.created_by_user_id === user.id)
+  // printouts and PDFs go oldest first, like a paper lab book
+  const oldestFirst = (list: ExperimentSummary[]) => [...list].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })).map((exp) => exp.id)
+  function serverPdf(kind: 'experiments' | 'notebooks', ids: string[]) {
+    setPdfBusy(true)
+    setError(null)
+    downloadPdf(kind, ids)
+      .catch((err) => setError(`PDF not made: ${messageOf(err)}`))
+      .finally(() => setPdfBusy(false))
+  }
   const allChosen = items.length > 0 && chosen.length === items.length
   const exportList = chosen.length ? chosen : items // Export: the selection, else everything shown
 
@@ -575,6 +592,26 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
                 onClick={() => setSelected(new Set())}>
                 Deselect All
               </button>
+              <div className="rich-menu-anchor" ref={selectRef}>
+                <button type="button" className="link-button" aria-haspopup="true" aria-expanded={selectOpen}
+                  title="Tick the experiments shown by status" onClick={() => setSelectOpen(!selectOpen)}>
+                  Select ▾
+                </button>
+                {selectOpen && (
+                  <div className="rich-menu" role="menu">
+                    {SELECTIONS.map((sel) => {
+                      const n = selectionCount(items, sel.id, isMine)
+                      return (
+                        <button key={sel.id} type="button" role="menuitem" className="rich-menu-item" disabled={!n}
+                          onClick={() => { setSelectOpen(false); setSelected(new Set(selectionIds(items, sel.id, isMine))) }}>
+                          {sel.dot && <span className={`status-dot status-dot-${sel.dot}`} aria-hidden="true" />} {sel.label}{' '}
+                          <span className="muted">({n})</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
               {chosen.length > 0 && <span className="muted">{chosen.length} selected</span>}
               {can('edit_eln') && (
                 <div className="rich-menu-anchor" ref={assignRef}>
@@ -594,11 +631,37 @@ export default function ElnDashboard({ notebook = '', notebookInfo = null, actio
                   )}
                 </div>
               )}
-              <button type="button" className="btn-secondary" disabled={!chosen.length}
-                title={chosen.length > PRINT_MAX ? `The first ${PRINT_MAX} are printed` : 'Print, or save as PDF from the print dialog'}
-                onClick={() => navigate(printUrl(chosen.map((exp) => exp.id)))}>
-                Generate PDF
-              </button>
+              <div className="split-button rich-menu-anchor" ref={printRef}>
+                <button type="button" className="btn-secondary" disabled={!chosen.length}
+                  title={chosen.length > PRINT_MAX ? `The first ${PRINT_MAX} are printed` : 'Print, or save as PDF from the print dialog'}
+                  onClick={() => navigate(printUrl(chosen.map((exp) => exp.id)))}>
+                  Generate PDF
+                </button>
+                <button type="button" className="btn-secondary split-button-toggle" aria-label="More print options" aria-haspopup="true"
+                  aria-expanded={printOpen} onClick={() => setPrintOpen(!printOpen)}>▾</button>
+                {printOpen && (
+                  <div className="rich-menu menu-end" role="menu">
+                    <button type="button" role="menuitem" className="rich-menu-item" disabled={!chosen.length}
+                      onClick={() => { setPrintOpen(false); navigate(printUrl(chosen.map((exp) => exp.id), 'short')) }}>
+                      Print, short (2 pages at most each)
+                    </button>
+                    <button type="button" role="menuitem" className="rich-menu-item" disabled={!chosen.length}
+                      onClick={() => { setPrintOpen(false); navigate(printUrl(chosen.map((exp) => exp.id), 'full')) }}>
+                      Print, full record
+                    </button>
+                    <button type="button" role="menuitem" className="rich-menu-item" disabled={!chosen.length || pdfBusy}
+                      onClick={() => { setPrintOpen(false); serverPdf('experiments', oldestFirst(chosen)) }}>
+                      Download PDF of the selected (full record)
+                    </button>
+                    {notebookInfo && (
+                      <button type="button" role="menuitem" className="rich-menu-item" disabled={pdfBusy}
+                        onClick={() => { setPrintOpen(false); serverPdf('notebooks', [String(notebookInfo.id)]) }}>
+                        Download the whole lab book {notebook} as PDF
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
               {can('edit_eln') && (
                 <div className="rich-menu-anchor" ref={deleteRef}>
                   <button type="button" className="btn-danger" aria-haspopup="true" aria-expanded={deleteOpen}

@@ -3,7 +3,6 @@
 
 import pytest
 
-from apps.chemistry.models import ComputeJob
 from apps.eln.models import Attachment, Experiment, Notebook
 from apps.notifications.models import Notification
 from apps.projects import integration, kinds
@@ -91,26 +90,22 @@ def test_no_lab_book_no_acceptance(api, world):
     assert not Task.objects.filter(idea_id=iid).exists()
 
 
-def test_computational_idea_is_a_draft_until_launched(api, world, monkeypatch):
+def test_computational_idea_starts_in_the_studio_at_once(
+    api, world, monkeypatch, django_capture_on_commit_callbacks
+):
     from apps.chemistry import compute
 
     started = []
     monkeypatch.setattr(compute, "dispatch", lambda job: started.append(job.pk))
     p = world["people"]
-    iid, res = _accepted(
-        api, world, p["postdoc"], kind="computational", smiles="CCO", compute_kind="xtb_opt"
-    )
+    with django_capture_on_commit_callbacks(execute=True):
+        iid, res = _accepted(
+            api, world, p["postdoc"], kind="computational", smiles="CCO", compute_kind="xtb_opt"
+        )
     assert res.status_code == 200, res.json()
     task = Task.objects.get(idea_id=iid)
-    assert task.compute_draft == {"kind": "xtb_opt", "smiles": "CCO", "title": task.title}
-    assert task.compute_job is None and not started  # nothing runs on its own
-    # the student may not start the PostDoc's calculation
-    api.force_authenticate(p["student"])
-    assert api.post(f"/api/organizer/tasks/{task.id}/launch/").status_code == 403
-    api.force_authenticate(p["postdoc"])
-    res = api.post(f"/api/organizer/tasks/{task.id}/launch/")
-    assert res.status_code == 200, res.json()
-    job = ComputeJob.objects.get(pk=res.json()["compute_job"])
+    job = task.compute_job
+    assert job is not None and started == [job.pk]  # in the worker's Studio, running
     assert job.user == p["postdoc"] and job.kind == "xtb_opt" and job.input_xyz.startswith("9\n")
     assert Idea.objects.get(pk=iid).status == "in_progress"
     assert api.post(f"/api/organizer/tasks/{task.id}/launch/").status_code == 400  # only once
@@ -119,6 +114,23 @@ def test_computational_idea_is_a_draft_until_launched(api, world, monkeypatch):
     idea = Idea.objects.get(pk=iid)
     assert idea.status == "done" and "-11.390000 Eh" in idea.outcome
     assert Task.objects.get(pk=task.pk).status == "done"
+
+
+def test_calculation_without_a_structure_waits_as_a_draft(api, world, monkeypatch):
+    from apps.chemistry import compute
+
+    monkeypatch.setattr(compute, "dispatch", lambda job: None)
+    p = world["people"]
+    iid, res = _accepted(api, world, p["postdoc"], kind="computational")
+    assert res.status_code == 200, res.json()
+    task = Task.objects.get(idea_id=iid)
+    assert task.compute_job is None and task.compute_draft["smiles"] == ""
+    # the student may not start the PostDoc's calculation; without a structure it cannot run
+    api.force_authenticate(p["student"])
+    assert api.post(f"/api/organizer/tasks/{task.id}/launch/").status_code == 403
+    api.force_authenticate(p["postdoc"])
+    res = api.post(f"/api/organizer/tasks/{task.id}/launch/")
+    assert res.status_code == 400 and "structure" in res.json()["detail"]
 
 
 def test_characterisation_request_closes_on_the_matching_file(api, world):

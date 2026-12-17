@@ -14,7 +14,9 @@ each person's role. The design and the decisions behind it are in
 | | PI | PostDoc / PhD | Student | Technician | IT technician |
 |---|---|---|---|---|---|
 | Projects of the group | all, and changes them | all (read) | only theirs | | |
-| Write in a project (ideas, tasks, compounds…) | ✓ | where the PI assigned them | their tasks, their proposals | | |
+| Propose and discuss ideas | ✓ | ✓ (every project they see) | in their projects | | |
+| Approve ideas | ✓ | where the PI assigned them | | | |
+| Write in a project (tasks, compounds…) | ✓ | where the PI assigned them | their tasks | | |
 | Give work to | anyone on the project | themselves and the students of their projects | nobody (they propose) | | |
 | First page | overview of every open project | their day, projects, ideas, characterisation queue | their day, tasks, training | inventory | people |
 
@@ -67,29 +69,41 @@ The **Ideas** tab and the **Ideas** page are a board with three columns:
 - accepted and in progress;
 - done, failed, parked or rejected.
 
+The board is open: **everyone who sees the project proposes ideas there and reads all of
+them**, and can join the discussion.
+
 An idea has:
-- a kind: synthesis, computational, characterisation, analysis, literature or other;
+- a kind: synthesis, screening, computational, characterisation, analysis, literature or other;
 - a text;
 - optionally a structure (drawn or SMILES), DOIs, a priority and a due date.
 
-**Work goes down, proposals go up.**
-- You can hand an idea, as work, only to someone you may give work to.
-- Anyone can send a proposal upward.
-- Whoever could give the work decides on it: Accept, Park, or Reject. Reject needs a reason.
+**Who approves.** The PI, and the PostDocs and PhDs who work on the project, approve an idea,
+park it, or turn it down (with a reason). Students propose. An idea proposed to the project
+without naming anyone is announced to the people who approve ideas there.
+- **Approving makes it a task at once.** The approver chooses who does it: the person who
+  proposed it, themselves, or someone they may give work to.
+- You can also hand an idea down as work, only to someone you may give work to; that person
+  can then accept it.
 - Rejected and failed ideas stay on the board, with their reason or outcome.
 - The first comment on a new idea opens the discussion.
 - The people involved are notified at each step.
 
-**When an idea is accepted**, CheMTlab creates what it stands for:
-- **synthesis**: a *planned* experiment in the lab book of whoever does it, with the structure,
+**When an idea is approved**, CheMTlab creates what it stands for:
+- **synthesis**: a *draft* experiment in the lab book of whoever does it, with the structure,
   the references and the template if one was chosen. The safety check runs on it.
-- **computational**: a calculation ready in the studio. It starts only when you press
-  **Start calculation**.
+- **screening**: a screening campaign being designed, for whoever does it, from the reaction
+  chosen in the idea.
+- **computational**: a calculation in the Studio of whoever does it. With a structure it starts
+  at once; without one it waits on the task as a draft.
 - **characterisation**: a request in the characterisation queue.
 - **always**: a task, with the usual duration of its kind.
 
-The idea then follows what it created: it goes to in progress when the experiment starts, and to
-done or failed with its result (yield, energy, file) when it ends.
+The idea then follows what it created. It goes to in progress when the experiment, campaign or
+calculation starts. It goes to done or failed, with its result (yield, runs, energy, file), when
+that ends.
+
+The experiment page and the campaign page show the project task they belong to, with a link back
+to the task or the idea.
 
 ## Tasks and Daily work
 Tasks are added in the project's **Tasks** tab.
@@ -97,6 +111,10 @@ Tasks are added in the project's **Tasks** tab.
   purification), and gives the usual duration. Kinds and durations are under
   **Daily work → ⚙**: the PI sets the group's, and anyone can add their own.
 - A task can wait for others: **After**.
+- **A Synthesis, Screening or Computation task opens its own object**, as an approved idea does:
+  a draft experiment in the lab book, a screening campaign, or a calculation in the Studio,
+  from the **Structure** given with the task. Untick the box to add only the task; the task
+  then offers to open it later.
 - ★ marks a task that must be done today.
 
 **Daily work** plans your day from the tasks of all your projects:
@@ -119,8 +137,8 @@ Daily work is on the phone too: from Home, or with the PWA's *Daily work* shortc
 
 ## Compounds, characterisation and the SI
 **Compounds** is the project's register:
-- **Add products from experiments** puts each product of the project's experiments in it, once
-  per structure.
+- Each product of the project's experiments joins it as soon as it is saved in the lab book, once
+  per structure. **Add products from experiments** catches up on products saved before.
 - Number the compounds as in the paper (1, 2a…) and move them up or down. **Renumber** numbers
   them 1, 2, 3… in the order shown.
 - Say whether each compound is new or known.
@@ -140,10 +158,22 @@ Journals change their rules, so check before submitting. For each compound the c
 - spectra without a linked file;
 - warnings when the ¹H integrations or ¹³C signals do not match the formula.
 
+**From the lab book to the register.** The register reads the characterisation of each product
+in the lab book, so data are typed once. Attaching a data file to an experiment does more:
+- CheMTlab recognises the technique: from the file itself for NMR (a JCAMP-DX file or a zipped
+  Bruker folder), otherwise from the file name (`AB-12_13C.jdx`, `…_HRMS.pdf`).
+- It links the file to the product's characterisation, with the spectrometer frequency and the
+  solvent of an NMR spectrum.
+- The product is the only one of the experiment. With several products, it is the one an open
+  request points at, or the one whose compound number is in the file name.
+- It never overwrites a file or a value already chosen, and never touches a signed experiment.
+
 **Request data** asks for techniques on a compound. Each request becomes a task for whoever
-measures it and appears in their **Characterisation** queue. A request closes itself when the
-instrument agent sends a file named with the experiment code and the technique, for example
-`AB-12_13C.jdx`. When the file name is not clear, the request waits for **Confirm file**.
+measures it and appears in their **Characterisation** queue. A request closes itself when:
+- a matching file is attached (from the instrument agent or by hand);
+- or the data for that technique are written in the product's characterisation.
+
+When a file name is not clear, the request waits for **Confirm file**.
 
 **SI** compiles the Supporting Information:
 - general information (your text, plus the NMR frequencies and solvents taken from the data);
@@ -160,12 +190,15 @@ It exports to **Word** (with the spectra drawn from their data files), **LaTeX**
   and the best yield.
 - **Scope**: the substrate table with yield, ee, dr and status. An empty entry becomes a task or
   an idea in one click.
-- **Literature**: DOIs and titles, to read / read / key. Nothing is looked up online.
+- **Literature**: papers to read / read / key. When the administrator has turned on external
+  lookups (`CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS`), pasting a DOI fills in the title, authors,
+  journal and year from Crossref; only the DOI is sent. Otherwise DOIs are links and the rest is
+  typed in.
 - **Milestones & samples**:
   - The PI's milestones. A *manuscript* milestone shows how ready the SI data are.
   - Samples sent to collaborators (X-ray, biology, external measurements), with a reminder in
     your daily e-mail.
-- **Supervised students**: a student with a supervisor cannot start a planned experiment until
+- **Supervised students**: a student with a supervisor cannot start a draft experiment until
   the supervisor (or the PI) approves the procedure. Supervisors see *Procedures to approve*
   on their Home.
 - **Training & safety**: the PI's checklist for new people. Students tick what they have done,

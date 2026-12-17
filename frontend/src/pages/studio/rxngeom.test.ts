@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formula, type Mol, pairChanges, placeForPairs, RADII, splitPieces, type Vec } from './rxngeom'
+import { formula, type Mol, pairChanges, pairKey, placeForPairs, RADII, splitPieces, toggleSwitch, type Vec, withSwitches } from './rxngeom'
 
 const carbene: Mol = { sym: ['C', 'Cl', 'Cl'], pos: [[0, 0, 0], [1.3, 1.0, 0], [-1.3, 1.0, 0]], charge: 0, mult: 1, label: '' }
 const ethene: Mol = { sym: ['C', 'C', 'H', 'H', 'H', 'H'], pos: [[0, 0, 0], [1.33, 0, 0], [-0.55, 0.93, 0], [-0.55, -0.93, 0], [1.88, 0.93, 0], [1.88, -0.93, 0]], charge: 0, mult: 1, label: '' }
@@ -56,5 +56,24 @@ describe('pieces to move one by one', () => {
     const two = { sym: [...water.sym, ...water.sym], pos: [...water.pos, ...water.pos.map((p) => [p[0] + 4, p[1], p[2]] as Vec)] }
     expect(splitPieces([{ name: '', mol: two }]).map((p) => p.label)).toEqual(['H2O (1)', 'H2O (2)'])
     expect(formula(['H', 'C', 'Cl', 'C', 'H'])).toBe('C2H2Cl')
+  })
+})
+
+describe('switching a picked bond between forming and breaking', () => {
+  it('scans a switched bond the other way, whichever atom was tapped first', () => {
+    // C–Cl bonded (1.8 Å, would break) and C···O apart (3 Å, would form)
+    const sym = ['C', 'Cl', 'O']
+    const pos: Vec[] = [[0, 0, 0], [1.8, 0, 0], [-3, 0, 0]]
+    const pairs: [number, number][] = [[0, 1], [2, 0]]
+    const auto = pairChanges(sym, pos, pairs, RADII)
+    expect(auto.map((c) => c.breaking)).toEqual([true, false])
+    const sw = toggleSwitch([], [1, 0])
+    expect(sw).toEqual([pairKey([0, 1])])
+    const ch = withSwitches(auto, sym, pairs, sw, RADII)
+    expect(ch[0]).toMatchObject({ breaking: false, switched: true, target: +(1.05 * (RADII.C + RADII.Cl)).toFixed(2) })
+    expect(ch[1]).toMatchObject({ breaking: false, switched: false })
+    const both = withSwitches(auto, sym, pairs, toggleSwitch(sw, [2, 0]), RADII)
+    expect(both[1]).toMatchObject({ breaking: true, target: 4.6 })
+    expect(toggleSwitch(sw, [0, 1])).toEqual([])
   })
 })

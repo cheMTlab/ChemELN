@@ -26,7 +26,7 @@ export default function DftInput({ xyz, charge, mult, title, task = 'optfreq', s
   const text = dftInput(o, xyz, q, m, title)
   const warnings = dftWarnings(o, xyz, q, m)
   const ext = o.program === 'orca' ? 'inp' : 'gjf'
-  const name = `${(title || 'structure').replace(/\W+/g, '_').slice(0, 40)}-${o.task}.${ext}`
+  const name = `${(title || 'structure').replace(/[^\w-]+/g, '_').slice(0, 48)}-${o.task}.${ext}`
   const disp = dispersionFor(o.program, o.method)
   return (
     <Stack gap="xs">

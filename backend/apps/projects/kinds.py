@@ -1,5 +1,5 @@
 """Kinds of work and their usual duration, ported from Lab Organizer (`DEF_KINDS`,
-`guessKind`). "Computation" is new: Lab Organizer had no calculations."""
+`guessKind`). "Computation" and "Screening" are new: Lab Organizer had neither."""
 
 from __future__ import annotations
 
@@ -16,6 +16,13 @@ DEFAULT_KINDS = [
         "stir, protect, deprotect, reduc, oxidi, alkylat, cycliz",
         True,
         60,
+    ),
+    (
+        "Screening",
+        4,
+        "screen, hte, high-throughput, high throughput, doe, design of experiments, conditions",
+        True,
+        90,
     ),
     (
         "Computation",
@@ -57,6 +64,7 @@ DEFAULT_KINDS = [
 # what an accepted idea of each kind becomes
 IDEA_KIND = {
     "synthesis": "Synthesis",
+    "screening": "Screening",
     "computational": "Computation",
     "characterisation": "Characterization",
     "literature": "Reading",
@@ -115,3 +123,12 @@ def guess_kind(title: str, kinds: list[ActivityKind]) -> ActivityKind | None:
 
 def kind_named(kinds: list[ActivityKind], name: str) -> ActivityKind | None:
     return next((k for k in kinds if k.name.lower() == name.lower()), None)
+
+
+# what a task of these kinds opens elsewhere in CheMTlab (by the kind's name)
+LINKED = {"synthesis": "experiment", "screening": "campaign", "computation": "calculation"}
+
+
+def linked_to(kind: ActivityKind | None) -> str:
+    """'experiment', 'campaign', 'calculation' or '' for a task of this kind."""
+    return LINKED.get((kind.name if kind else "").strip().lower(), "")

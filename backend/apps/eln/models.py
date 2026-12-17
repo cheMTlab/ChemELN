@@ -10,7 +10,7 @@ import hashlib
 import re
 
 from django.conf import settings
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.db.models.functions import Lower, Upper
 from simple_history.models import HistoricalRecords
 
@@ -285,16 +285,26 @@ class Experiment(BaseModel):
         return self.witnessed_at is not None
 
     def save(self, *args, **kwargs):
-        if not self.code:
-            nb = self.notebook if self.notebook_id else None
+        if self.project_id and not self.project_name:
+            self.project_name = self.project.name[:200]
+        if self.code:
+            return super().save(*args, **kwargs)
+        # Two entries created at the same moment can be given the same next number: the
+        # second one then takes the number after (instead of failing with a server error).
+        nb = self.notebook if self.notebook_id else None
+        for attempt in range(5):
             self.code = (
                 next_experiment_code(nb)
                 if nb
                 else next_code_for_prefix(self.owner.initials or self.owner.notebook_prefix())
             )
-        if self.project_id and not self.project_name:
-            self.project_name = self.project.name[:200]
-        super().save(*args, **kwargs)
+            try:
+                with transaction.atomic():
+                    return super().save(*args, **kwargs)
+            except IntegrityError:
+                clash = Experiment.objects.filter(code=self.code).exclude(pk=self.pk).exists()
+                if attempt == 4 or not clash:
+                    raise
 
 
 def code_number(prefix: str, code: str) -> int | None:

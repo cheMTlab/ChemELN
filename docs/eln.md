@@ -4,7 +4,7 @@
 **Projects** group the **experiments** of a research group. Each experiment gets a notebook code made of the author's initials and a number (`AB-42`, no leading zeros). The code goes on labels, sample vials and the products the experiment creates.
 
 ## A synthesis, step by step
-1. **New experiment.** Pick the group and project. Optionally start from a **template** (for example "Fischer esterification") that pre-fills the procedure and reagent rows.
+1. **New experiment** opens the new page straight away as a **draft** in your lab book, with the next code (`AB-012`). Name it on the page and fill in Goal, Project and Type in the fields under the title. A draft's code floats: when a draft is deleted the later drafts move down a number, and an experiment takes its final number when it leaves Draft.
 2. **Draw the reaction** in the structure editor, or paste a reaction SMILES (`A.B>>C`). Reactants and products become rows of the stoichiometry table, with molar masses calculated by RDKit.
 3. **Set the scale** on the limiting reagent by entering its mass, volume or mmol. The first starting material (or the one carried over from the previous step) is marked *limiting*; choose **make limiting** on another starting material to change it. For every other row, type whatever you know: **equivalents, mmol, mass or volume**. CheMTlab works out the rest from molar mass, density, purity and molarity:
    - typing equivalents fills in mmol, mass and volume;
@@ -45,6 +45,8 @@ Under the title, give the experiment a **reaction type** (Suzuki coupling, reduc
 - **Hover** over an experiment code anywhere (lists, lab books, screening runs) to see its scheme, yield, conditions and rating without opening it. Hover over a screening campaign to see its runs, ranked by the first response, with the best result highlighted.
 - **Filters** in the lab notebook: reaction type, minimum outcome rating, and a **substructure** search (SMILES or SMARTS) that looks anywhere in a reaction, only in products, or only in starting materials and reagents. For example, `c1ccccc1-c1ccccc1` in a product finds every biaryl you made.
 - Tick up to six experiments and press **Compare side by side**. Conditions, every reagent with its equivalents and amount, yields, ratings, characterisation and observations line up in columns. Rows that differ are highlighted, and the best yield is marked.
+- On the lab-book dashboard, **Select ▾** ticks the experiments shown by what they are: drafts, in progress, finished (completed or discarded), completed, discarded, did not work, signed, to sign, rated, mine, my drafts. Manual ticks work on top. **Delete ▾ → Delete the selected drafts / Delete all the drafts** deletes drafts only; experiments that left Draft keep their code and are part of the record.
+- **Status dots** show where each experiment stands: grey draft, blue in progress, green completed (orange in Compare when it did not work), red discarded. In Compare a green dot with a tick means signed. An experiment can be signed only once it is Completed or Discarded.
 - Press **Ctrl/Cmd + K** anywhere to jump to an experiment code, a bottle (name, CAS or barcode), a screening campaign, a lab tool or any page.
 
 ## Multi-step sequences
@@ -90,6 +92,12 @@ Every product, intermediates included, has a characterisation panel. Values are 
 Each technique can be **linked to an uploaded data file**; spectra open in the viewer from there.
 
 Under the fields, a **Supporting Information paragraph** is written in journal style as you type. For example: *Ethyl benzoate (3): Colourless oil (705 mg, 4.69 mmol, 94%). Rf = 0.45 (hexane/EtOAc 4:1). ¹H NMR (400 MHz, CDCl₃) δ … HRMS (ESI) m/z: [M + H]⁺ calcd for C₉H₁₁O₂ 151.0754; found 151.0756.* **Copy** puts it on the clipboard with superscripts, subscripts and italics, ready for Word. **Copy SI text for all products** does the same for every product of the experiment, in order, with compound numbers.
+
+## Printing and PDF
+- On an experiment, **Print / PDF** prints the page as it is. Its **▾** menu offers **Print, short** (two pages at most: header, scheme, the tables, procedure, products and yield; notes, reference, images and files are left out and very long texts are cut) and **Print, full record** (also notes, reference, analyses, images, attached files and signatures with their content hash).
+- Only the experiment goes on paper: the menus, side bar, drawers and pop-ups of the app are never printed. Choose *Save as PDF* in the print dialog to keep a file of either version.
+- **▾ → Download PDF (full record)** makes the full record as a PDF on the server, the same for everyone whatever the browser: header with status and outcome, scheme, reactants, solvents and conditions per step, procedure, notes, products with codes, yields and characterisation, screening variants, analyses, files with their SHA-256, comments and signatures with their hashes.
+- **Several experiments at once**: tick them (or use **Select ▾**) on the lab-book dashboard, then **Generate PDF** (print) or its **▾**: Print short, Print full record, Download PDF of the selected. With a lab book open, **Download the whole lab book as PDF** adds a cover page (title, prefix, owner, group, number of entries) before its entries, oldest first. You only get the entries you are allowed to read.
 
 ## FAIR export (RO-Crate)
 **Export RO-Crate** downloads a zip that contains:

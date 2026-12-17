@@ -147,7 +147,7 @@ def _run_low(args, **kw):
     if getattr(_S1, "on", False) and args and Path(str(args[0])).stem.lower() == "xtb":
         from . import excited_s1
 
-        return excited_s1.run(list(args), kw)
+        return excited_s1.run(list(args), kw, getattr(_S1, "state", "S1"))
     if os.name == "nt":
         kw.setdefault("creationflags", 0x00004000)  # BELOW_NORMAL_PRIORITY_CLASS
     else:
@@ -281,9 +281,19 @@ def held_lines(o: dict) -> str:
     """Bonds held at their starting length through a scan (TS finder "hold these bonds": a
     side reaction the first search ran into), after the scanned ones so the scan keeps its
     numbers."""
+    held = list(o.get("hold_bonds") or [])
+    # bonds an earlier step made or broke (a next step from an intermediate) stay as they are
+    picked = (
+        {tuple(sorted(p)) for (p, _a, _b) in scan_pairs(o)}
+        if o.get("scan_start") is not None
+        else set()
+    )
+    for h in o.get("keep_bonds") or []:
+        if tuple(sorted(h["atoms"])) not in picked | {tuple(sorted(x["atoms"])) for x in held}:
+            held.append(h)
     return "".join(
         f" distance: {h['atoms'][0] + 1},{h['atoms'][1] + 1},{float(h['value']):.4f}\n"
-        for h in o.get("hold_bonds") or []
+        for h in held
     )
 
 
@@ -417,6 +427,9 @@ def _args(job) -> list[str]:
     solv = ["--alpb", str(o["solvent"])] if o.get("solvent") else []
     nprocs = str(max(1, min(int(o.get("nprocs", 4)), (os.cpu_count() or 4) // MAX_PARALLEL)))
     spin = ["--tblite", "--spinpol"] if o.get("spinpol") else []
+    # Fermi smearing (K): an open-shell singlet (a biradical, an S0/T1 crossing) as a closed
+    # shell with fractional occupations, so its SCF does not oscillate
+    etemp = ["--etemp", str(int(o["etemp"]))] if o.get("etemp") else []
     if job.kind in XTB_KINDS:
         level = o.get("level", "tight")
         if level not in ("crude", "sloppy", "loose", "normal", "tight", "vtight", "extreme"):
@@ -446,6 +459,7 @@ def _args(job) -> list[str]:
             nprocs,
             *solv,
             *spin,
+            *etemp,
         ]
     ewin = str(float(o.get("ewin", 6.0)))
     return [
@@ -1150,7 +1164,7 @@ def _run_ts_optimisation(job, work: Path) -> None:
         )
         if proc.returncode != 0:
             raise RuntimeError(f"xtb failed during the TS search: {proc.stdout[-300:]}")
-        if not gentle and SCF_NOTE in proc.stdout:
+        if not gentle and SCF_NOTE in proc.stdout and "--etemp" not in base:
             gentle.extend(SCF_RESCUE)
         return proc.stdout
 
@@ -1268,7 +1282,9 @@ def _read_ensemble(path: Path, limit: int = 50) -> list[dict]:
     return out[:limit]
 
 
-STEREO_ROLES_SKIPPED = {"ts", "ts_rejected", "scan", "irc_plus", "irc_minus", "complex", "pc", "rc"}
+STEREO_ROLES_SKIPPED = {
+    "ts", "ts_rejected", "scan", "irc_plus", "irc_minus", "complex", "pc", "rc", "mecp",
+}  # fmt: skip
 
 
 def _stereo_check(job) -> None:
@@ -1333,11 +1349,18 @@ def run_job(job_id) -> None:
         return
     job.status, job.started_at = "running", timezone.now()
     job.save(update_fields=["status", "started_at"])
-    _S1.on = (job.options or {}).get("state") == "S1"
+    # "S1"; "T1" and "S0" at the same level give adiabatic energies (excited_opt)
+    _S1.state = (job.options or {}).get("state") or ""
+    _S1.on = _S1.state in ("S1", "T1", "S0")
     _job.id = str(job.id)
     work = Path(tempfile.mkdtemp(prefix=f"chemtlab-{job.kind}-"))
     try:
         (work / "input.xyz").write_text(job.input_xyz, encoding="utf-8")
+        if job.kind == "xtb_opt" and (job.options or {}).get("mecp"):
+            from . import mecp  # the S0/T1 crossing, with xtb gradients on both surfaces
+
+            mecp.run(job, work)
+            return
         if job.kind in ("xtb_sp", "xtb_opt") and _run_registered(job, work):
             return
         if job.kind == "xtb_ts":

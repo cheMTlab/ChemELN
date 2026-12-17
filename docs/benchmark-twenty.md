@@ -335,6 +335,27 @@ What changed:
 
 Still failing, as before: the barrierless additions (no TS at xTB), the GFN1 XAT searches where the product is an intermediate, and E2 at GFN1.
 
+## Photochemical ring closures, two steps (13 December 2026)
+The photo [2+2] and Paternò–Büchi reactions run in two steps: the first bond forms on T₁ (set 4 above), then the 1,4-biradical closes the ring on S₀ after intersystem crossing. Only the first step was graded above. Here the closure was run as a user would start it from the first step's product, on the code before (origin/develop) and after this change. Before, the closure ran as a singlet with nothing held, as in the failed user run. After, it ran as the page now proposes: singlet, 1000 K electronic temperature, the first bond held. GFN2-xTB, gas phase.
+
+The four T₁ [2+2] cases come from their own first step. The Paternò–Büchi first step (acetone + ethylene, C–O) breaks the C=O during the T₁ scan in both versions, so it gives no biradical. The two Paternò–Büchi closures therefore start from the 1,4-biradical built and optimised on T₁: acetone + ethylene, and benzaldehyde + cyclohexene (the failed user run).
+
+| closure from the 1,4-biradical | before: ring | before: first bond kept | after: ring | after: first bond kept |
+|---|---|---|---|---|
+| acrolein + ethylene | no | no | no (H shift, see below); yes with the bonds held | yes |
+| cyclopentenone + ethylene | no | no | yes | yes |
+| cyclohexenone + ethylene | no | no | yes | yes |
+| ethylene + ethylene | no | no | yes | yes |
+| Paternò–Büchi acetone + ethylene | no | no | yes (oxetane) | yes |
+| Paternò–Büchi benzaldehyde + cyclohexene | no | no | yes (oxetane) | yes |
+| **total** | **0 of 6** | **0 of 6** | **5 of 6 (6 of 6 held)** | **6 of 6** |
+
+- **Before**, every closure undid the first step: optimised freely as a closed-shell singlet, the biradical falls back to the two molecules, so the "product" and the "TS" belong to another reaction. With **Search again with these bonds held** (one more search by hand), 3 of the 4 T₁ [2+2] rings closed.
+- **After**, the start and the product are held where they would otherwise fall apart, and the first bond stays made. In the acrolein biradical the closure scan instead moves the aldehyde H to the radical carbon (disproportionation to a ketene, about 70 kcal/mol downhill at this level). This is flagged as "other bonds changed", and the search with those bonds held closes the ring.
+- **Barriers are not reliable here.** Each closure has a TS with one imaginary mode, but the start is a held structure (the singlet biradical is not a minimum at this level), so the barriers (−45 to +58 kcal/mol) mean little. The acetone oxetane TS has only a soft mode (57i cm⁻¹) and is shown with the warning. Read these closures as "the ring forms from the biradical", not as rates.
+- **The S₀/T₁ crossing** converged from both Paternò–Büchi biradicals (gap 0.002 kcal/mol or less, in 72 and 120 steps, S₀ at 1000 K). The singlet optimised from the crossing falls apart to the carbonyl compound and the alkene. That is the known competing cleavage of these biradicals, and it is why the closure must hold the first bond.
+- Still not fixed: the Paternò–Büchi **first step** from acetone + ethylene on T₁ (the scan breaks the C=O at 2.7 Å).
+
 ## Plans: fewer failed TS searches, and a better site
 
 How the TS finder works today:

@@ -1068,6 +1068,35 @@ def _check_method(kind: str, opts: dict) -> None:
         raise ValidationError({"method": str(e)}) from e
 
 
+STATE_KINDS = ("xtb_opt", "xtb_sp", "xtb_hess")
+
+
+def _excited_step(kind: str, st: dict, opts: dict) -> None:
+    """A step on S1 or T1 ("state" in its options), set up in place: S1 needs excited-state
+    g-xTB (ΔSCF); T1 runs with it too when installed (same level as S1), else with GFN2-xTB as
+    the spin-polarised triplet."""
+    state = st.get("state")
+    if not state:
+        return
+    if state not in ("S1", "T1") or kind not in STATE_KINDS:
+        raise ValidationError(
+            {"steps": "An excited state (S₁ or T₁) applies to optimisations, single points and "
+             "opt + freq."}
+        )  # fmt: skip
+    if int(opts.get("multiplicity", 1) or 1) != 1 and "multiplicity" not in st:
+        raise ValidationError({"steps": "S₁ and T₁ start from a closed-shell (singlet) molecule."})
+    if gxtb.available():
+        st.update(method="gfn2", multiplicity=1 if state == "S1" else 3)
+        return
+    if state == "S1":
+        raise ValidationError(
+            {"steps": "S₁ needs excited-state g-xTB (xtb_ST-gxtb), which is not installed on "
+             "this server."}
+        )  # fmt: skip
+    st.pop("state")
+    st.update(method="gfn2", multiplicity=3, spinpol=True)
+
+
 class StepSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=WORKFLOW_KINDS)
     options = serializers.DictField(required=False, default=dict)
@@ -1131,6 +1160,7 @@ def create_workflow(request):
     for st in d["steps"]:
         if st["kind"] == "xtb_scan":
             check_scan(st["options"], n_atoms)
+        _excited_step(st["kind"], st["options"], opts)
         _check_method(st["kind"], {**opts, **st["options"]})
         rule = st["start_from"]
         if rule.startswith("step:") and not rule.split(":", 1)[1].isdigit():
@@ -1179,6 +1209,10 @@ class ComputeJobSerializer(serializers.ModelSerializer):
     )
     # what it is, formula, atoms, charge, date: to tell geometries apart in every picker
     label = serializers.SerializerMethodField()
+    # the code everywhere it is shown, with the owner's initials (NM-3-TS1); short_code is the
+    # stored one without them (3-TS1)
+    code = serializers.CharField(source="full_code", read_only=True)
+    short_code = serializers.CharField(source="code", read_only=True)
 
     class Meta:
         model = ComputeJob
@@ -1212,8 +1246,11 @@ class ComputeJobSerializer(serializers.ModelSerializer):
             "deleted_at",
             "calc_no",
             "code",
+            "short_code",
+            "initials",
         ]
         read_only_fields = [
+            "initials",
             "deleted_at",
             "calc_no",
             "code",
@@ -1406,6 +1443,12 @@ class ComputeJobViewSet(
         if self.action == "list" and self.request.query_params.get("full") not in ("1", "true"):
             qs = qs.defer("log", "files")  # ensemble is still read for n_frames
         exp = self.request.query_params.get("experiment")
+        code = self.request.query_params.get("code")
+        if code and self.action == "list":
+            # a calculation by its code, with the initials (NM-3-TS1) or without (3-TS1)
+            from .numbering import lookup
+
+            qs = lookup(qs, code)
         if self.action == "list" and self.request.query_params.get("geometry") in ("1", "true"):
             # every finished calculation with a structure to start from (pickers): not only
             # the newest page, and no scans or property-only jobs
@@ -1687,6 +1730,12 @@ class MechanismViewSet(viewsets.ModelViewSet):
                 {
                     "id": s.get("id"),
                     "label": s.get("label", ""),
+                    # the calculations behind this level, by their codes (NM-3-TS1)
+                    "codes": [
+                        jobs[str(tm["job"])].full_code
+                        for tm in s.get("terms", [])
+                        if str(tm["job"]) in jobs and jobs[str(tm["job"])].code
+                    ],
                     "kind": s.get("kind"),
                     "ok": ok and bool(s.get("terms")),
                     "electronic_only": electronic_only,
@@ -1892,8 +1941,9 @@ class FinderSerializer(serializers.Serializer):
         child=serializers.DictField(), required=False, default=list, max_length=3
     )
     # inversion: a pyramid turned inside out (three base atoms, then the top)
+    # mecp: no bonds, the S0/T1 crossing of a triplet molecule (T1 minimum → MECP → S0)
     approach = serializers.ChoiceField(
-        choices=["bond", "concerted", "dihedral", "inversion", "direct"]
+        choices=["bond", "concerted", "dihedral", "inversion", "direct", "mecp"]
     )
     # a TS guess with four atoms: followed as a rotation (default) or a pyramid's inversion
     coordinate_kind = serializers.ChoiceField(
@@ -1958,6 +2008,17 @@ class FinderSerializer(serializers.Serializer):
                                     max_length=2),
         required=False, default=list, max_length=12,
     )  # fmt: skip
+    # bonds an earlier step made or broke (the next step from an intermediate): held through
+    # the scan, and held in the ends if a free optimisation would undo them
+    keep_bonds = serializers.ListField(
+        child=serializers.ListField(child=serializers.IntegerField(min_value=0), min_length=2,
+                                    max_length=2),
+        required=False, default=list, max_length=12,
+    )  # fmt: skip
+    # Fermi smearing (K) for every calculation of the search: a singlet biradical (after an
+    # S0/T1 crossing) as a closed shell with fractional occupations; for "mecp", the S0 surface's
+    etemp = serializers.IntegerField(required=False, allow_null=True, min_value=300,
+                                     max_value=5000)  # fmt: skip
 
 
 def held_bonds(xyz: str, pairs: list[list[int]]) -> list[dict]:
@@ -1973,6 +2034,93 @@ def held_bonds(xyz: str, pairs: list[list[int]]) -> list[dict]:
             raise ValidationError({"hold_bonds": "A held bond needs two different atoms."})
         out.append({"atoms": [int(a), int(b)], "value": round(math.dist(pos[a], pos[b]), 3)})
     return out
+
+
+def _picked(pair, d) -> bool:
+    """A bond the search scans (a kept bond the user picks again is not held)."""
+    picked = [list(p.get("atoms") or []) for p in d["pairs"]] + [d["atoms"], d["atoms2"]]
+    picked += [list(b) for b in d["bonds"]]
+    return sorted(pair) in [sorted(p) for p in picked if len(p) == 2]
+
+
+def _start_mecp_search(request, d, xyz: str, n: int, held_atoms) -> Response:
+    """The S0/T1 crossing of a triplet molecule: its T1 minimum (opt + freq), the MECP from
+    there (xtb gradients on both surfaces), and the S0 structure it relaxes to (opt + freq)."""
+    import uuid
+
+    if d["multiplicity"] != 3:
+        raise ValidationError(
+            {"multiplicity": "The S0/T1 crossing starts from the triplet: multiplicity 3."}
+        )
+    if d["reactants"]:
+        raise ValidationError({"approach": "The crossing is searched for one molecule."})
+    if d["state"]:
+        raise ValidationError({"state": "The crossing is between S0 and T1."})
+    finder = str(uuid.uuid4())
+    etemp = int(d.get("etemp") or 300)
+    base = {
+        "method": d["method"],
+        "solvent": d["solvent"] or None,
+        "nprocs": 4,
+        "charge": d["charge"],
+        "multiplicity": 3,
+        "spinpol": True,
+        "finder": finder,
+        "reaction": finder,
+        "reaction_title": d["title"] or "S0/T1 crossing",
+        "depth": d["depth"],
+    }
+    specs = []
+    copied = None
+    if d.get("start_job"):
+        from . import finder_ends
+
+        copied, _why = finder_ends.reuse_start(
+            d["start_job"], xyz, {**base, "bonds": []}, request.user, extra={"end_of": ""}
+        )
+    if copied is None:
+        specs.append(
+            {
+                "kind": "xtb_hess",
+                "xyz": xyz,
+                "options": {"role": "rc_opt", "end_of": "", "independent": True, "bonds": []},
+            }
+        )
+    specs += mecp_specs(
+        xyz if copied is None else copied.result_xyz, etemp, first=copied is not None
+    )
+    title = d["title"] or "S0/T1 crossing"
+    _wf, jobs = _chain(request.user, specs, title, "", base)
+    return Response({"finder": finder, "jobs": [str(j.id) for j in jobs], "note": ""}, status=201)
+
+
+def mecp_specs(xyz: str, etemp: int, first: bool = True) -> list[dict]:
+    """The crossing (from xyz when it comes first, else from the step before) and the S0
+    structure it relaxes to."""
+    head = {
+        "kind": "xtb_opt",
+        "options": {
+            "role": "mecp",
+            "mecp": True,
+            "etemp": etemp,
+            "multiplicity": 3,
+            "spinpol": True,
+        },  # fmt: skip
+    }
+    if first:
+        head["xyz"] = xyz
+        head["options"]["independent"] = True
+    s0 = {
+        "kind": "xtb_hess",
+        "options": {
+            "role": "mecp_s0",
+            "multiplicity": 1,
+            "spinpol": None,
+            "etemp": etemp if etemp != 300 else None,
+            "level": "tight",
+        },
+    }
+    return [head, s0]
 
 
 QUICK_STEPS = 12  # scan points of a quick search (a thorough one uses what the user set, 20)
@@ -2010,7 +2158,9 @@ def start_finder(request):
             raise ValidationError(
                 {"state": "S1 searches start from one molecule or complex, not two reactants."}
             )
-    held_atoms = [i for p in d["hold_bonds"] for i in p]
+    held_atoms = [i for p in d["hold_bonds"] + d["keep_bonds"] for i in p]
+    if approach == "mecp":
+        return _start_mecp_search(request, d, xyz, n, held_atoms)
     if any(not 0 <= i < n for i in atoms + d["atoms2"] + d["follow_atoms"] + held_atoms):
         raise ValidationError({"atoms": "Atoms outside the structure."})
     need = {"bond": 2, "concerted": 2, "dihedral": 4, "inversion": 4}
@@ -2062,6 +2212,12 @@ def start_finder(request):
         "on_bonded": d["on_bonded"],
         **({"follow_atoms": sorted(set(d["follow_atoms"]))} if d["follow_atoms"] else {}),
         **({"hold_bonds": held_bonds(xyz, d["hold_bonds"])} if d["hold_bonds"] else {}),
+        **(
+            {"keep_bonds": held_bonds(xyz, [p for p in d["keep_bonds"] if not _picked(p, d)])}
+            if [p for p in d["keep_bonds"] if not _picked(p, d)]
+            else {}
+        ),
+        **({"etemp": d["etemp"]} if d.get("etemp") and d["etemp"] != 300 else {}),
         **({"inversion": True} if inversion else {}),
         **({"state": "S1"} if d["state"] == "S1" else {}),
     }
@@ -2253,6 +2409,55 @@ def finder_keep_complex(request, finder):
     if job is None:
         raise ValidationError("The reaction complex has no bond to hold apart.")
     return Response({"job": str(job.id)}, status=201)
+
+
+@api_view(["POST"])
+def finder_mecp(request, finder):
+    """The S0/T1 crossing from the triplet product (or start) of a search: the MECP, then the S0
+    structure it relaxes to; both join the search's profile."""
+    from . import finder as f
+    from . import finder_ends
+
+    which = request.data.get("which", "pc")
+    try:
+        etemp = int(request.data.get("etemp") or 300)
+    except (TypeError, ValueError) as e:
+        raise ValidationError({"etemp": "A temperature in K."}) from e
+    if not 300 <= etemp <= 5000:
+        raise ValidationError({"etemp": "Between 300 and 5000 K."})
+    e = finder_ends.ends(str(finder), request.user)
+    src = finder_ends.complex_job(e) if which == "rc" else finder_ends.product_job(e)
+    if src is None:
+        raise ValidationError("This search has no optimised structure to start from.")
+    o = src.options or {}
+    if int(o.get("multiplicity", 1)) != 3:
+        raise ValidationError("The S0/T1 crossing starts from a triplet (multiplicity 3).")
+    if ComputeJob.objects.filter(
+        options__finder=str(finder), options__role__in=["mecp", "mecp_s0"], user=request.user,
+        status__in=["queued", "waiting", "running"],
+    ).exists():  # fmt: skip
+        raise ValidationError("The crossing is being searched already.")
+    base = {**f._base(o), "finder": str(finder), "mecp_from": which}
+    _wf, jobs = _chain(
+        request.user, mecp_specs(src.result_xyz or src.input_xyz, etemp), src.title, "", base
+    )
+    return Response({"job": str(jobs[0].id)}, status=201)
+
+
+@api_view(["POST"])
+def finder_choose_ts(request, finder):
+    """Several TS attempts: the one the profile uses (its IRC check runs if it has none)."""
+    from . import finder as f
+
+    job = ComputeJob.objects.filter(
+        id=request.data.get("job"), options__finder=str(finder), user=request.user, kind="xtb_ts"
+    ).first()
+    if job is None or job.status != "done":
+        raise ValidationError({"job": "Not a finished TS attempt of this search."})
+    if (job.results or {}).get("imaginary") != 1:
+        raise ValidationError({"job": "Only an attempt with one imaginary mode can be the TS."})
+    f.choose_ts(job)
+    return Response({"job": str(job.id)})
 
 
 class ReoptimiseSerializer(serializers.Serializer):

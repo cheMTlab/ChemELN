@@ -15,6 +15,9 @@ import { NoResultYet, untilComplete } from './resultState'
 import { type Locked, lockedBody } from './locked'
 import { Refs } from './Refs'
 import { GXTB_REFS, xtbRefs } from './refsFor'
+import RefineDft from './RefineDft'
+import { BDE_ENERGY } from './energy'
+import { ExcitedOptPanel } from './ExcitedOpt'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const SOLVENTS = ['acetonitrile', 'water', 'methanol', 'dmso', 'dmf', 'ch2cl2', 'thf', 'toluene', 'benzene', 'hexane']
@@ -61,6 +64,7 @@ export function BdeResults({ workflow }: { workflow: string }) {
       {weakest && done.length > 1 && <Text size="sm">Weakest: <b>{weakest.bond}</b> ({weakest.dH!.toFixed(1)} kcal/mol): the preferred site for H-atom abstraction or homolysis.</Text>}
       {d.failed.length > 0 && <Alert color="red" p="xs">{d.failed.join('; ')}</Alert>}
       <Text size="10px" c="dimmed">kcal/mol, gas phase, 1 atm, {d.temperature} K. Radicals are spin-polarised doublets, each optimised with frequencies. GFN2-xTB BDEs carry systematic errors of several kcal/mol: compare bonds within a molecule or a series, and refine key values with DFT.</Text>
+      <RefineDft workflow={workflow} ready={d.complete} energyScope={BDE_ENERGY} />
     </Stack>
   )
 }
@@ -358,11 +362,14 @@ export function ExcitedResults({ workflow }: { workflow: string }) {
       {!d.stda_available && <Refs label="About it" ids={['stda', 'stdaXtb']} />}
       {d.states.filter((s) => s.status === 'failed').map((s) => <Alert key={s.role} color="red" p="xs">{s.role}: {s.error}</Alert>)}
       <Text size="10px" c="dimmed">ΔSCF with spin-polarised GFN2-xTB for T<sub>1</sub>; S<sub>1</sub> from sTDA-xTB (vertical). Phosphorescence = vertical T<sub>1</sub>→S<sub>0</sub> gap at the T<sub>1</sub> geometry; the fluorescence estimate uses the T<sub>1</sub> geometry as a stand-in for the relaxed S<sub>1</sub>. Good for ranking and screening; refine with TD-DFT (DFT input from any geometry).</Text>
+      <RefineDft workflow={workflow} ready={d.complete} />
     </Stack>
   )
 }
 
-function ExcitedPanel({ molfile, charge, mult, locked }: { molfile?: string; charge: number; mult: number; locked?: Locked | null }) {
+function ExcitedPanel({ molfile, xyz, charge, mult, locked }: { molfile?: string; xyz?: string; charge: number; mult: number; locked?: Locked | null }) {
+  const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ gxtb?: boolean }>('/api/chem/compute/availability/') })
+  const geom = locked?.xyz ?? xyz
   const qc = useQueryClient()
   const [v, setV] = useState({ charge, solvent: '' })
   const [wf, setWf] = useState<string | null>(null)
@@ -381,6 +388,11 @@ function ExcitedPanel({ molfile, charge, mult, locked }: { molfile?: string; cha
       </Group>
       {mult !== 1 && <Alert color="gray" p="xs" mb="xs">This structure has multiplicity {mult}. S<sub>0</sub>, T<sub>1</sub>, S<sub>1</sub> and the S–T gap start from a closed-shell (singlet) ground state: go back to the drawn state, or use the redox potentials below for a radical.</Alert>}
       {wf && <ExcitedResults workflow={wf} />}
+      {geom && (
+        <Box mt="sm">
+          <ExcitedOptPanel xyz={geom} smiles={locked?.smiles} charge={v.charge} mult={mult} label={locked ? 'the locked 3D geometry' : 'the drawn structure (RDKit/MMFF 3D)'} gxtb={!!avail.data?.gxtb} />
+        </Box>
+      )}
     </Card>
   )
 }
@@ -410,7 +422,7 @@ export default function PropertiesPanel({ molfile, xyz, charge, mult, locked }: 
         {item('logp', <IconDroplet size={18} />, 'Lipophilicity: logP from physics', 'The molecule in water and in octanol (GFN2-xTB, ALPB)', '1–2 min', <LogpCard molfile={molfile} charge={charge} mult={mult} locked={locked} />)}
         {item('pka', <IconFlask size={18} />, 'Acidity and basicity: pKa', 'Acidic protons and basic atoms found for you; isodesmic against a matched reference', 'a few minutes', <PkaCard molfile={molfile} charge={charge} mult={mult} locked={locked} />)}
         {item('bde', <IconScissors size={18} />, 'Bond dissociation energies', 'Pick bonds on the 3D model; homolytic BDEs (ΔH298)', 'minutes', <BdePanel molfile={molfile} xyz={xyz} locked={locked} />)}
-        {item('excited', <IconSun size={18} />, 'Excited states and UV-Vis', 'Triplet energy, phosphorescence, UV-Vis and fluorescence (sTDA-xTB), singlets by OMNI-P3x, S₁–T₁ gap', 'minutes', <ExcitedPanel key={`ex-${charge}-${mult}`} molfile={molfile} charge={charge} mult={mult} locked={locked} />)}
+        {item('excited', <IconSun size={18} />, 'Excited states and UV-Vis', 'Triplet energy, phosphorescence, UV-Vis and fluorescence (sTDA-xTB), singlets by OMNI-P3x, S₁–T₁ gap, S₁ and T₁ minima', 'minutes', <ExcitedPanel key={`ex-${charge}-${mult}`} molfile={molfile} xyz={xyz} charge={charge} mult={mult} locked={locked} />)}
         {item('redox', <IconBolt size={18} />, 'Redox potentials', 'E(ox), E(red) vs SCE and the excited-state potentials for photocatalysis', 'minutes', (
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
             <PhotoredoxStart key={`pr-${charge}-${mult}`} molfile={molfile} charge={charge} mult={mult} locked={locked} onStarted={setRedox} />

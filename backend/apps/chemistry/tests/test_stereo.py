@@ -112,3 +112,50 @@ def test_edit_endpoint_and_studio_report(api, make_user):
         "/api/chem/edit-structure/", {"structure": "CCO", "set_atoms": {"1": "R"}}, format="json"
     )
     assert bad.status_code == 400  # not a stereocentre
+
+
+# --- polyenes: the 3D geometry keeps the E/Z drawn, whatever conformation is kept -------------
+
+POLYENES = [
+    r"C=C/C=C\C=C",  # (Z)-hexa-1,3,5-triene, the electrocyclisation substrate
+    r"C=C/C=C/C=C",  # (E)-hexa-1,3,5-triene
+    r"C/C=C/C=C\C",  # (2E,4Z)-hexa-2,4-diene, a substituted diene
+    r"CC(C)=C/C=C\C",  # (Z)-2-methylhexa-2,4-diene
+    r"C/C=C/C=C\C=C\C",  # (2E,4Z,6E)-octa-2,4,6-triene (thermal 6π → cis-dimethyl)
+]
+
+
+def _ez(mol3d: Chem.Mol) -> str:
+    m = Chem.Mol(mol3d)
+    Chem.AssignStereochemistryFrom3D(m)
+    return Chem.CanonSmiles(Chem.MolToSmiles(Chem.RemoveHs(m)))
+
+
+@pytest.mark.parametrize("smiles", POLYENES)
+def test_polyene_3d_keeps_its_e_z_even_forced_all_s_cis(smiles):
+    from rdkit.Chem import rdDepictor
+
+    mol = Chem.MolFromSmiles(smiles)
+    rdDepictor.Compute2DCoords(mol)
+    want = Chem.CanonSmiles(smiles)
+    # as drawn, and with every single bond between double bonds turned s-cis (the crowded
+    # conformation an electrocyclisation starts from, where a force field may twist a C=C)
+    scis = stereo.set_conformations_2d(mol, {c["bond"]: "s-cis" for c in stereo.conformations(mol)})
+    for m in (mol, scis):
+        for seed in range(8):
+            geo = compchem.embed_3d(m, seed=seed, torsions=stereo.torsion_targets(m))
+            assert _ez(geo.mol) == want, (smiles, seed)
+
+
+def test_a_double_bond_turned_by_an_optimisation_is_reported():
+    mol = Chem.AddHs(Chem.MolFromSmiles(r"C/C=C/C"))
+    from rdkit.Chem import AllChem
+    from rdkit.Chem import rdMolTransforms as T
+
+    AllChem.EmbedMolecule(mol, randomSeed=1)
+    a = compchem.xyz_block(mol)
+    T.SetDihedralDeg(mol.GetConformer(), 0, 1, 2, 3, 0.0)  # E → Z
+    b = compchem.xyz_block(mol)
+    assert stereo.changes_3d(a, b) == ["C2=C3: E → Z"]
+    assert stereo.changes_3d(a, a) == []
+    assert stereo.changes_3d(a, b, skip={1}) == []  # a bond the search changes on purpose

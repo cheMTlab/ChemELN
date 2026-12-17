@@ -813,6 +813,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chem/excited-opt/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description S₀, S₁ and T₁ each optimised at the same level, from one geometry (a finished conformer):
+         *     excited-state g-xTB, S₁ by ΔSCF (HOMO→LUMO, maximum overlap), T₁ as the spin-polarised
+         *     triplet. Without excited-state g-xTB, T₁ (and S₀) with GFN2-xTB and no S₁.
+         */
+        post: operations["chem_excited_opt_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/excited-opt/{workflow}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["chem_excited_opt_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chem/excited/{workflow}/": {
         parameters: {
             query?: never;
@@ -1008,6 +1045,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chem/refine/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description GET: the species the property needs, with their geometries and the DFT job each needs,
+         *     and the property's values at the original level. POST (files, all at once): the outputs
+         *     matched to the species and the property recomputed from their energies.
+         */
+        get: operations["chem_refine_retrieve"];
+        put?: never;
+        /**
+         * @description GET: the species the property needs, with their geometries and the DFT job each needs,
+         *     and the property's values at the original level. POST (files, all at once): the outputs
+         *     matched to the species and the property recomputed from their energies.
+         */
+        post: operations["chem_refine_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chem/sterics/": {
         parameters: {
             query?: never;
@@ -1130,6 +1193,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chem/ts-finder/{finder}/choose-ts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Several TS attempts: the one the profile uses (its IRC check runs if it has none). */
+        post: operations["chem_ts_finder_choose_ts_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chem/ts-finder/{finder}/keep-complex/": {
         parameters: {
             query?: never;
@@ -1144,6 +1224,26 @@ export interface paths {
          *     that bond held apart, then released (kept held if it bonds again).
          */
         post: operations["chem_ts_finder_keep_complex_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/ts-finder/{finder}/mecp/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description The S0/T1 crossing from the triplet product (or start) of a search: the MECP, then the S0
+         *     structure it relaxes to; both join the search's profile.
+         */
+        post: operations["chem_ts_finder_mecp_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1183,6 +1283,26 @@ export interface paths {
         put?: never;
         /** @description Stop a TS search: every calculation of it still queued, waiting or running. */
         post: operations["chem_ts_finder_stop_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/view-outputs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Files (multipart "files") → one result per file: what outview.read finds, or the
+         *     reason it could not be read. Nothing is stored.
+         */
+        post: operations["chem_view_outputs_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2415,6 +2535,23 @@ export interface paths {
         patch: operations["experiments_analyses_partial_update"];
         trace?: never;
     };
+    "/api/experiments/{id}/apply-template/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Fill an empty experiment from a template. Body: {"template": "<id>"} */
+        post: operations["experiments_apply_template_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/experiments/{id}/clone/": {
         parameters: {
             query?: never;
@@ -3182,6 +3319,26 @@ export interface paths {
         get: operations["experiments_export.xlsx_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/pdf/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Experiments as one PDF, the full record of each. Body: {"ids": [...]}, in the
+         *     order wanted (entries you may not read are left out).
+         */
+        post: operations["experiments_pdf_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4408,6 +4565,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notebooks/pdf/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Whole lab books as one PDF (full record). Body: {"ids": [...]}; each book starts
+         *     with a cover page, then its entries you may read, oldest first.
+         */
+        post: operations["notebooks_pdf_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notifications/": {
         parameters: {
             query?: never;
@@ -5321,10 +5498,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Literature of the project, read / to read / key (no online lookup: DOIs are links). */
+        /**
+         * @description Literature of the project, read / to read / key. With external lookups on
+         *     (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+         *     Crossref; otherwise DOIs are links.
+         */
         get: operations["organizer_papers_list"];
         put?: never;
-        /** @description Literature of the project, read / to read / key (no online lookup: DOIs are links). */
+        /**
+         * @description Literature of the project, read / to read / key. With external lookups on
+         *     (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+         *     Crossref; otherwise DOIs are links.
+         */
         post: operations["organizer_papers_create"];
         delete?: never;
         options?: never;
@@ -5339,17 +5524,53 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Literature of the project, read / to read / key (no online lookup: DOIs are links). */
+        /**
+         * @description Literature of the project, read / to read / key. With external lookups on
+         *     (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+         *     Crossref; otherwise DOIs are links.
+         */
         get: operations["organizer_papers_retrieve"];
-        /** @description Literature of the project, read / to read / key (no online lookup: DOIs are links). */
+        /**
+         * @description Literature of the project, read / to read / key. With external lookups on
+         *     (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+         *     Crossref; otherwise DOIs are links.
+         */
         put: operations["organizer_papers_update"];
         post?: never;
-        /** @description Literature of the project, read / to read / key (no online lookup: DOIs are links). */
+        /**
+         * @description Literature of the project, read / to read / key. With external lookups on
+         *     (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+         *     Crossref; otherwise DOIs are links.
+         */
         delete: operations["organizer_papers_destroy"];
         options?: never;
         head?: never;
-        /** @description Literature of the project, read / to read / key (no online lookup: DOIs are links). */
+        /**
+         * @description Literature of the project, read / to read / key. With external lookups on
+         *     (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+         *     Crossref; otherwise DOIs are links.
+         */
         patch: operations["organizer_papers_partial_update"];
+        trace?: never;
+    };
+    "/api/organizer/papers/lookup/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Title, authors, journal and year of a DOI, from Crossref (only the DOI is sent).
+         *     503 when external lookups are off on this server, 404 when the DOI is unknown.
+         */
+        get: operations["organizer_papers_lookup_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/organizer/procedures/": {
@@ -5790,6 +6011,27 @@ export interface paths {
         put?: never;
         /** @description Start the calculation drafted when the idea was accepted (assignee or PI). */
         post: operations["organizer_tasks_launch_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizer/tasks/{id}/open/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Open what the task's kind stands for, if not yet open: a planned experiment in the
+         *     lab book (Synthesis), a screening campaign (Screening), a calculation in the Studio
+         *     (Computation).
+         */
+        post: operations["organizer_tasks_open_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8070,6 +8312,8 @@ export interface components {
             readonly deleted_at: string | null;
             readonly calc_no: number | null;
             readonly code: string;
+            readonly short_code: string;
+            readonly initials: string;
         };
         /**
          * @description The list polled by the studio: everything except logs, files and scan/conformer frames
@@ -8111,6 +8355,8 @@ export interface components {
             readonly deleted_at: string | null;
             readonly calc_no: number | null;
             readonly code: string;
+            readonly short_code: string;
+            readonly initials: string;
             readonly n_frames: number;
         };
         ComputeJobRequest: {
@@ -8400,6 +8646,14 @@ export interface components {
          * @enum {string}
          */
         DesignEnum: "full_factorial" | "latin_hypercube" | "random" | "center_points" | "ofat";
+        DoiLookup: {
+            doi: string;
+            title: string;
+            authors: string;
+            journal: string;
+            year: number | null;
+            url: string;
+        };
         DraftOrderRequest: {
             /** Format: uuid */
             component: string;
@@ -8799,6 +9053,8 @@ export interface components {
             readonly created_at: string;
             /** Format: date-time */
             readonly updated_at: string;
+            /** @description How well it worked, 1 (poor) to 5 (excellent) */
+            readonly rating: number | null;
             /** Format: double */
             readonly best_yield: number | null;
         };
@@ -9122,6 +9378,7 @@ export interface components {
         };
         /**
          * @description * `synthesis` - Synthesis
+         *     * `screening` - Screening
          *     * `computational` - Computational
          *     * `characterisation` - Characterisation
          *     * `analysis` - Analysis
@@ -9129,7 +9386,7 @@ export interface components {
          *     * `other` - Other
          * @enum {string}
          */
-        IdeaKindEnum: "synthesis" | "computational" | "characterisation" | "analysis" | "literature" | "other";
+        IdeaKindEnum: "synthesis" | "screening" | "computational" | "characterisation" | "analysis" | "literature" | "other";
         IdeaMoveRequest: {
             to: components["schemas"]["IdeaStatusEnum"];
             /** @default  */
@@ -12501,7 +12758,7 @@ export interface components {
             project?: string;
             title?: string;
             /** Format: uuid */
-            assignee?: string;
+            assignee?: string | null;
             /** Format: uuid */
             kind?: string | null;
             /**
@@ -12518,6 +12775,16 @@ export interface components {
             priority?: number;
             /** Format: uuid */
             experiment?: string | null;
+            /**
+             * @description On creation: open the experiment, campaign or calculation of its kind
+             * @default true
+             */
+            open_linked: boolean;
+            /**
+             * @description On creation: the target structure (product of the experiment, molecule of the calculation)
+             * @default
+             */
+            smiles: string;
             depends_on?: string[];
             notes?: string;
         };
@@ -12716,6 +12983,8 @@ export interface components {
             readonly created_at: string;
             /** Format: date-time */
             readonly updated_at: string;
+            /** @description How well it worked, 1 (poor) to 5 (excellent) */
+            readonly rating: number | null;
             /** Format: double */
             readonly best_yield: number | null;
             readonly depth: number;
@@ -14042,7 +14311,7 @@ export interface components {
             readonly project_name: string;
             title: string;
             /** Format: uuid */
-            assignee?: string;
+            assignee?: string | null;
             readonly assignee_name: string;
             /** Format: uuid */
             readonly assigned_by: string | null;
@@ -14088,6 +14357,14 @@ export interface components {
             /** Format: uuid */
             readonly char_request: string | null;
             readonly char_request_detail: components["schemas"]["CharRequest"];
+            /** Format: uuid */
+            readonly campaign: string | null;
+            /** @default  */
+            readonly campaign_title: string;
+            /** @default  */
+            readonly campaign_status: string;
+            /** @description What a task of this kind opens: experiment, campaign, calculation or '' */
+            readonly opens: string;
             readonly status: components["schemas"]["TaskStatusEnum"];
             /** Format: date */
             readonly done_at: string | null;
@@ -14100,12 +14377,15 @@ export interface components {
             /** @default true */
             done: boolean;
         };
+        TaskOpenRequest: {
+            smiles?: string;
+        };
         TaskRequest: {
             /** Format: uuid */
             project: string;
             title: string;
             /** Format: uuid */
-            assignee?: string;
+            assignee?: string | null;
             /** Format: uuid */
             kind?: string | null;
             /**
@@ -14122,6 +14402,16 @@ export interface components {
             priority?: number;
             /** Format: uuid */
             experiment?: string | null;
+            /**
+             * @description On creation: open the experiment, campaign or calculation of its kind
+             * @default true
+             */
+            open_linked: boolean;
+            /**
+             * @description On creation: the target structure (product of the experiment, molecule of the calculation)
+             * @default
+             */
+            smiles: string;
             depends_on?: string[];
             notes?: string;
         };
@@ -16250,6 +16540,44 @@ export interface operations {
             };
         };
     };
+    chem_excited_opt_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_excited_opt_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_excited_retrieve: {
         parameters: {
             query?: never;
@@ -16498,6 +16826,42 @@ export interface operations {
             };
         };
     };
+    chem_refine_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_refine_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_sterics_create: {
         parameters: {
             query?: never;
@@ -16628,7 +16992,47 @@ export interface operations {
             };
         };
     };
+    chem_ts_finder_choose_ts_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_ts_finder_keep_complex_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_ts_finder_mecp_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -16675,6 +17079,24 @@ export interface operations {
             path: {
                 finder: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_view_outputs_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -19847,6 +20269,57 @@ export interface operations {
             };
         };
     };
+    experiments_apply_template_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+        };
+    };
     experiments_clone_create: {
         parameters: {
             query?: {
@@ -22390,6 +22863,54 @@ export interface operations {
                 };
                 content: {
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+        };
+    };
+    experiments_pdf_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
                 };
             };
         };
@@ -25035,6 +25556,25 @@ export interface operations {
             };
         };
     };
+    notebooks_pdf_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notebook"];
+                };
+            };
+        };
+    };
     notifications_list: {
         parameters: {
             query?: {
@@ -27449,6 +27989,28 @@ export interface operations {
             };
         };
     };
+    organizer_papers_lookup_retrieve: {
+        parameters: {
+            query: {
+                doi: string;
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DoiLookup"];
+                };
+            };
+        };
+    };
     organizer_procedures_list: {
         parameters: {
             query?: {
@@ -27697,6 +28259,8 @@ export interface operations {
         parameters: {
             query?: {
                 group?: string;
+                /** @description Whom you may give this idea to when approving it */
+                idea?: string;
                 /** @description Only projects I am a member of */
                 mine?: boolean;
                 /** @description A page number within the paginated result set. */
@@ -28349,6 +28913,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 /** @description A page number within the paginated result set. */
                 page?: number;
                 /** @description Number of results to return per page. */
@@ -28378,6 +28948,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 project?: string;
                 /** @description One status, or several separated by commas */
                 status?: string;
@@ -28409,6 +28985,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 project?: string;
                 /** @description One status, or several separated by commas */
                 status?: string;
@@ -28437,6 +29019,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 project?: string;
                 /** @description One status, or several separated by commas */
                 status?: string;
@@ -28471,6 +29059,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 project?: string;
                 /** @description One status, or several separated by commas */
                 status?: string;
@@ -28498,6 +29092,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 project?: string;
                 /** @description One status, or several separated by commas */
                 status?: string;
@@ -28532,6 +29132,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 project?: string;
                 /** @description One status, or several separated by commas */
                 status?: string;
@@ -28560,6 +29166,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 project?: string;
                 /** @description One status, or several separated by commas */
                 status?: string;
@@ -28594,6 +29206,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 project?: string;
                 /** @description One status, or several separated by commas */
                 status?: string;
@@ -28628,6 +29246,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 project?: string;
                 /** @description One status, or several separated by commas */
                 status?: string;
@@ -28651,11 +29275,57 @@ export interface operations {
             };
         };
     };
+    organizer_tasks_open_create: {
+        parameters: {
+            query?: {
+                /** @description A user id, or 'me' */
+                assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
+                project?: string;
+                /** @description One status, or several separated by commas */
+                status?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this task. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TaskOpenRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["TaskOpenRequest"];
+                "multipart/form-data": components["schemas"]["TaskOpenRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+        };
+    };
     organizer_tasks_reagents_list: {
         parameters: {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 /** @description A page number within the paginated result set. */
                 page?: number;
                 /** @description Number of results to return per page. */
@@ -28688,6 +29358,12 @@ export interface operations {
             query?: {
                 /** @description A user id, or 'me' */
                 assignee?: string;
+                /** @description Tasks about this screening campaign */
+                campaign?: string;
+                /** @description Tasks about this calculation */
+                compute_job?: string;
+                /** @description Tasks about this experiment */
+                experiment?: string;
                 project?: string;
                 /** @description One status, or several separated by commas */
                 status?: string;

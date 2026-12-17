@@ -4,6 +4,7 @@ Basic project CRUD stays at /api/projects/ (eln); this adds the Organizer's view
 (progress, health, members) and what only the PI changes (settings, members).
 """
 
+from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -46,12 +47,14 @@ from .models import (
     TrainingRecord,
 )
 from .serializers import (
+    DOI_RE,
     ActivityKindSerializer,
     ApprovalSerializer,
     CharRequestCreateSerializer,
     CharRequestSerializer,
     CollaboratorSerializer,
     DayPlanSerializer,
+    DoiLookupSerializer,
     ExternalSampleSerializer,
     FixedBlockSerializer,
     GeneralProcedureSerializer,
@@ -175,11 +178,21 @@ class OrganizerProjectViewSet(viewsets.ReadOnlyModelViewSet):
         journal checklist of each compound and a report of what is missing."""
         return Response(compounds.si_data(self.get_object()))
 
-    @extend_schema(responses=ProjectPersonSerializer(many=True))
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "idea", str, description="Whom you may give this idea to when approving it"
+            )
+        ],
+        responses=ProjectPersonSerializer(many=True),
+    )
     @action(detail=True, methods=["get"])
     def people(self, request, pk=None):
         """Who can see the project (to address ideas to), and to whom you may give work."""
         project = self.get_object()
+        idea = None
+        if v := request.query_params.get("idea"):
+            idea = Idea.objects.filter(pk=v, project=project).first()
         members = set(project.members.values_list("user_id", flat=True))
         roles = dict(Membership.objects.filter(group=project.group).values_list("user_id", "role"))
         out = []
@@ -193,7 +206,11 @@ class OrganizerProjectViewSet(viewsets.ReadOnlyModelViewSet):
                     "name": u.display_name,
                     "role": role,
                     "member": u.pk in members,
-                    "can_assign": access.can_assign(request.user, u, project),
+                    "can_assign": (
+                        access.can_assign_on_accept(request.user, u, idea)
+                        if idea is not None
+                        else access.can_assign(request.user, u, project)
+                    ),
                 }
             )
         return Response(ProjectPersonSerializer(out, many=True).data)
@@ -360,6 +377,9 @@ class IdeaViewSet(viewsets.ModelViewSet):
         OpenApiParameter("project", str),
         OpenApiParameter("assignee", str, description="A user id, or 'me'"),
         OpenApiParameter("status", str, description="One status, or several separated by commas"),
+        OpenApiParameter("experiment", str, description="Tasks about this experiment"),
+        OpenApiParameter("campaign", str, description="Tasks about this screening campaign"),
+        OpenApiParameter("compute_job", str, description="Tasks about this calculation"),
     ]
 )
 class TaskViewSet(viewsets.ModelViewSet):
@@ -394,6 +414,12 @@ class TaskViewSet(viewsets.ModelViewSet):
             qs = qs.filter(assignee=user if v == "me" else v)
         if v := p.get("status"):
             qs = qs.filter(status__in=v.split(","))
+        if v := p.get("experiment"):
+            qs = qs.filter(experiment=v)
+        if v := p.get("campaign"):
+            qs = qs.filter(campaign=v)
+        if v := p.get("compute_job"):
+            qs = qs.filter(compute_job=v)
         return qs
 
     def _may_write(self, task: Task) -> bool:
@@ -421,7 +447,15 @@ class TaskViewSet(viewsets.ModelViewSet):
             from . import kinds as K
 
             kind = K.guess_kind(d["title"], K.kinds_for(d["project"].group, assignee))
-        serializer.save(assignee=assignee, assigned_by=self.request.user, kind=kind)
+        smiles = d.pop("smiles", "")
+        open_linked = d.pop("open_linked", True)
+        with transaction.atomic():
+            task = serializer.save(assignee=assignee, assigned_by=self.request.user, kind=kind)
+            if open_linked:
+                try:
+                    integration.open_linked(task, smiles)
+                except integration.AcceptError as e:
+                    raise ValidationError({"detail": str(e)}) from e
 
     def perform_update(self, serializer):
         task = serializer.instance
@@ -430,6 +464,8 @@ class TaskViewSet(viewsets.ModelViewSet):
         new = serializer.validated_data.get("assignee")
         if new is not None and new.pk != task.assignee_id:
             self._check_assignee(task.project, new)
+        serializer.validated_data.pop("smiles", None)
+        serializer.validated_data.pop("open_linked", None)
         serializer.save()
 
     def perform_destroy(self, instance):
@@ -505,6 +541,33 @@ class TaskViewSet(viewsets.ModelViewSet):
         except Exception as e:  # noqa: BLE001 - unknown component
             raise ValidationError({"component": "Not a reagent of this experiment."}) from e
         return Response({"id": order.pk, "number": order.number}, status=201)
+
+    @extend_schema(
+        request=inline_serializer(
+            "TaskOpen", {"smiles": serializers.CharField(required=False, allow_blank=True)}
+        ),
+        responses=TaskSerializer,
+    )
+    @action(detail=True, methods=["post"], url_path="open")
+    def open_linked(self, request, pk=None):
+        """Open what the task's kind stands for, if not yet open: a planned experiment in the
+        lab book (Synthesis), a screening campaign (Screening), a calculation in the Studio
+        (Computation)."""
+        task = self.get_object()
+        if not self._may_write(task):
+            raise PermissionDenied("Only the person it is for, who gave it, or the PI.")
+        s = TaskSerializer(data={"smiles": request.data.get("smiles", "")}, partial=True)
+        s.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                opened = integration.open_linked(task, s.validated_data.get("smiles", ""))
+        except integration.AcceptError as e:
+            raise ValidationError({"detail": str(e)}) from e
+        if not opened:
+            raise ValidationError(
+                {"detail": "Nothing to open: the task's kind opens nothing, or it is open."}
+            )
+        return Response(self.get_serializer(self.get_queryset().get(pk=task.pk)).data)
 
     @extend_schema(request=None, responses=TaskSerializer)
     @action(detail=True, methods=["post"])
@@ -1184,14 +1247,60 @@ class ScopeEntryViewSet(ProjectScopedViewSet):
 
 @extend_schema(parameters=[OpenApiParameter("project", str)])
 class PaperViewSet(ProjectScopedViewSet):
-    """Literature of the project, read / to read / key (no online lookup: DOIs are links)."""
+    """Literature of the project, read / to read / key. With external lookups on
+    (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), a DOI fills in title, authors, journal and year from
+    Crossref; otherwise DOIs are links."""
 
     model = Paper
     serializer_class = PaperSerializer
 
+    def _filled(self, serializer) -> dict:
+        from . import doi
+
+        keys = ("doi", "title", "authors", "journal", "year")
+        old = serializer.instance
+        data = {k: getattr(old, k) for k in keys} if old else {}
+        data.update(serializer.validated_data)
+        return doi.fill(data)
+
     def perform_create(self, serializer):
         self._check(serializer.validated_data["project"])
-        serializer.save(added_by=self.request.user)
+        serializer.save(added_by=self.request.user, **self._filled(serializer))
+
+    def perform_update(self, serializer):
+        self._check(serializer.instance.project)
+        extra = self._filled(serializer) if "doi" in serializer.validated_data else {}
+        serializer.save(**extra)
+
+    @extend_schema(
+        parameters=[OpenApiParameter("doi", str, required=True)],
+        responses=DoiLookupSerializer,
+    )
+    @action(detail=False, methods=["get"], url_path="lookup")
+    def lookup(self, request):
+        """Title, authors, journal and year of a DOI, from Crossref (only the DOI is sent).
+        503 when external lookups are off on this server, 404 when the DOI is unknown."""
+        import re
+
+        from . import doi
+
+        value = re.sub(
+            r"^(https?://(dx\.)?doi\.org/|doi:\s*)",
+            "",
+            request.query_params.get("doi", "").strip(),
+            flags=re.I,
+        )
+        if not re.match(DOI_RE, value):
+            raise ValidationError({"doi": "Not a DOI."})
+        try:
+            return Response(DoiLookupSerializer(doi.lookup(value)).data)
+        except doi.LookupDisabled:
+            off = "Looking up DOIs is off on this server (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS)."
+            return Response({"detail": off}, status=503)
+        except doi.NotFound:
+            return Response({"detail": "Crossref does not know this DOI."}, status=404)
+        except Exception:  # noqa: BLE001 - offline or Crossref down
+            return Response({"detail": "Crossref cannot be reached now."}, status=502)
 
 
 @extend_schema(parameters=[OpenApiParameter("project", str)])

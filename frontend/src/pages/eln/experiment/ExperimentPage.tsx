@@ -28,7 +28,10 @@ import { useFederationStatus, ZenodoDialog } from '../../Federation'
 import { CloneDialog, ScreenDialog } from '../CloneScreen'
 import { useCurrentExperiment, useDraftDeleted, useElnAuth } from '../labbook/context'
 import Modal from '../labbook/Modal'
+import { printUrl } from '../labbook/ExperimentsPrint'
+import { downloadPdf } from '../print/pdf'
 import { ScreeningVariants } from '../screening'
+import { TasksAbout } from '../../projects/Linked'
 import AddComponentDialog from './AddComponentDialog'
 import {
   addComponent, deleteComponent, deleteCondition, deleteDraft, deleteSolvent, duplicateAsScreening, duplicateExperiment,
@@ -799,6 +802,12 @@ export default function ExperimentPage() {
   const refresh = () => refreshScheme()
   const canWrite = Boolean(exp.can_write ?? exp.can_edit)
   const moreItems: MenuItem[] = [
+    { label: 'Print, short (2 pages at most)', shown: true, disabled: schemeDirty, onClick: () => navigate(printUrl([exp.id], 'short')) },
+    { label: 'Print, full record', shown: true, disabled: schemeDirty, onClick: () => navigate(printUrl([exp.id], 'full')) },
+    {
+      label: 'Download PDF (full record)', shown: true, disabled: schemeDirty,
+      onClick: () => { downloadPdf('experiments', [exp.id]).catch((err) => setActionError(`PDF not made: ${messageOf(err)}`)) },
+    },
     { label: 'Export RO-Crate (FAIR)', shown: true, onClick: () => { window.location.href = `/api/experiments/${exp.id}/rocrate/` } },
     { label: 'Verify signatures', shown: true, onClick: () => setVerifying(true) },
     { label: 'Clone with changes or as a series…', shown: can('edit_eln') && !trashed, onClick: () => setCloning(true) },
@@ -871,6 +880,7 @@ export default function ExperimentPage() {
             )}
           </div>
           <ExperimentHeaderFields exp={exp} locked={locked} onSave={saveFields} />
+          {exp.project && <div className="experiment-tasks no-print"><TasksAbout experiment={String(exp.id)} /></div>}
           {!trashed && <PathwayBar exp={exp} locked={locked} onUpdated={showUpdated} />}
           <div className="experiment-nav no-print">{backLink}</div>
           {exp.signed && (

@@ -74,9 +74,10 @@ def test_the_api_shows_the_code(api, make_user):
     api.force_authenticate(u)
     j = job(u)
     data = api.get(f"/api/compute-jobs/{j.id}/").json()
-    assert data["code"] == "1-opt1" and data["calc_no"] == 1
+    assert data["code"] == "US-1-opt1" and data["calc_no"] == 1  # user@… without a name
+    assert data["short_code"] == "1-opt1" and data["initials"] == "US"
     listed = api.get("/api/compute-jobs/").json()["results"][0]
-    assert listed["code"] == "1-opt1"
+    assert listed["code"] == "US-1-opt1"
 
 
 def test_several_calculations_go_to_the_bin_at_once(api, make_user):
@@ -125,3 +126,61 @@ def test_delete_all_leaves_pinned_calculations(api, make_user):
     # ticked on purpose: it goes
     api.post("/api/compute-jobs/bin/", {"ids": [str(pinned.id)]}, format="json")
     assert ComputeJob.objects.get(pk=pinned.pk).deleted_at is not None
+
+
+# --- the owner's initials in front of the code ----------------------------------------------------
+
+
+def test_initials_from_the_name_profile_or_email(make_user):
+    from apps.chemistry.numbering import initials_of
+
+    assert initials_of(make_user(email="a@x.org", first_name="Nuno", last_name="Miguel")) == "NM"
+    assert initials_of(make_user(email="b@x.org", first_name="Ana")) == "A"
+    assert initials_of(make_user(email="c@x.org", first_name="Ze", initials="jds")) == "JDS"
+    assert initials_of(make_user(email="o.k@x.org")) == "OK"  # no name: from the email
+
+
+def test_the_code_keeps_its_initials_when_the_name_changes(make_user):
+    u = make_user(first_name="Nuno", last_name="Miguel")
+    a = job(u)
+    assert a.full_code == "NM-1-opt1"
+    u.first_name, u.last_name = "Maria", "Silva"
+    u.save()
+    a.refresh_from_db()
+    a.save()  # a later save does not re-number or re-letter it
+    assert a.full_code == "NM-1-opt1"
+    assert job(u).full_code == "MS-2-opt1"  # a new calculation: the new initials
+
+
+def test_every_job_of_a_calculation_has_the_same_initials(make_user):
+    u = make_user(first_name="Nuno", last_name="Miguel")
+    r = str(uuid.uuid4())
+    a = job(u, reaction=r, role="reactant")
+    u.first_name = "Pedro"
+    u.save()
+    b = job(u, reaction=r, role="ts", kind="xtb_ts")  # joins calculation 1: its initials stay
+    assert (a.full_code, b.full_code) == ("NM-1-sm1", "NM-1-TS1")
+
+
+def test_lookup_by_code_with_or_without_initials(api, make_user):
+    u = make_user(first_name="Nuno", last_name="Miguel")
+    api.force_authenticate(u)
+    j, other = job(u), job(u)
+    for q in ("NM-1-opt1", "1-opt1", "nm-1-OPT1"):
+        ids = [x["id"] for x in api.get(f"/api/compute-jobs/?code={q}").json()["results"]]
+        assert ids == [str(j.id)], q
+    assert api.get("/api/compute-jobs/?code=XY-1-opt1").json()["results"] == []
+    assert other.full_code == "NM-2-opt1"
+
+
+def test_the_migration_backfills_initials(make_user):
+    from django.contrib.auth import get_user_model
+
+    from apps.chemistry.numbering import backfill_initials
+
+    u = make_user(first_name="Nuno", last_name="Miguel")
+    j = job(u)
+    ComputeJob.objects.filter(pk=j.pk).update(initials="")  # as before the migration
+    backfill_initials(ComputeJob, get_user_model())
+    j.refresh_from_db()
+    assert j.full_code == "NM-1-opt1"

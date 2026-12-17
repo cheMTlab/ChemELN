@@ -1,6 +1,6 @@
 # Notifications & reminders
 
-The bell in the top bar collects everything that needs you:
+Your badge at the top right (your initials) collects everything that needs you: a red count on it shows unread notifications, and clicking it opens them together with your account menu. It lists:
 
 | Event | Who is told |
 |---|---|
@@ -13,7 +13,7 @@ The bell in the top bar collects everything that needs you:
 
 The **daily digest** lists stock expiring in the next 30 days, peroxide formers opened more than 6 months ago, and orders waiting for your approval. A digest is only sent when there is something in it.
 
-Each person chooses in the bell's popover whether to receive **emails** for these events and whether to receive the **daily digest**. Both are on by default.
+Each person chooses under *Email notifications* in that menu whether to receive **emails** for these events and whether to receive the **daily digest**. Both are on by default.
 
 ## Email set-up (administrators)
 

@@ -1,0 +1,109 @@
+ Entering Gaussian System, Link 0=g16
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.02  7-Jun-2022
+                15-Dec-2026 
+ ******************************************
+ (trimmed for CheMTlab's tests: the parts outview.py reads, in Gaussian 16's layout)
+ %nprocshared=8
+ -----------------------------------------------------------------------
+ #P UB3LYP/6-311+G(d,p) EmpiricalDispersion=GD3BJ opt freq NMR pop=hirsh
+ feld scrf=(smd,solvent=acetonitrile)
+ -----------------------------------------------------------------------
+ Charge =  1 Multiplicity = 2
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          6           0        0.000000    0.000000   -0.520000
+      2          8           0        0.000000    0.000000    0.690000
+      3          1           0        0.000000    0.940000   -1.100000
+      4          1           0        0.000000   -0.940000   -1.100000
+ ---------------------------------------------------------------------
+ SCF Done:  E(UB3LYP) =  -114.120938112     A.U. after   21 cycles
+ Annihilation of the first spin contaminant:
+ S**2 before annihilation     0.7612,   after     0.7501
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          6           0        0.000000    0.000000   -0.529700
+      2          8           0        0.000000    0.000000    0.674000
+      3          1           0        0.000000    0.934900   -1.116200
+      4          1           0        0.000000   -0.934900   -1.116200
+ ---------------------------------------------------------------------
+ SCF Done:  E(UB3LYP) =  -114.125504631     A.U. after   15 cycles
+ Annihilation of the first spin contaminant:
+ S**2 before annihilation     0.7598,   after     0.7500
+ Optimization completed.
+    -- Stationary point found.
+ **********************************************************************
+
+            Population analysis using the SCF Density.
+
+ **********************************************************************
+
+ Alpha  occ. eigenvalues --  -19.45123 -10.52345  -1.30123  -0.88123  -0.73456
+ Alpha  occ. eigenvalues --   -0.70123  -0.66012  -0.61234
+ Alpha virt. eigenvalues --   -0.25123  -0.10012   0.02123
+  Beta  occ. eigenvalues --  -19.44123 -10.51345  -1.29123  -0.87123  -0.72456
+  Beta  occ. eigenvalues --   -0.69123  -0.65012
+  Beta virt. eigenvalues --   -0.41123  -0.24123  -0.09012
+ Mulliken charges and spin densities:
+               1          2
+     1  C    0.412345   0.301234
+     2  O    0.101234   0.698766
+     3  H    0.243210   0.000000
+     4  H    0.243211   0.000000
+ Sum of Mulliken charges =   1.00000   1.00000
+ Hirshfeld charges, spin densities, dipoles, and CM5 charges using IRadAn=      4:
+              Q-H        S-H        Dx         Dy         Dz        Q-CM5   
+     1  C    0.351234   0.312345   0.000000   0.000000   0.012345   0.301234
+     2  O    0.198766   0.687655   0.000000   0.000000  -0.023456   0.158766
+     3  H    0.225000   0.000000   0.000000   0.081234   0.051234   0.270000
+     4  H    0.225000   0.000000   0.000000  -0.081234   0.051234   0.270000
+       Tot   1.000000   1.000000   0.000000   0.000000   0.091357   1.000000
+ Dipole moment (field-independent basis, Debye):
+    X=              0.0000    Y=              0.0000    Z=             -1.8123  Tot=              1.8123
+ SCF GIAO Magnetic shielding tensor (ppm):
+      1  C    Isotropic =   -12.3456   Anisotropy =   190.1234
+      2  O    Isotropic =  -401.2345   Anisotropy =  1100.5678
+      3  H    Isotropic =    20.1234   Anisotropy =     5.4321
+      4  H    Isotropic =    20.1234   Anisotropy =     5.4321
+ Harmonic frequencies (cm**-1), IR intensities (KM/Mole), Raman scattering
+ activities (A**4/AMU), depolarization ratios for plane and unpolarized
+ incident light, reduced masses (AMU), force constants (mDyne/A),
+ and normal coordinates:
+                     1                      2                      3
+                     A1                     B1                     B2
+ Frequencies --   1183.4200              1251.8700              1527.3000
+ Red. masses --      1.2000                 1.2000                 1.2000
+ Frc consts  --      0.9000                 0.9000                 0.9000
+ IR Inten    --      6.2400                11.0200                 9.8700
+  Atom  AN      X      Y      Z        X      Y      Z        X      Y      Z
+     1   6     0.10   0.00   0.00     0.00   0.10   0.00     0.00   0.00   0.10
+     2   8    -0.05  -0.00  -0.00    -0.00  -0.05  -0.00    -0.00  -0.00  -0.05
+     3   1     0.00   0.30  -0.20     0.00   0.31  -0.20     0.00   0.32  -0.20
+     4   1     0.00  -0.30  -0.20     0.00  -0.31  -0.20     0.00  -0.32  -0.20
+                     4                      5                      6
+                     A1                     B1                     B2
+ Frequencies --   1806.1100              2872.6500              2934.0800
+ Red. masses --      1.2000                 1.2000                 1.2000
+ Frc consts  --      0.9000                 0.9000                 0.9000
+ IR Inten    --     75.3100                61.2000               103.4400
+  Atom  AN      X      Y      Z        X      Y      Z        X      Y      Z
+     1   6     0.10   0.00   0.00     0.00   0.10   0.00     0.00   0.00   0.10
+     2   8    -0.05  -0.00  -0.00    -0.00  -0.05  -0.00    -0.00  -0.00  -0.05
+     3   1     0.00   0.33  -0.20     0.00   0.34  -0.20     0.00   0.35  -0.20
+     4   1     0.00  -0.33  -0.20     0.00  -0.34  -0.20     0.00  -0.35  -0.20
+ 
+ -------------------
+ - Thermochemistry -
+ -------------------
+ Temperature   298.150 Kelvin.  Pressure   1.00000 Atm.
+ Zero-point correction=                           0.024104 (Hartree/Particle)
+ Sum of electronic and zero-point Energies=           -114.101400
+ Sum of electronic and thermal Enthalpies=            -114.097613
+ Sum of electronic and thermal Free Energies=         -114.124212
+ Normal termination of Gaussian 16 at Tue Dec 15 10:21:43 2026.

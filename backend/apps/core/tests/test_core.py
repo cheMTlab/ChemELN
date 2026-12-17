@@ -55,3 +55,14 @@ def test_preferences_merge_and_tool_usage(api, make_user):
     prefs = api.get("/api/me/").json()["preferences"]
     assert prefs["a"] == 1 and prefs["b"] == 2
     assert prefs["tool_usage"] == {"dilution": 2, "molarity": 1}
+
+
+def test_home_quick_functions_are_saved_per_person(api, make_user):
+    api.force_authenticate(make_user())
+    slots = ["scan", None, "/inventory"]
+    r = api.patch("/api/me/", {"preferences": {"home_quick": slots}}, format="json")
+    assert r.status_code == 200 and r.json()["preferences"]["home_quick"] == slots
+    too_many = {"preferences": {"home_quick": ["scan"] * 13}}
+    assert api.patch("/api/me/", too_many, format="json").status_code == 400
+    bad = {"preferences": {"home_quick": [{"x": 1}]}}
+    assert api.patch("/api/me/", bad, format="json").status_code == 400

@@ -766,7 +766,7 @@ class ExperimentListSerializer(SummaryFieldsMixin, serializers.ModelSerializer):
 
     class Meta:
         model = Experiment
-        fields = [*SUMMARY_FIELDS, "best_yield"]
+        fields = [*SUMMARY_FIELDS, "rating", "best_yield"]
         read_only_fields = fields
 
     def get_best_yield(self, obj) -> float | None:
@@ -879,6 +879,9 @@ class ExperimentSerializer(SummaryFieldsMixin, serializers.ModelSerializer):
             k: {"allow_null": True}
             for k in ("reaction_smiles", "scheme_ket", "scheme_above_text", "scheme_below_text")
         }
+        # "New experiment" opens the page at once: the title and everything else are filled
+        # in on the page.
+        extra_kwargs["title"] = {"required": False, "allow_blank": True}
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

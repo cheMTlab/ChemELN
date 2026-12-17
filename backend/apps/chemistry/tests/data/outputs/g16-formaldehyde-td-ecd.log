@@ -1,0 +1,40 @@
+ Entering Gaussian System, Link 0=g16
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.02  7-Jun-2022
+ ******************************************
+ (trimmed for CheMTlab's tests: TD-DFT with rotatory strengths, Gaussian 16's layout)
+ -------------------------------------------------------
+ #P CAM-B3LYP/def2SVP td=(nstates=3)
+ -------------------------------------------------------
+ Charge =  0 Multiplicity = 1
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          6           0        0.000000    0.000000   -0.529700
+      2          8           0        0.000000    0.000000    0.674000
+      3          1           0        0.000000    0.934900   -1.116200
+      4          1           0        0.000000   -0.934900   -1.116200
+ ---------------------------------------------------------------------
+ SCF Done:  E(RCAM-B3LYP) =  -114.381457227     A.U. after   12 cycles
+ Rotatory Strengths (R) in cgs (10**-40 erg-esu-cm/Gauss)
+       state          XX          YY          ZZ    R(length)     R(au)
+         1         0.0000      0.0000      0.0000      0.0000      0.0000
+         2         1.1000      0.2000      0.0000      0.4333      0.0001
+         3        -2.0000      0.1000      0.0000     -0.6333     -0.0002
+ Excitation energies and oscillator strengths:
+
+ Excited State   1:      Singlet-A2     4.0123 eV  309.01 nm  f=0.0000  <S**2>=0.000
+       8 ->  9         0.70357
+ This state for optimization and/or second-order correction.
+ Total Energy, E(TD-HF/TD-DFT) =  -114.234000000    
+
+ Excited State   2:      Singlet-B2     7.2345 eV  171.38 nm  f=0.0412  <S**2>=0.000
+       7 ->  9         0.68012
+       8 -> 10         0.15012
+
+ Excited State   3:      Singlet-A1     8.1234 eV  152.63 nm  f=0.1210  <S**2>=0.000
+       6 ->  9         0.69123
+ SavETr:  write IOETrn=   770 NScale= 10 NData=  16 NLR=1 NState=    3 LETran=      64.
+ Normal termination of Gaussian 16 at Tue Dec 15 11:02:10 2026.

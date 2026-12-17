@@ -10,6 +10,13 @@ import type { Page } from '../../api/types'
 import { ROLE_LABELS, useApp } from '../../components/context'
 import { fmtDate, notifyError } from '../../components/pickers'
 import { todayIso } from './dayRules'
+import { Linked } from './Linked'
+
+const OPENS: Record<string, string> = {
+  experiment: 'Open in my lab book',
+  campaign: 'Open a screening campaign',
+  calculation: 'Start in the Studio',
+}
 
 const PRIORITY = { 1: 'High', 2: 'Medium', 3: 'Low' } as const
 
@@ -31,7 +38,7 @@ export function TaskList({ project }: { project: OrganizerProject }) {
     queryFn: () => api<ActivityKind[]>(`/api/organizer/kinds/?group=${project.group}`),
     enabled: project.my_access !== 'read',
   })
-  const [v, setV] = useState({ title: '', assignee: null as string | null, kind: null as string | null, hours: '' as number | '', due: '', priority: '2', depends_on: [] as string[] })
+  const [v, setV] = useState({ title: '', assignee: null as string | null, kind: null as string | null, hours: '' as number | '', due: '', priority: '2', depends_on: [] as string[], smiles: '', open_linked: true })
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['tasks'] })
     qc.invalidateQueries({ queryKey: ['today'] })
@@ -47,14 +54,17 @@ export function TaskList({ project }: { project: OrganizerProject }) {
         due: v.due || null,
         priority: Number(v.priority),
         depends_on: v.depends_on,
+        smiles: v.smiles.trim(),
+        open_linked: v.open_linked,
       }),
     onSuccess: () => {
-      setV({ ...v, title: '', hours: '', due: '', depends_on: [] })
+      setV({ ...v, title: '', hours: '', due: '', depends_on: [], smiles: '' })
       refresh()
     },
     onError: notifyError,
   })
   const done = useMutation({ mutationFn: (t: Task) => post(`/api/organizer/tasks/${t.id}/done/`, { done: t.status !== 'done' }), onSuccess: refresh, onError: notifyError })
+  const openIt = useMutation({ mutationFn: (t: Task) => post(`/api/organizer/tasks/${t.id}/open/`, {}), onSuccess: refresh, onError: notifyError })
   const star = useMutation({ mutationFn: (t: Task) => post(`/api/organizer/tasks/${t.id}/star/`), onSuccess: refresh, onError: notifyError })
   const all = tasks.data?.results ?? []
   const open = all.filter((t) => t.status === 'open' || t.status === 'blocked')
@@ -75,9 +85,14 @@ export function TaskList({ project }: { project: OrganizerProject }) {
               {t.due && <Text size="xs" c={late ? 'red' : 'dimmed'}>due {fmtDate(t.due)}</Text>}
               {t.priority === 1 && <Badge size="xs" color="red" variant="light">High</Badge>}
               {(t.depends_on ?? []).length > 0 && t.status !== 'done' && <Badge size="xs" color="gray" variant="outline">waits for {(t.depends_on ?? []).length}</Badge>}
-              {t.experiment_code && <Anchor component={Link} to={`/eln/${t.experiment}`} size="xs" ff="ui-monospace, Menlo, monospace">{t.experiment_code}</Anchor>}
               {t.idea_title && <Text size="xs" c="dimmed">from an idea</Text>}
             </Group>
+            <Linked task={t} size="xs" />
+            {t.opens && !t.experiment && !t.campaign && !t.compute_job && !Object.keys(t.compute_draft ?? {}).length && t.status !== 'done' && (mine || t.assigned_by === me?.id) && (
+              <Button size="compact-xs" variant="light" mt={2} onClick={() => openIt.mutate(t)} loading={openIt.isPending && openIt.variables?.id === t.id}>
+                {OPENS[t.opens] ?? 'Open'}
+              </Button>
+            )}
           </Box>
         </Group>
         {mine && t.status !== 'done' && (
@@ -108,6 +123,22 @@ export function TaskList({ project }: { project: OrganizerProject }) {
               <NumberInput label="Hours" placeholder="Kind's" min={0.25} step={0.25} w={90} value={v.hours} onChange={(n) => setV({ ...v, hours: n === '' ? '' : Number(n) })} />
               <TextInput label="Due" type="date" w={150} value={v.due} onChange={(e) => setV({ ...v, due: e.currentTarget.value })} />
               <Select label="Priority" w={110} data={Object.entries(PRIORITY).map(([value, label]) => ({ value, label }))} value={v.priority} onChange={(p) => p && setV({ ...v, priority: p })} />
+            </Group>
+            <Group align="end">
+              <TextInput
+                label="Structure"
+                description="Optional: product of the experiment, molecule of the calculation"
+                placeholder="SMILES"
+                w={260}
+                value={v.smiles}
+                onChange={(e) => setV({ ...v, smiles: e.currentTarget.value })}
+              />
+              <Checkbox
+                mb={8}
+                label="Synthesis, Screening, Computation: open it in the lab book, screening or Studio"
+                checked={v.open_linked}
+                onChange={(e) => setV({ ...v, open_linked: e.currentTarget.checked })}
+              />
             </Group>
             <Group align="end">
               <MultiSelect label="After" placeholder="Tasks it waits for" style={{ flex: 1 }} data={open.map((t) => ({ value: t.id, label: t.title }))} value={v.depends_on} onChange={(d) => setV({ ...v, depends_on: d })} clearable />

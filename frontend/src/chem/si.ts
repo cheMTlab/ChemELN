@@ -73,7 +73,17 @@ export function countCarbons(text: string) {
 const end = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`)
 const sub = (s: string) => s.replace(/([A-Za-z)])(\d+)/g, '$1<sub>$2</sub>')
 
+/** Escape what the user typed before it goes into the HTML version (it is shown as HTML). */
+const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
 export function siParagraph(p: SiProduct, c: Char, formula: string | undefined, number?: number | string): { text: string; html: string } {
+  const text = buildSi(p, c, formula, number).text
+  const safeC: Char = Object.fromEntries(Object.entries(c).map(([k, v]) => [k, escHtml(String(v ?? ''))]))
+  const html = buildSi({ ...p, name: escHtml(p.name ?? '') }, safeC, formula, number === undefined ? undefined : escHtml(String(number))).html
+  return { text, html }
+}
+
+function buildSi(p: SiProduct, c: Char, formula: string | undefined, number?: number | string): { text: string; html: string } {
   const T: string[] = []
   const H: string[] = []
   const add = (t: string, h = t) => { T.push(end(t)); H.push(end(h)) }

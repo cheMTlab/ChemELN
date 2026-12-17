@@ -149,6 +149,13 @@ def embed_3d(mol: Chem.Mol, n_conf: int = 10, seed: int = 42, torsions=None) -> 
         energies = _constrained(mh, ids, torsions)
         method = "MMFF94" if AllChem.MMFFHasAllMoleculeParams(mh) else "UFF"
         method += ", drawn conformations kept"
+        # forcing a crowded conformation (an all-s-cis polyene) can twist a double bond or a
+        # centre instead: such conformers are not the drawn molecule and are dropped
+        good = [k for k, cid in enumerate(ids) if same_stereo(mh, mol, cid)]
+        if not good:
+            return embed_3d(mol, n_conf, seed)  # the drawn conformations cannot be kept
+        ids = [ids[k] for k in good]
+        energies = [energies[k] for k in good]
         res = [(0, e) for e in energies]
     elif AllChem.MMFFHasAllMoleculeParams(mh):
         res = AllChem.MMFFOptimizeMoleculeConfs(mh, maxIters=2000)
@@ -191,8 +198,44 @@ def _spread_fragments(mh: Chem.Mol, ids: list[int]) -> None:
             edge = float((xyz[:, 0] + shift[0]).max())
 
 
+def same_stereo(mh: Chem.Mol, mol: Chem.Mol, cid: int = -1) -> bool:
+    """Has this 3D conformer the E/Z and R/S of the drawn molecule?"""
+    want = Chem.MolToSmiles(Chem.RemoveHs(mol, sanitize=False))
+    m = Chem.Mol(mh, confId=cid) if cid >= 0 else Chem.Mol(mh)
+    if cid >= 0:
+        conf = Chem.Conformer(mh.GetConformer(cid))
+        m.RemoveAllConformers()
+        m.AddConformer(conf, assignId=True)
+    Chem.AssignStereochemistryFrom3D(m)
+    try:
+        got = Chem.MolToSmiles(Chem.RemoveHs(m))
+        return Chem.CanonSmiles(got) == Chem.CanonSmiles(want)
+    except Exception:  # noqa: BLE001 - cannot tell: keep it
+        return True
+
+
+def _double_bond_holds(mh: Chem.Mol, conf) -> list[tuple]:
+    """Each stereogenic double bond held at its embedded dihedral (±10°): ETKDG puts E and Z
+    right, and the force field must not turn them while other torsions are forced."""
+    from rdkit.Chem import rdMolTransforms as T
+
+    out = []
+    for b in mh.GetBonds():
+        if b.GetBondType() != Chem.BondType.DOUBLE or b.IsInRing():
+            continue
+        i, j = b.GetBeginAtom(), b.GetEndAtom()
+        ni = [n.GetIdx() for n in i.GetNeighbors() if n.GetIdx() != j.GetIdx()]
+        nj = [n.GetIdx() for n in j.GetNeighbors() if n.GetIdx() != i.GetIdx()]
+        if not ni or not nj:
+            continue
+        phi = T.GetDihedralDeg(conf, ni[0], i.GetIdx(), j.GetIdx(), nj[0])
+        out.append((ni[0], i.GetIdx(), j.GetIdx(), nj[0], phi - 10, phi + 10))
+    return out
+
+
 def _constrained(mh: Chem.Mol, ids: list[int], torsions) -> list[float]:
-    """Set each torsion into its window, then optimise with the torsion held there."""
+    """Set each torsion into its window, then optimise with the torsion held there (and every
+    double bond held as embedded)."""
     from rdkit.Chem import rdMolTransforms as T
 
     mmff = AllChem.MMFFHasAllMoleculeParams(mh)
@@ -200,6 +243,7 @@ def _constrained(mh: Chem.Mol, ids: list[int], torsions) -> list[float]:
     energies = []
     for cid in ids:
         conf = mh.GetConformer(cid)
+        flat = _double_bond_holds(mh, conf)
         for a, b, c, d, lo, hi in torsions:
             phi = T.GetDihedralDeg(conf, a, b, c, d) % 360
             if not (lo % 360 <= phi <= hi % 360 if lo >= 0 else (phi >= lo % 360 or phi <= hi)):
@@ -212,7 +256,7 @@ def _constrained(mh: Chem.Mol, ids: list[int], torsions) -> list[float]:
             if mmff
             else AllChem.UFFGetMoleculeForceField(mh, confId=cid)
         )
-        for a, b, c, d, lo, hi in torsions:
+        for a, b, c, d, lo, hi in [*torsions, *flat]:
             if mmff:
                 ff.MMFFAddTorsionConstraint(a, b, c, d, False, lo, hi, 200.0)
             else:

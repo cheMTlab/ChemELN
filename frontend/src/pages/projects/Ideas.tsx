@@ -35,6 +35,7 @@ import { fmtDate, fmtDateTime, notifyError } from '../../components/pickers'
 import { SmilesImage } from '../../components/SmilesImage'
 import StructureEditorModal from '../../components/StructureEditorModal'
 import { cleanDois, COMPUTE_KINDS, COLUMNS, TECHNIQUES, KIND_COLOR, KIND_LABEL, MOVE_LABEL, moveNeeds, STATUS_COLOR, STATUS_LABEL, toColumns } from './ideaRules'
+import { Linked } from './Linked'
 
 const PRIORITY: Record<number, { label: string; color: string }> = {
   1: { label: 'High', color: 'red' },
@@ -250,7 +251,7 @@ function NewIdea({ opened, onClose, project, onDone }: { opened: boolean; onClos
   const exps = useQuery({
     queryKey: ['experiments', 'project', project.id],
     queryFn: () => api<Page<ExperimentSummary>>(`/api/experiments/?project=${project.id}&page_size=50`),
-    enabled: opened && v.kind === 'characterisation',
+    enabled: opened && (v.kind === 'characterisation' || v.kind === 'screening'),
   })
   const others = (people.data ?? []).filter((p) => p.id !== me?.id)
   const assignable = (people.data ?? []).filter((p) => p.can_assign && p.id !== me?.id)
@@ -271,7 +272,7 @@ function NewIdea({ opened, onClose, project, onDone }: { opened: boolean; onClos
         template: v.kind === 'synthesis' ? v.template : null,
         compute_kind: v.kind === 'computational' ? (v.compute_kind ?? '') : '',
         technique: v.kind === 'characterisation' ? (v.technique ?? '') : '',
-        experiment: v.kind === 'characterisation' ? v.experiment : null,
+        experiment: v.kind === 'characterisation' || v.kind === 'screening' ? v.experiment : null,
       }),
     onSuccess: (idea) => {
       invalidate()
@@ -305,7 +306,7 @@ function NewIdea({ opened, onClose, project, onDone }: { opened: boolean; onClos
         <Textarea label="Details" autosize minRows={3} value={v.text} onChange={(e) => setV({ ...v, text: e.currentTarget.value })} />
         <MultiSelect
           label="Send to"
-          description="People who read it and discuss it (you can always propose upward)"
+          description="Everyone on the project sees the idea; these people are also told. Empty: whoever approves ideas here is told."
           searchable
           data={others.map((p) => ({ value: p.id, label: label(p) }))}
           value={v.recipients}
@@ -313,7 +314,7 @@ function NewIdea({ opened, onClose, project, onDone }: { opened: boolean; onClos
         />
         <Select
           label="Who does it"
-          description={assignable.length ? 'Empty: you. You can give work only to the people listed here.' : 'You can only propose: whoever accepts the idea decides who does it.'}
+          description={assignable.length ? 'Empty: you. You can give work only to the people listed here.' : 'You propose: whoever approves the idea (PI, PostDoc or PhD) decides who does it.'}
           clearable
           disabled={!assignable.length}
           data={assignable.map((p) => ({ value: p.id, label: label(p) }))}
@@ -335,7 +336,7 @@ function NewIdea({ opened, onClose, project, onDone }: { opened: boolean; onClos
         {v.kind === 'synthesis' && (
           <Select
             label="Template"
-            description="On acceptance a planned experiment is opened in the lab book of whoever does it"
+            description="On approval a planned experiment is opened in the lab book of whoever does it"
             clearable
             data={tplList.map((t) => ({ value: t.id, label: t.name }))}
             value={v.template}
@@ -345,10 +346,21 @@ function NewIdea({ opened, onClose, project, onDone }: { opened: boolean; onClos
         {v.kind === 'computational' && (
           <Select
             label="Calculation"
-            description="On acceptance a draft is prepared; it runs only when started"
+            description="On approval it starts in the Studio of whoever does it (from the structure above; without one it waits as a draft)"
             data={COMPUTE_KINDS}
             value={v.compute_kind}
             onChange={(k) => setV({ ...v, compute_kind: k })}
+          />
+        )}
+        {v.kind === 'screening' && (
+          <Select
+            label="Reaction to screen"
+            description="On approval a screening campaign is opened for whoever does it, from this experiment"
+            clearable
+            searchable
+            data={(exps.data?.results ?? []).map((e) => ({ value: e.id, label: `${e.code} ${e.title}` }))}
+            value={v.experiment}
+            onChange={(e) => setV({ ...v, experiment: e })}
           />
         )}
         {v.kind === 'characterisation' && (
@@ -367,7 +379,7 @@ function NewIdea({ opened, onClose, project, onDone }: { opened: boolean; onClos
         )}
         <TagsInput label="References (DOI)" placeholder="10.1021/… then Enter" value={v.dois} onChange={(d) => setV({ ...v, dois: d })} />
         <Button onClick={() => create.mutate()} disabled={!v.title.trim()} loading={create.isPending}>
-          {v.assignee ? 'Give this work' : v.recipients.length ? 'Send' : 'Save'}
+          {v.assignee ? 'Give this work' : v.recipients.length ? 'Send' : 'Propose to the project'}
         </Button>
       </Stack>
       <StructureEditorModal
@@ -396,8 +408,8 @@ function IdeaDrawer({ id, onClose }: { id: string | null; onClose: () => void })
   })
   const i = idea.data
   const people = useQuery({
-    queryKey: ['project-people', i?.project],
-    queryFn: () => api<ProjectPerson[]>(`/api/organizer/projects/${i?.project}/people/`),
+    queryKey: ['project-people', i?.project, 'idea', id],
+    queryFn: () => api<ProjectPerson[]>(`/api/organizer/projects/${i?.project}/people/?idea=${id}`),
     enabled: !!i && pending === 'accepted',
   })
   const say = useMutation({
@@ -505,7 +517,7 @@ function IdeaDrawer({ id, onClose }: { id: string | null; onClose: () => void })
                 {pending === 'accepted' && (
                   <Select
                     label="Who does it"
-                    description={`Empty: ${i.worker_name}`}
+                    description={`Approving makes it a task at once. Empty: ${i.worker_name}`}
                     clearable
                     data={(people.data ?? []).filter((p) => p.can_assign).map((p) => ({ value: p.id, label: `${p.name} (${ROLE_LABELS[p.role]})` }))}
                     value={assignee}
@@ -584,24 +596,10 @@ function Became({ idea, onChange }: { idea: Idea; onChange: () => void }) {
               <Badge size="sm" variant="light" color={t.status === 'done' ? 'green' : 'blue'}>Task {t.status}</Badge>
               <Text size="sm">{t.kind_name || 'Task'} · ~{t.estimated_hours} h · {t.assignee_name}</Text>
             </Group>
-            {t.experiment && (
-              <Text size="sm">
-                Experiment <Anchor component={Link} to={`/eln/${t.experiment}`} ff="ui-monospace, Menlo, monospace">{t.experiment_code}</Anchor>
-                {t.experiment_status ? ` (${t.experiment_status.replace('_', ' ')})` : ''}
-              </Text>
-            )}
-            {Object.keys(t.compute_draft ?? {}).length > 0 && !t.compute_job && (
-              <Group gap="xs">
-                <Text size="sm">Calculation ready: {String((t.compute_draft as { kind?: string }).kind ?? '')}, not started.</Text>
-                {(t.assignee === me?.id) && (
-                  <Button size="compact-xs" onClick={() => launch.mutate(t)} loading={launch.isPending}>Start calculation</Button>
-                )}
-              </Group>
-            )}
-            {t.compute_job && (
-              <Text size="sm">
-                Calculation <Anchor component={Link} to="/studio">{t.compute_status}</Anchor>
-              </Text>
+
+            <Linked task={t} />
+            {Object.keys(t.compute_draft ?? {}).length > 0 && !t.compute_job && (t.assignee === me?.id) && !!(t.compute_draft as { smiles?: string }).smiles && (
+              <Button size="compact-xs" w="fit-content" onClick={() => launch.mutate(t)} loading={launch.isPending}>Start calculation</Button>
             )}
             {t.char_request_detail && (
               <Group gap="xs">

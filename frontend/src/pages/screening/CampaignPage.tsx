@@ -51,6 +51,7 @@ import Relationships from './Relationships'
 import MaterialsPanel from './Materials'
 import RobotExport from './RobotExport'
 import { ExperimentPreview } from '../../components/Previews'
+import { TasksAbout } from '../projects/Linked'
 
 const PLATE_SHAPES: Record<number, [number, number]> = { 6: [2, 3], 12: [3, 4], 24: [4, 6], 48: [6, 8], 96: [8, 12], 384: [16, 24] }
 
@@ -107,6 +108,7 @@ export default function CampaignPage() {
         {c.source_experiment && (
           <Anchor component={Link} to={`/eln/${c.source_experiment}`} size="sm">Screening of a lab-book reaction: open the source entry</Anchor>
         )}
+        {c.project && <TasksAbout campaign={c.id} />}
       </div>
       <SummaryStrip c={c} runs={allRuns} />
       {(c.reaction_display || c.reaction_smiles) && (

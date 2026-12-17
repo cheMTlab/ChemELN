@@ -54,7 +54,7 @@ export function dftRefs(o: DftOptions): RefKey[] {
     !dlpno && o.task === 'ts' && 'prfoBaker',
     !dlpno && o.task === 'irc' && 'irc',
     !dlpno && o.task === 'irc' && 'ircGS',
-    !dlpno && o.task === 'td' && 'tddft',
+    !dlpno && (o.task === 'td' || o.task === 'tdopt') && 'tddft',
     !dlpno && o.task === 'td' && 'tddftImpl',
     !dlpno && o.task === 'td' && orca && 'tda',
     !dlpno && o.task === 'nmr' && 'giao',

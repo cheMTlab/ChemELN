@@ -432,9 +432,13 @@
 .record-section h3 { font-size: 15px; margin: 14px 0 6px; }
 .record-images { display: flex; flex-wrap: wrap; gap: 10px; }
 .record-images img { max-width: 220px; }
+/* short printout: two pages at most, long texts clipped */
+.record-short .rich-text { max-height: 30em; overflow: hidden; }
+.record-short .record-scheme img, .record-short .record-scheme svg { max-height: 60mm; }
 @media print {
   .eln-sidebar, .eln-open-tabs, .no-print { display: none !important; }
   .experiment-record { break-after: page; }
+  .record-short { max-height: 540mm; overflow: hidden; } /* two A4 pages */
 }
 
 /* --- phone and tablet ---------------------------------------------------------------------------------------- */

@@ -183,6 +183,7 @@ export interface ExperimentSummary {
   finished_on: string | null
   short_note: string | null
   is_final: boolean
+  rating?: number | null
   is_locked: boolean
   can_write?: boolean
   signed: boolean

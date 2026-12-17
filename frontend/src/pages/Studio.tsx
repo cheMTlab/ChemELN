@@ -40,6 +40,8 @@ import StereoPanel from './studio/StereoPanel'
 import Viewer3D from './studio/Viewer3D'
 import { JobsPanel, WorkflowBuilder } from './studio/Workflows'
 import MethodsSettings from './studio/MethodsSettings'
+import { ExcitedOptPanel } from './studio/ExcitedOpt'
+import ViewOutputs from './studio/ViewOutputs'
 
 function download(name: string, text: string) {
   const a = document.createElement('a')
@@ -85,7 +87,7 @@ export default function Studio() {
   // a radical ion or triplet set with the buttons belongs to that molecule, not the next one
   const [ionFromButtons, setIonFromButtons] = useState(false)
   const xtbOpts = { solvent: '', ewin: 6, nprocs: 4, level: 'tight' }
-  const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ xtb: boolean; crest: boolean; stda: boolean; mlp?: boolean }>('/api/chem/compute/availability/') })
+  const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ xtb: boolean; crest: boolean; stda: boolean; mlp?: boolean; gxtb?: boolean }>('/api/chem/compute/availability/') })
 
   useEffect(() => {
     if (!host) return
@@ -182,7 +184,7 @@ export default function Studio() {
     xyz: result.xyz, smiles: m.isomeric_smiles || m.smiles, charge: result.charge, mult: result.multiplicity,
     keep: result.keep_conformations ?? [], label: result.resolved?.name ?? m.formula,
   } : null), [result, m])
-  const availFlags = { xtb: !!avail.data?.xtb, crest: !!avail.data?.crest, stda: !!avail.data?.stda, mlp: !!avail.data?.mlp }
+  const availFlags = { xtb: !!avail.data?.xtb, crest: !!avail.data?.crest, stda: !!avail.data?.stda, mlp: !!avail.data?.mlp, gxtb: !!avail.data?.gxtb }
   const needStructure = (what: string) => (
     <Alert color="gray" p="sm">
       {what} needs a structure: draw it above and press <b>Use drawing</b>, or paste/type it and press <b>Convert</b>.
@@ -316,6 +318,7 @@ export default function Studio() {
             <Tabs.Tab value="excited">Find a property</Tabs.Tab>
             <Tabs.Tab value="dft">DFT inputs</Tabs.Tab>
             <Tabs.Tab value="jobs">Your calculations</Tabs.Tab>
+            <Tabs.Tab value="view">View outputs</Tabs.Tab>
             <Tabs.Tab value="methods">Methods</Tabs.Tab>
           </Tabs.List>
 
@@ -334,6 +337,19 @@ export default function Studio() {
                     avail={availFlags}
                     locked={locked}
                   />
+                  {(startGeom || locked || structure) && (avail.data?.xtb || avail.data?.gxtb) && (
+                    <Box mt="md">
+                      <ExcitedOptPanel
+                        key={startGeom?.xyz ?? locked?.xyz ?? structure?.xyz}
+                        xyz={(startGeom?.xyz ?? locked?.xyz ?? structure?.xyz)!}
+                        smiles={startGeom ? undefined : locked?.smiles}
+                        charge={startGeom?.charge ?? structure?.charge ?? 0}
+                        mult={startGeom?.mult ?? structure?.mult ?? 1}
+                        label={startGeom?.label ?? (locked ? 'the locked 3D geometry' : 'the drawn structure (RDKit/MMFF 3D): pick a conformer first for a real minimum')}
+                        gxtb={!!avail.data?.gxtb}
+                      />
+                    </Box>
+                  )}
                   {result?.xtb && (
                     <Stack gap={4} mt="md">
                       <Copyable label="xtb command" value={result.xtb} />
@@ -372,6 +388,10 @@ export default function Studio() {
                 )}
               </Stack>
             ) : needStructure('A DFT input')}
+          </Tabs.Panel>
+
+          <Tabs.Panel value="view" pt="md">
+            {seen.has('view') && <ViewOutputs />}
           </Tabs.Panel>
 
           <Tabs.Panel value="methods" pt="md">

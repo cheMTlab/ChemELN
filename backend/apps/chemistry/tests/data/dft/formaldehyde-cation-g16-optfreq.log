@@ -1,0 +1,82 @@
+ Entering Gaussian System, Link 0=g16
+ Input=02-cation.gjf
+ Output=02-cation.log
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.02  7-Jun-2022
+                14-Dec-2026 
+ ******************************************
+ (trimmed for CheMTlab's tests: the parts refine.py reads, in Gaussian 16's layout)
+ %nprocshared=8
+ %mem=13926MB
+ %chk=formaldehydecation.chk
+ -----------------------------------------------------------------------
+ #P UB3LYP/def2SVP EmpiricalDispersion=GD3BJ opt freq int=ultrafine scr
+ f=(smd,solvent=acetonitrile)
+ -----------------------------------------------------------------------
+ 1/18=20,19=15,26=3,38=1/1,3;
+ ------------------
+ formaldehyde cation
+ ------------------
+ Symbolic Z-matrix:
+ Charge =  1 Multiplicity = 2
+ C                     0.0218    0.        0. 
+ O                     1.2232    0.        0. 
+ H                    -0.5673    0.9312    0. 
+ H                    -0.5673   -0.9312    0. 
+ 
+                          Input orientation:                          
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          6           0        0.021800    0.000000    0.000000
+      2          8           0        1.223200    0.000000    0.000000
+      3          1           0       -0.567300    0.931200    0.000000
+      4          1           0       -0.567300   -0.931200    0.000000
+ ---------------------------------------------------------------------
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          6           0        0.000000    0.000000   -0.528700
+      2          8           0        0.000000    0.000000    0.672700
+      3          1           0        0.000000    0.931200   -1.117800
+      4          1           0        0.000000   -0.931200   -1.117800
+ ---------------------------------------------------------------------
+ SCF Done:  E(UB3LYP) =  -114.120938112     A.U. after   21 cycles
+ Optimization completed.
+    -- Stationary point found.
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          6           0        0.000000    0.000000   -0.531560
+      2          8           0        0.000000    0.000000    0.668040
+      3          1           0        0.000000    0.955430   -1.098110
+      4          1           0        0.000000   -0.955430   -1.098110
+ ---------------------------------------------------------------------
+ SCF Done:  E(UB3LYP) =  -114.125504631     A.U. after   15 cycles
+ Harmonic frequencies (cm**-1), IR intensities (KM/Mole), Raman scattering
+ activities (A**4/AMU), depolarization ratios for plane and unpolarized
+ incident light, reduced masses (AMU), force constants (mDyne/A),
+ and normal coordinates:
+                      1                      2                      3
+                     B1                     B2                     A1
+ Frequencies --    845.2311              1012.8840              1296.5502
+ Red. masses --      1.3700                 1.3100                 1.1500
+                      4                      5                      6
+                     A1                     A1                     B2
+ Frequencies --   1690.4425              2791.7713              2889.0034
+ Red. masses --     11.3400                 1.0600                 1.1000
+ 
+ -------------------
+ - Thermochemistry -
+ -------------------
+ Temperature   298.150 Kelvin.  Pressure   1.00000 Atm.
+ Zero-point correction=                           0.024104 (Hartree/Particle)
+ Sum of electronic and zero-point Energies=           -114.101400
+ Sum of electronic and thermal Enthalpies=            -114.097613
+ Sum of electronic and thermal Free Energies=         -114.124212
+ Normal termination of Gaussian 16 at Mon Dec 14 10:21:43 2026.

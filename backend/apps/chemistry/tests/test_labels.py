@@ -29,7 +29,7 @@ def test_labels_say_what_each_geometry_is(make_user):
     rc = _job(u, title="third step", result_xyz=XYZ, status="done", options={**o, "role": "rc_opt"})
     # numbered: the code first, then the readable name
     lp, lr = (job_label(j).split(" · ", 1)[1] for j in (pc, rc))
-    assert job_label(pc).startswith("1-product1 · ")
+    assert job_label(pc).startswith("US-1-product1 · ")  # the owner's initials first
     assert lp.startswith("third step — Product · CH₂ClO⁺ (5 atoms) · minimum")
     assert lr.startswith("third step — Reaction complex")
     assert lp != lr
@@ -38,7 +38,7 @@ def test_labels_say_what_each_geometry_is(make_user):
     assert job_label(reac).split(" · ", 1)[0].endswith("-sm1")
     plain = _job(u, kind="xtb_opt", title="", smiles="CCO", options={"multiplicity": 2})
     plain.code = "3-opt"  # the number first, the readable name kept
-    assert job_label(plain).startswith("3-opt · CCO — Optimised")
+    assert job_label(plain).startswith("US-3-opt · CCO — Optimised")
 
 
 def test_geometry_list_has_every_finished_structure_with_its_label(api, make_user):

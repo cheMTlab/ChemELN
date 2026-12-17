@@ -184,6 +184,15 @@ class ComputeJob(BaseModel):
     # structure's code in it: "3-TS1", "3-complex1", "3-sm2" (see numbering.py)
     calc_no = models.PositiveIntegerField(null=True, blank=True, db_index=True)
     code = models.CharField(max_length=40, blank=True)
+    # the owner's initials when it was numbered, shown in front of the code: NM-3-TS1. Stored, so
+    # a later change of name leaves the code as it was
+    initials = models.CharField(max_length=6, blank=True)
+
+    @property
+    def full_code(self) -> str:
+        from .numbering import full_code
+
+        return full_code(self.initials, self.code)
 
     class Meta:
         ordering = ["-created_at"]

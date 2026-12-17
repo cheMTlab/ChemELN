@@ -16,6 +16,8 @@
   - **Find a property**: a guided list, from instant descriptors (logP, TPSA, solubility, drug-likeness) to logP and pKa with xtb, BDEs, excited states and UV-Vis (with OMNI-P3x), redox potentials.
   - **DFT inputs**.
   - **Your calculations**.
+  - **View outputs**: drop output files to see what is in them; nothing is saved.
+  - **Methods**.
 
 The tabs that need a structure say so. They also work from a geometry taken from any finished calculation (**Use → Start a new workflow from here**).
 
@@ -91,7 +93,19 @@ Every calculation gets a number: 1, 2, 3… for each user, in the order started.
 - `3-irc1`, `3-irc2`: the two IRC sides;
 - in a workflow, the step: `5-opt1`, `5-freq1`, `5-uv1`.
 
-The codes appear on the chips in **Your calculations**, in every structure picker (energy scheme, reaction builder, "a complex I already have"), and on the TS, complex and product cards of a search. When a re-run reuses a structure, the copy gets the code of its new search. Calculations made before codes existed were numbered in the order they were made.
+**Initials in front.** The code is shown with the initials of the person who ran the calculation: `NM-3-TS1`. The initials come from the profile's *Initials*, if set (as for lab-book codes); otherwise from the first letters of the first and last name; otherwise from the email address. They are stored with the number when the calculation is made, so a later change of name leaves existing codes as they were. Every structure of one calculation keeps the same initials. Calculations made before initials were added got their owner's current initials.
+
+The codes appear in these places:
+- the chips in **Your calculations**;
+- every structure picker (energy scheme, reaction builder, "a complex I already have") and the 3D viewers;
+- the TS, complex and product cards of a search, and the levels of an energy profile (in its CSV);
+- the S₁/T₁ minima;
+- the names of downloaded files: `NM-3-TS1-input.xyz`, and DFT inputs such as `NM-3-TS1_…-optfreq.inp`;
+- the Refine with DFT inputs and zip (`01-ground_NM-3-gs1.inp`, `NM-3-redox-dft-inputs.zip`).
+
+When a re-run reuses a structure, the copy gets the code of its new search. Calculations made before codes existed were numbered in the order they were made.
+
+**Finding a calculation by its code.** Pickers search their labels, so a code typed without the initials (`3-TS1`) still finds it. The API looks a calculation up by either form: `/api/compute-jobs/?code=NM-3-TS1` or `?code=3-TS1`.
 
 ## Rotational barriers
 The **Rotational barrier** tab estimates how hard it is to turn a bond, which tells you, for example, whether a biaryl will exist as separable atropisomers or whether an amide shows two rotamers in the NMR.
@@ -301,6 +315,135 @@ Saving runs it on **water**: a single point, and an optimisation if ticked. The 
 
 This was checked end to end by registering xtb's GFN-FF as if it were a new program (`{xyz} --gfnff --chrg {charge} --uhf {uhf} {opt} {solvent}`, xtb style): it passed the water test and optimised a stretched ethanol (C–O 1.62 Å back to a normal bond) without going through the built-in xtb path (`test_methods.py`). Frequencies, scans and TS searches still need one of xtb's own levels: an added method gives energies and optimised geometries.
 
+## S₁ and T₁ minima (excited-state optimisations)
+Is there a way to take a molecule and optimise its S₁ state directly? Yes, three ways, all running the same calculations:
+- **From a conformer or any finished calculation:** in **Your calculations**, open it, then **Use → Optimise S₁ and T₁ minima**. For a conformer search, each conformer row has the same Use menu.
+- **In Find conformations:** the **S₁ and T₁ minima** card below the workflow builder starts from the geometry shown there. That is the chosen starting geometry ("Start a new workflow from here"), else the locked 3D geometry, else the drawn structure.
+- **In Find a property → Excited states**, under the excited-state calculation.
+- **As one step of a workflow:** an optimisation, a single point or an opt + freq step has an **Electronic state** choice: ground state, S₁ or T₁. This gives the geometry; for adiabatic energies use the card, which runs S₀ at the same level.
+
+**What it runs.** With excited-state g-xTB installed (xtb_ST-gxtb; Bädorf et al., ChemRxiv 2026, see the OMNI-P3x and g-xTB notes above for licence and set-up), three optimisations, all at that one level:
+1. S₀, spin-polarised.
+2. S₁ from the S₀ minimum. S₁ is the HOMO→LUMO open-shell singlet, found by ΔSCF with maximum overlap. Every optimisation step starts again from the S₀ orbitals of the same geometry.
+3. T₁ from the S₀ minimum, the spin-polarised triplet.
+
+At each excited minimum S₀ is computed again. That gives the vertical emission (fluorescence from S₁, phosphorescence from T₁), and it checks that S₁ has not fallen back to S₀: if S₁ comes within 0.05 eV of S₀, the calculation stops and says so.
+
+**What you get.** The three structures in 3D, their energies, the adiabatic S₀→S₁ and S₀→T₁ energies, the emission from each minimum and the adiabatic S₁–T₁ gap (negative means inverted, S₁ below T₁).
+
+These are electronic energies at each state's own minimum, with no zero-point energy. An optimisation keeps the symmetry it starts with: start from a real conformer, not a flat drawing.
+
+**Without excited-state g-xTB**, S₁ cannot be optimised: the card says what is missing, which is the xtb_ST-gxtb binary and its parameter file (CC BY-NC-SA, installed by an administrator, never shipped with CheMTlab). T₁ and S₀ then run with GFN2-xTB, with T₁ as the triplet ground state.
+
+**Check (formaldehyde, n→π\*, real run in `test_refine.py`):**
+
+| | This calculation | Experiment |
+|---|---|---|
+| C=O in S₀ | 1.20 Å | 1.21 Å |
+| C=O in S₁ | 1.32 Å | 1.32 Å |
+| C=O in T₁ | 1.30 Å | – |
+| S₀→S₁, adiabatic | 3.66 eV | 3.49 eV (0–0) |
+| S₀→T₁, adiabatic | 3.39 eV | 3.12 eV (0–0) |
+| S₁–T₁ gap | 0.27 eV | about 0.37 eV |
+
+The run started planar, so both excited minima stayed planar; the real ones are slightly pyramidal. **Benzaldehyde**, run through the app from its locked 3D geometry, took under a minute: S₀→S₁ 3.35 eV (experiment 0–0: 3.34 eV), S₀→T₁ 3.16 eV (3.12 eV), S₁–T₁ gap 0.19 eV, emission 2.90 eV from S₁ and 2.79 eV from T₁. The experimental values are 0–0 energies, which include zero-point energy, so a few tenths of an eV of difference is expected. Refine with TD-DFT (next section).
+
+## Refine with DFT (every property)
+Every computed property has a **Refine with DFT** panel under its result:
+- redox potentials and triplet energy
+- bond dissociation energies
+- pKa, including C–H pKa
+- triplet energies and S₁/T₁ minima
+- barriers from a scan study
+- energy profiles, including those the TS finder builds
+
+The panel does three things:
+1. **Inputs.** Choose ORCA or Gaussian, the functional, the basis set and the cores and memory. You get one input per species the property needs, each with the job it needs:
+
+   | Species | DFT job |
+   |---|---|
+   | Minima | Opt + Freq |
+   | Transition states | OptTS + Freq |
+   | S₁ | TD-DFT optimisation of root 1 |
+   | S₀ and T₁ of the S₁/T₁ card | Opt |
+   | Single atoms | Single point |
+
+   Charge, multiplicity, solvent (CPCM in ORCA, SMD in Gaussian, same as the original unless you change it) and the starting geometry come from the original calculation. Each input is named after its species (`02-cation.inp`). **All inputs (.zip)** adds `run_all.sh` (run them one after another), `submit_slurm.sh` (one SLURM job each, with the cores and memory chosen; adapt the partition and module) and a README listing the outputs needed.
+2. **Outputs.** Drop all the ORCA `.out` or Gaussian `.log` files at once. Each is matched to its species:
+   - by its file name, when it starts with the input's name;
+   - otherwise by charge, multiplicity, the same atoms in the same order, and the geometry (best-fit RMSD to the original structure);
+   - where those cannot decide, by the frequencies: one imaginary frequency means the transition state, a TD-DFT optimisation means S₁.
+
+   Each file shows what it was matched to, and warns when it is not a minimum, is a TS without exactly one imaginary frequency, ended abnormally, or moved far from the original geometry. A file that fits no species is reported and not used. You can add a single point at a higher level (DLPNO-CCSD(T), a double hybrid) next to its Opt + Freq output: its electronic energy is used, with the thermal correction from the frequencies.
+3. **Comparison.** The property is recomputed with the same formula from the DFT energies and shown next to the original method's value, with the difference and a small bar chart for each value.
+   - **Which energy.** The comparison uses the Studio's energy choice, the same selector and setting as the energy profiles:
+     - ΔE (electronic), ΔE + ZPE, ΔH or ΔG;
+     - for ΔH and ΔG, the GoodVibes quasi-harmonic correction on or off (Grimme qRRHO entropy, Head-Gordon enthalpy, 100 cm⁻¹ cutoff).
+
+     The choice applies to both levels, so the comparison is like for like: a redox potential, BDE, pKa, barrier or profile level from ΔG at xtb is compared with the same from ΔG at DFT. Each value's label says which energy it comes from. **Show the energies used** lists, for every species, the energy (Eh) behind the numbers at each level. The chart and the CSV/image export follow the choice. BDEs keep their own choice, ΔH by default as BDEs are usually quoted; every other property shares the Studio-wide choice.
+   - **DFT energies (.csv).** Every energy read from the DFT outputs, one row per species, in absolute Eh, with the original method's values in the same row:
+     - code, species, the file it came from, program, method and basis set (from the route);
+     - charge and multiplicity;
+     - E, the ZPE correction, H and G (each quasi-harmonic and RRHO), and the number of imaginary frequencies.
+
+     This is in addition to the comparison CSV (the property values), and is the same whatever energy the comparison uses. The energy profile's Refine panel offers it too.
+   - **Without frequencies.** ΔE + ZPE, ΔH and ΔG need frequencies for every species, at that level. Where some are missing they are greyed out, with the species named. Examples: the S₁/T₁ minima (optimisations without frequencies), a TD-DFT optimisation of S₁, or an output from an Opt without Freq. ΔE is always available.
+   - H, G and the ZPE at both levels come from CheMTlab's own thermochemistry (as for xtb) at the same temperature, cutoff and standard state. Only the electronic structure differs. On the ORCA test file, this G agrees with ORCA's own to within 0.5 kcal/mol.
+   - One method-specific term differs: xtb redox potentials include GFN2-xTB's IP/EA shift, and DFT potentials do not (ΔG − 4.68 V vs SCE).
+
+**One mechanism for every property (for developers).** `backend/apps/chemistry/refine.py`: a property is a *recipe*, made of three parts:
+- the **species** it needs, each with charge, multiplicity, solvent, the calculation it came from and the DFT job it needs;
+- a **formula**: a function of each species' chosen energy (Eh; ΔE, ΔE + ZPE, ΔH or ΔG, harmonic or quasi-harmonic, picked by `refine.pick` from the query's `energy` and `qh`) that returns the values. The formula never sees which energy it got, so every property follows the choice;
+- a flag in the formula's context for terms that apply only to the original method.
+
+`recipe_for` recognises a calculation by the roles of its jobs. Energy profiles are read from their Mechanism, so profiles from the TS finder need no change of their own. A new property gets inputs, matching, parsing and the comparison by adding one recipe. Outputs are read by `dftout.py`:
+- **ORCA:** the last FINAL SINGLE POINT ENERGY, frequencies, last geometry, charge and multiplicity from the input echo, solvent.
+- **Gaussian:** the last SCF Done (EUMP2 for double hybrids, the TD-DFT total energy for an excited-state optimisation), frequencies, last orientation, the route section.
+
+The tests use trimmed ORCA 6 and Gaussian 16 outputs, which keep the lines CheMTlab reads in each program's own layout (`tests/data/dft`). They check every energy choice at both levels against `thermo.thermo` on those outputs, and the cases without frequencies.
+
+## View outputs (nothing saved)
+
+The **View outputs** tab, just before Methods, shows what is in a calculation's files. Drop them on the box, or click it to choose them from your computer. Several files can be open at once.
+
+**Nothing is stored.** Cube and .xyz files are read in your browser and never sent. The other files are sent one at a time to `/api/chem/view-outputs/`, which:
+- holds each upload in memory only (no temporary file, whatever its size; up to 80 MB a request);
+- parses it (`outview.py`) and returns the result;
+- writes no database row and no media file.
+
+| File | What is shown |
+|---|---|
+| ORCA output (.out, .log) | everything in the list below |
+| Gaussian output (.log, .out) | everything in the list below; ⟨S²⟩ before annihilation |
+| ORCA .hess | geometry, frequencies, animated normal modes |
+| ORCA .engrad | energy, geometry, largest and RMS gradient |
+| Gaussian .fchk | method, basis, charge, multiplicity, energy, dipole, frontier orbitals, Mulliken charges |
+| xtb output | method, charge, multiplicity, solvent, energy, convergence, HOMO/LUMO/gap, dipole, charges, frequencies, ZPE/H/G |
+| xtbopt.log, any multi-structure .xyz | every frame with its energy, played back |
+| .molden | geometry, frequencies with modes and IR intensities, frontier orbitals |
+| Cube (.cube, .cub) | isosurfaces on the molecule, isovalue slider, ± lobes (blue +, red −), grid summary |
+
+For ORCA and Gaussian outputs, where the file has them:
+- **Parameters table:** program and version, method, basis set, keywords, charge, multiplicity, solvent, final energy, SCF and optimisation convergence, dipole, HOMO, LUMO and gap, ⟨S²⟩.
+- **With frequencies:** number of imaginary frequencies, lowest frequency, ZPE/H/G as the program printed them, and CheMTlab's quasi-harmonic G (298.15 K, 1 M, from `thermo.thermo`, as Refine with DFT computes it).
+- **Optimisation:** the energy of every step (kcal/mol relative to the last). Click a point, or use the slider, to see that step's geometry. The steps download as a trajectory .xyz.
+- **Frequencies:** click one to animate the mode; the full-page view lists every mode. An IR spectrum (Lorentzian bands, adjustable width) with the computed sticks.
+- **TD-DFT:**
+  - a UV-Vis spectrum (Gaussian bands, σ in eV) with the oscillator strengths;
+  - an ECD spectrum when the file has rotatory strengths;
+  - a table of the states with their main transitions (weights ≥ 0.05; for Gaussian's restricted runs, 2c²).
+- **NMR:** absolute isotropic shieldings and anisotropies (δ = σ(reference) − σ at the same level).
+- **Charges:** Mulliken, Löwdin, Hirshfeld and CM5, side by side per atom.
+
+**Several files:**
+- **One at a time** (click a file's name to show it);
+- **Side by side** (two columns);
+- **Compare table**: one column per file, every quantity once, plus ΔE to the lowest final energy when every file with an energy has the same atoms and method.
+
+Every table has a **CSV** button. Every plot has **Export**: its data as CSV, a PNG, or an SVG. Geometries download as .xyz. The 3D views export as in the rest of the Studio (PNG, ChimeraX, and the cube itself).
+
+Tests: `test_outview.py` and `outview.test.ts` read trimmed ORCA 6.1, Gaussian 16, xtb 6.7, .hess, .engrad, .fchk, .molden, trajectory and cube files (`tests/data/outputs`). The endpoint test checks that no row, media file or temporary file is left behind.
+
 ## Find a TS (step by step)
 **Calculations → Find a TS** finds a transition state in four touch-friendly steps:
 1. **What do you have?** Two reactants (draw, type, pick from your calculations or import as XYZ), one molecule (intramolecular), a reaction complex you already have, or a TS guess.
@@ -347,6 +490,8 @@ An atom may be in more than one bond, which is what carbenes, nitrenes and other
 | 1,2-shift / rearrangement | migrating atom···new partner (forms), migrating atom–old partner (breaks) |
 | C–H insertion (carbene) | carbene C···C, carbene C···H (the same carbene atom twice) |
 
+**Forms or breaks.** Each picked bond is labelled and coloured from the distances: a bond that is there now **breaks** (orange), one that is not **forms** (blue). This is right almost always, but not for a bond that is long now and should still break (a stretched bond in a complex), or a short contact that should form. Tap the label of a bond to switch it: it then says *(switched)*, the scan runs that bond the other way (to +1.6 Å when it breaks, to its bond length when it forms), and the checks, the automatic retries and **Search again with these bonds held** all follow your choice. The same works in Edit and re-run.
+
 ### Search settings
 Two settings on the last step (and in Edit and re-run), remembered between searches:
 - **Search depth.**
@@ -369,6 +514,20 @@ For photochemistry that runs on S₁ (for example when the triplet biradical is 
 - Frequencies (for the TS check and ΔG) come from a numerical S₁ Hessian, because the program's own Hessian falls back to S₀. That takes 6 × atoms S₁ gradients per structure: allow several minutes for each one, and expect the TS search to be slower than on S₀ (the Hessian is computed once and then updated).
 - At every structure S₀ is also computed. If S₁ comes within 0.05 eV of S₀, the calculation has fallen back to the ground state (near a conical intersection, or HOMO→LUMO is not the lowest excitation): it stops and says so.
 - The energies in the profile are S₁ energies. The S₁ setting is kept in Edit and re-run and in the next step.
+
+### The S₀/T₁ crossing (MECP)
+A triplet (a carbene, a biradical, a ketone in its T₁ state) goes on as a singlet only after intersystem crossing. The crossing happens near the **minimum-energy crossing point (MECP)**: the lowest point where the singlet (S₀) and the triplet (T₁) have the same energy. For one molecule drawn as a triplet (multiplicity 3), **Find the S₀/T₁ crossing (MECP)** is one of the ways to search:
+1. the triplet is optimised with frequencies (the **T₁ minimum**);
+2. from there, the crossing: at each step both states' energies and gradients are computed with xtb at the same geometry, and the structure moves along Harvey's effective gradient (the energy gap is closed along the difference of the two gradients; the energy is minimised along the seam, with the part along that difference projected out). It ends when the gap is below 0.03 kcal/mol and the forces along the seam are below the usual thresholds;
+3. the singlet is optimised with frequencies from the crossing (**S₀ after the crossing**), to show where the molecule goes next.
+
+The result gives both energies at the crossing, the gap and the number of steps, and adds the crossing (as a barrier-like point) and the singlet to the energy profile.
+
+On any finished search that runs on the triplet (for example the first bond of a photochemical [2+2] or Paternò–Büchi reaction), the same crossing is offered from the product (the triplet biradical) or the start.
+- **Singlet electronic temperature.** The triplet is open shell (spin-polarised, GFN2-xTB with tblite). A closed-shell singlet describes a singlet biradical badly. A higher electronic temperature for S₀ (500 to 1000 K, Fermi smearing) spreads its electrons over the frontier orbitals and gives an open-shell-like singlet. 300 K is the closed-shell singlet. Use 1000 K for a biradical, and try a higher temperature if the crossing does not converge.
+- **Spin–orbit coupling** is not computed (xtb has none). The MECP is where the crossing is most likely, not its rate.
+- **CREST has no MECP mode.** This search uses xtb directly, with its own optimiser.
+- Validated on methylene (CH₂): the crossing converges in 8 steps with a gap of 0.001 kcal/mol and an HCH angle of 96°, between the singlet's and the triplet's.
 
 ### Energy scheme from your calculations
 At the bottom of the page, **Energy scheme from your calculations** draws a diagram from finished calculations you pick (opt + freq, TS, optimisation or single point), up to 12, in reaction order:
@@ -494,6 +653,29 @@ It adapts to what the intermediate is:
 The form opens ready to pick bonds: tap two atoms for each bond that forms or breaks next, then **Start the next search**. Choosing "Product found (next step)" by hand in Edit and re-run also clears the old bonds, so you pick the new ones.
 
 The new search has its own scan, TS and profile, starting from the intermediate. The same button is offered on any finished search ("A further step?") for a product that reacts on.
+
+**The bonds of the steps before stay made.** The bonds an earlier step formed or broke are held through the next scan (they are listed in the form). Without this, a stepwise closure from an intermediate could undo the first step instead (the intermediate falls back apart to the reactants).
+
+**From a triplet biradical (photochemistry).** When the intermediate is a triplet biradical in one piece (the 1,4-biradical of a Paternò–Büchi or photo [2+2] reaction), the ring can only close on the singlet, after intersystem crossing. The form then says so, names the two radical centres and starts the next step:
+- as a **singlet** (multiplicity 1);
+- with a **singlet electronic temperature of 1000 K** (see the crossing above), so the singlet biradical is described as open shell instead of falling apart as a closed-shell structure;
+- with the first step's bond held.
+
+Use **Find the S₀/T₁ crossing** on the triplet search for where the crossing itself lies.
+
+### Structures that change their bonds when optimised
+The complex and the product are optimised freely. When that changes bonds you did not pick (a complex whose partners bond, a biradical that falls back apart, a ring that opens), the free structure is not the one the scan describes:
+- **the start or complex**: it is optimised again with those bonds (and the picked ones) held as they were, and the card says which bonds changed and that they are held;
+- **the product**: when it loses a picked bond, or a bond an earlier step made, it is optimised again with those bonds held as at the end of the scan, labelled *(held)*. The free structure stays in the list as *product, bonded*. A product that only splits into molecules (a leaving group goes) is normal and is not held.
+
+**E/Z and R/S.** The 3D start keeps the configuration you drew: double bonds keep their E/Z while drawn conformations (s-cis, s-trans) are imposed, and a conformer whose E/Z or R/S changed is not used. If the optimisation of the start still changes a configuration (away from the bonds that react), the start card says which one (for example *C3=C4: Z → E*).
+
+### Several TS attempts, soft modes and the IRC check
+A thorough search can end with several TS attempts with exactly one imaginary mode each, for example the first one set aside because its mode did not move the picked bonds, and the next one accepted.
+- When there is more than one, a **TS attempts** selector appears above the structures. Each is listed with its code, imaginary frequency, whether the mode is off the picked bonds, its IRC check and its energy relative to the one in use. Choose one: the TS card, the energy profile and the barrier use it, and the choice is saved with the search.
+- **An attempt with one imaginary mode is never thrown away.** If it was set aside and no better one comes, it is still used (its energy goes into the profile), with a warning. When the mode is soft (below 100i cm⁻¹), the warning reads: *Only a soft imaginary mode was found (23i cm⁻¹). This may be a low-barrier TS or a conformational saddle point: use it with care.*
+- **The IRC check always runs**, on every attempt with one imaginary mode, also on those set aside. It is a check only: it flags, and never rejects a TS.
+
 
 ## Exporting
 - **Charts** (profiles, plots): *Export* gives the numbers as CSV (every energy type for profiles) or the picture as PNG or SVG.
