@@ -43,6 +43,7 @@ const Messages = lazy(() => import('./pages/Messages'))
 const LabMaps = lazy(() => import('./pages/LabMaps'))
 const Instance = lazy(() => import('./pages/Instance'))
 const Settings = lazy(() => import('./pages/Settings'))
+const Account = lazy(() => import('./pages/Account'))
 const Tools = lazy(() => import('./pages/Tools'))
 const MoleculeViewer = lazy(() => import('./pages/MoleculeViewer'))
 const Federation = lazy(() => import('./pages/Federation'))
@@ -123,6 +124,7 @@ export default function App() {
         <Route path="tools" element={<Tools />} />
         <Route path="viewer" element={<MoleculeViewer />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="account" element={<Account />} />
         <Route path="network" element={<Federation />} />
         <Route path="safety/cmr" element={<CmrRecord />} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -60,6 +60,8 @@ export type Section = {
   hint: string
   /** research sections are hidden from technicians, who have no research role */
   research?: boolean
+  /** the page the section opens on (its own button, the drawer title); the first visible page if hidden */
+  home: string
   pages: Page[]
 }
 
@@ -95,9 +97,10 @@ export const SECTIONS: Section[] = [
     icon: ic(IconFolder),
     hint: 'Your day, your projects and ideas, what needs characterising, training.',
     research: true,
+    home: '/projects',
     pages: [
+      { to: '/projects', label: 'Dashboard project', icon: ic(IconFolders), hint: 'Projects and the experiments that belong to them.', not: ['/projects/ideas', '/projects/today', '/projects/characterisation', '/projects/training'] },
       { to: '/projects/today', label: 'Daily work', icon: ic(IconCalendarTime), hint: 'What is on today: reactions running, tasks, bookings.' },
-      { to: '/projects', label: 'Projects', icon: ic(IconFolders), hint: 'Projects and the experiments that belong to them.', not: ['/projects/ideas', '/projects/today', '/projects/characterisation', '/projects/training'] },
       { to: '/projects/ideas', label: 'Ideas', icon: ic(IconBulb), hint: 'Ideas to try, and who picked them up.' },
       { to: '/projects/characterisation', label: 'Characterisation', icon: ic(IconMicroscope), hint: 'Compounds still waiting for NMR, MS and the rest.' },
       { to: '/projects/training', label: 'Training & safety', icon: ic(IconShieldCheck), hint: 'Inductions, training records and safety sign-offs.' },
@@ -109,6 +112,7 @@ export const SECTIONS: Section[] = [
     icon: ic(IconNotebook),
     hint: 'Lab books, experiments, reaction screening and instrument files.',
     research: true,
+    home: '/eln',
     pages: [
       { to: '/eln', label: 'Experiment', icon: ic(IconNotebook), hint: 'Your lab book first: the experiments of any lab book or project, quick filters by role.', match: ['/labbooks'] },
       { to: '/eln?view=labbooks', label: 'Lab books', icon: ic(IconBook2), hint: 'Your lab book and the ones of your group.' },
@@ -121,10 +125,11 @@ export const SECTIONS: Section[] = [
     label: 'Chemistry',
     icon: ic(IconHexagons),
     hint: 'Calculations, 3D structures, structure search and lab calculators.',
+    home: '/studio',
     pages: [
       { to: '/studio', label: 'Comp-chem studio', icon: ic(IconAtom2), hint: 'xtb, CREST and ORCA calculations, spectra and transition states.', show: 'research' },
-      { to: '/viewer', label: '3D viewer', icon: ic(IconCube), hint: 'Look at a structure in 3D.' },
       { to: '/search', label: 'Structure search', icon: ic(IconHexagons), hint: 'Draw a structure and find it in the stock and the lab books.' },
+      { to: '/viewer', label: '3D viewer', icon: ic(IconCube), hint: 'Look at a structure in 3D.' },
       { to: '/tools', label: 'Lab tools', icon: ic(IconTool), hint: 'Molar amounts, dilutions, unit conversions and more.' },
     ],
   },
@@ -134,6 +139,7 @@ export const SECTIONS: Section[] = [
     icon: ic(IconDna2),
     hint: 'Plasmids, enzymes and strains; plates and assays.',
     research: true,
+    home: '/bio',
     pages: [
       { to: '/bio', label: 'Plasmids, enzymes, strains', icon: ic(IconDna2), hint: 'The registry of biological materials.' },
       { to: '/plates', label: 'Plates & assays', icon: ic(IconGridDots), hint: 'Well plates and the assays run on them.' },
@@ -144,6 +150,7 @@ export const SECTIONS: Section[] = [
     label: 'Inventory',
     icon: ic(IconPackages),
     hint: 'Chemical stock, orders, stock-takes, storage places and imports.',
+    home: '/inventory',
     pages: [
       { to: '/inventory', label: 'Chemical stock', icon: ic(IconFlask), hint: 'Every bottle: where it is, how much is left, its hazards.', match: ['/containers'] },
       { to: '/orders', label: 'Orders', icon: ic(IconShoppingCart), hint: 'Order reagents, approve and receive orders.' },
@@ -157,11 +164,12 @@ export const SECTIONS: Section[] = [
     label: 'Lab Management',
     icon: FlaskGear,
     hint: 'Lab maps, people and permissions, partners, safety records, branding.',
+    home: '/people',
     pages: [
-      { to: '/labs', label: 'Lab maps', icon: ic(IconMap2), hint: 'Benches, fume hoods and who works where.', feature: 'lab_maps' },
       { to: '/people', label: 'People & permissions', icon: ic(IconUsers), hint: 'Accounts, groups and what each person may do.' },
-      { to: '/network', label: 'Partner network', icon: ic(IconWorld), hint: 'Find chemicals at partner institutions.', feature: 'partner_network' },
+      { to: '/labs', label: 'Lab maps', icon: ic(IconMap2), hint: 'Benches, fume hoods and who works where.', feature: 'lab_maps' },
       { to: '/safety/cmr', label: 'CMR exposure record', icon: ic(IconShieldHalfFilled), hint: 'Who worked with carcinogens, mutagens and reprotoxins.' },
+      { to: '/network', label: 'Partner network', icon: ic(IconWorld), hint: 'Find chemicals at partner institutions.', feature: 'partner_network' },
       { to: '/instance', label: 'Instance & branding', icon: ic(IconBrush), hint: 'Name, logo, colours and set-up profile.', show: 'root' },
     ],
   },
@@ -196,6 +204,11 @@ export function pageMatches(p: Page, here: string): boolean {
 }
 
 export const sectionPath = (id: string) => `/section/${id}`
+
+/** Where a section's button leads: its home page, or the first page this person can open. */
+export function sectionHome(s: Section): string {
+  return (s.pages.find((p) => p.to === s.home) ?? s.pages[0])?.to ?? '/'
+}
 
 /** Which section (and page) a path belongs to; the section landing pages count too. */
 export function locate(here: string, sections: Section[] = SECTIONS): { section: Section; page?: Page } | null {

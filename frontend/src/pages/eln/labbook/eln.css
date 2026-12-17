@@ -419,7 +419,7 @@
 .touch-segmented button[aria-pressed='true'] { background: var(--eln-accent); color: #fff; }
 .touch-results { list-style: none; margin: 0; padding: 0; }
 .touch-result { display: block; padding: 10px 6px; border-bottom: 1px solid var(--eln-line); color: inherit; text-decoration: none; }
-.touch-result[aria-current='page'] { background: #eef5ff; }
+.touch-result[aria-current='page'] { background: var(--mantine-primary-color-light); }
 .touch-result-text { display: flex; flex-direction: column; gap: 2px; }
 .touch-result-badges { display: flex; align-items: center; gap: 4px; }
 .touch-more { margin-top: 10px; }

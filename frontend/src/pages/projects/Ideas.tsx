@@ -201,7 +201,7 @@ export function IdeasPage() {
           <Stack align="center" py="xl">
             <IconBulb size={40} color="#aeaeb2" />
             <Text c="dimmed">No ideas yet. Open a project to write one.</Text>
-            <Anchor component={Link} to="/projects">Projects</Anchor>
+            <Anchor component={Link} to="/projects">Dashboard project</Anchor>
           </Stack>
         </Card>
       )}

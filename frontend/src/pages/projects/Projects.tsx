@@ -90,7 +90,7 @@ export default function Projects() {
     <Stack gap="xl">
       <Group justify="space-between" align="end">
         <div>
-          <Title order={1} fz={32}>Projects</Title>
+          <Title order={1} fz={32}>Dashboard project</Title>
           <Text c="dimmed">How far along each research project is, and who works on it.</Text>
         </div>
         <Group>
@@ -243,7 +243,7 @@ export function ProjectPage() {
             label={<Text ta="center" fw={700} fz={20}>{pr.percent}%</Text>}
           />
           <div>
-            <Anchor component={Link} to="/projects" size="sm" c="dimmed">Projects</Anchor>
+            <Anchor component={Link} to="/projects" size="sm" c="dimmed">Dashboard project</Anchor>
             <Title order={1} fz={30}>{p.name}</Title>
             <Group gap={6} mt={4}>
               <HealthBadge p={p} />
