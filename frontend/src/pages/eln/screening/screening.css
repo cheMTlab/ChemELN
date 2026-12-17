@@ -11,13 +11,13 @@
   font: inherit; background: transparent;
 }
 .screening-variants .inline-input:hover { border-color: #d2d2d7; }
-.screening-variants .inline-input:focus { border-color: #1c7ed6; outline: none; background: #fff; }
+.screening-variants .inline-input:focus { border-color: var(--mantine-primary-color-filled); outline: none; background: #fff; }
 .screening-column { display: flex; align-items: center; gap: 2px; }
 .screening-column-name { font-weight: 600; min-width: 90px; }
 .screening-step { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-weight: 400; }
 .screening-signs { display: inline-flex; border: 1px solid #d2d2d7; border-radius: 4px; overflow: hidden; }
 .screening-sign { border: 0; background: #fff; padding: 0 6px; cursor: pointer; font: inherit; line-height: 20px; }
-.screening-sign[aria-pressed='true'] { background: #1c7ed6; color: #fff; }
+.screening-sign[aria-pressed='true'] { background: var(--mantine-primary-color-filled); color: #fff; }
 .screening-increment-input { width: 52px !important; min-width: 40px !important; }
 .screening-step-label, .screening-role { font-size: 12px; font-weight: 400; white-space: nowrap; }
 .screening-role { display: block; }

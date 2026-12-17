@@ -66,3 +66,13 @@ def test_home_quick_functions_are_saved_per_person(api, make_user):
     assert api.patch("/api/me/", too_many, format="json").status_code == 400
     bad = {"preferences": {"home_quick": [{"x": 1}]}}
     assert api.patch("/api/me/", bad, format="json").status_code == 400
+
+
+def test_section_colours_are_saved_per_person(api, make_user):
+    api.force_authenticate(make_user())
+    colors = {"projects": "#7950f2", "lab": "#FD7E14"}
+    r = api.patch("/api/me/", {"preferences": {"section_colors": colors}}, format="json")
+    assert r.status_code == 200 and r.json()["preferences"]["section_colors"] == colors
+    for bad in ({"projects": "violet"}, {"projects": "#12345"}, ["#7950f2"]):
+        r = api.patch("/api/me/", {"preferences": {"section_colors": bad}}, format="json")
+        assert r.status_code == 400

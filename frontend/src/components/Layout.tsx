@@ -47,7 +47,8 @@ import { looksLikeSmiles } from '../chem/smiles'
 import { NewcomerPrompt } from '../pages/LabMaps'
 import CommandPalette from './CommandPalette'
 import { openFinder } from './finderBus'
-import { locate, pageMatches, sectionPath, visibleSections, type Section } from './nav'
+import { locate, pageMatches, sectionHome, visibleSections, type Section } from './nav'
+import { alpha, applyAccent, sectionColors } from './sectionColors'
 import AccountMenu from './NotificationBell'
 
 const I = { size: 18, stroke: 1.6 }
@@ -70,6 +71,9 @@ export default function Layout({ config }: { config: InstanceConfig }) {
   })
   const sections = useMemo(() => visibleSections(config, me.data), [config, me.data])
   const here = locate(address, sections)
+  const colors = useMemo(() => sectionColors(me.data), [me.data])
+  const accent = here ? colors[here.section.id] ?? null : null
+  useEffect(() => applyAccent(accent), [accent]) // the open section's colour for every page in it
   const messages = config.features?.messages !== false
   const toApprove = orders.data?.to_approve ?? 0
 
@@ -99,8 +103,8 @@ export default function Layout({ config }: { config: InstanceConfig }) {
   return (
     <AppShell header={{ height: 56 }} padding={0}>
       <AppShell.Header className="ct-header">
-        <Group h="100%" px={{ base: 'xs', sm: 'md' }} gap="xs" justify="space-between" wrap="nowrap">
-          <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+        <Box h="100%" px={{ base: 'xs', sm: 'md' }} className="ct-header-grid">
+          <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
             <Burger opened={opened} onClick={toggle} size="sm" aria-label="Menu" />
             <UnstyledButton onClick={() => navigate('/')} aria-label="Home" style={{ flexShrink: 0 }}>
               <Group gap={8} wrap="nowrap">
@@ -125,7 +129,8 @@ export default function Layout({ config }: { config: InstanceConfig }) {
                 </Text>
               </Group>
             </UnstyledButton>
-            <form onSubmit={search} style={{ flex: 1, minWidth: 0, maxWidth: 400, marginLeft: 6 }}>
+          </Group>
+          <form onSubmit={search} className="ct-header-search">
               <TextInput
                 radius="xl"
                 size="sm"
@@ -147,14 +152,18 @@ export default function Layout({ config }: { config: InstanceConfig }) {
                 onChange={(e) => setQ(e.target.value)}
                 styles={{ input: { background: '#f5f5f7', border: 'none' } }}
               />
-            </form>
-          </Group>
-          <Group gap={4} wrap="nowrap">
+          </form>
+          <Group gap={4} wrap="nowrap" justify="flex-end">
             <Group gap={2} wrap="nowrap" visibleFrom="sm" component="nav" aria-label="Sections" mr={4}>
               {sections.map((s) => (
-                <SectionButton key={s.id} s={s} active={here?.section.id === s.id} dot={s.id === 'inventory' && toApprove > 0} />
+                <SectionButton key={s.id} s={s} color={colors[s.id]} active={here?.section.id === s.id} dot={s.id === 'inventory' && toApprove > 0} />
               ))}
             </Group>
+            <Tooltip label="Home" openDelay={150}>
+              <ActionIcon variant={pathname === '/' ? 'light' : 'subtle'} color={pathname === '/' ? 'blue' : 'gray'} size="lg" aria-label="Home" onClick={() => navigate('/')}>
+                <IconHome size={20} stroke={1.8} />
+              </ActionIcon>
+            </Tooltip>
             <Menu position="bottom-end" shadow="lg" width={220}>
               <Menu.Target>
                 <ActionIcon variant="subtle" color="gray" size="lg" aria-label="Create">
@@ -182,7 +191,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
             </Menu>
             <AccountMenu me={me.data} messages={messages} onLogout={onLogout} />
           </Group>
-        </Group>
+        </Box>
       </AppShell.Header>
       <CommandPalette editorKind={config.structure_editor} />
       <NewcomerPrompt />
@@ -196,7 +205,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
           )}
           {sections.map((s) => (
             <Box key={s.id} mb={6}>
-              <UnstyledButton component={RouterLink} to={sectionPath(s.id)} className="ct-drawer-title" data-active={pathname === sectionPath(s.id) || undefined}>
+              <UnstyledButton component={RouterLink} to={sectionHome(s)} className="ct-drawer-title">
                 <s.icon size={14} stroke={1.8} />
                 {s.label}
               </UnstyledButton>
@@ -220,7 +229,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
       </Drawer>
 
       <AppShell.Main bg="white">
-        {here && <SubNav section={here.section} pathname={address} badge={pageBadge} />}
+        {here && <SubNav section={here.section} color={colors[here.section.id]} pathname={address} badge={pageBadge} />}
         <Box key={pathname.split('/').slice(0, 3).join('/')} className="ct-page" px={{ base: 'md', md: 40 }} py={{ base: 'md', md: 32 }} maw={1440} mx="auto">
           {config.announcement && (
             <Alert color={config.announcement_level === 'warning' ? 'orange' : 'blue'} variant="light" mb="md" icon={<IconSpeakerphone size={18} />}>
@@ -257,16 +266,16 @@ export default function Layout({ config }: { config: InstanceConfig }) {
   )
 }
 
-/** A major section in the top bar: its icon, its name on hover; opens the section's landing page. */
-function SectionButton({ s, active, dot }: { s: Section; active: boolean; dot: boolean }) {
+/** A major section in the top bar: its icon, its name on hover; opens the section's home page. */
+function SectionButton({ s, color, active, dot }: { s: Section; color?: string; active: boolean; dot: boolean }) {
   return (
     <Tooltip label={s.label} openDelay={150}>
       <Indicator disabled={!dot} size={8} offset={6} color="orange">
         <ActionIcon
           component={RouterLink}
-          to={sectionPath(s.id)}
+          to={sectionHome(s)}
           variant={active ? 'light' : 'subtle'}
-          color={active ? 'blue' : 'gray'}
+          color={active ? (color ?? 'blue') : 'gray'}
           size={38}
           radius="md"
           aria-label={s.label}
@@ -280,24 +289,27 @@ function SectionButton({ s, active, dot }: { s: Section; active: boolean; dot: b
   )
 }
 
-/** The second row: the current section's pages as icons with titles, the open one highlighted. */
-function SubNav({ section, pathname, badge }: { section: Section; pathname: string; badge: (to: string) => React.ReactNode }) {
+/** Under the top bar, fixed while the page scrolls: the current section's pages as small tiles, the open one
+ * highlighted. */
+function SubNav({ section, color = '#0071e3', pathname, badge }: { section: Section; color?: string; pathname: string; badge: (to: string) => React.ReactNode }) {
+  const colour = { '--ct-sec': color, '--ct-sec-light': alpha(color, 0.12) } as React.CSSProperties
   return (
-    <Box component="nav" aria-label={`${section.label} pages`} className="ct-subnav ct-noprint">
-      <UnstyledButton component={RouterLink} to={sectionPath(section.id)} className="ct-subnav-title" data-active={pathname.split('?')[0] === sectionPath(section.id) || undefined}>
-        <section.icon size={16} stroke={1.8} />
-        <span>{section.label}</span>
-      </UnstyledButton>
-      {section.pages.map((p) => {
-        const on = pageMatches(p, pathname)
-        return (
-          <UnstyledButton key={p.to} component={RouterLink} to={p.to} className="ct-subnav-item" data-active={on || undefined} aria-current={on ? 'page' : undefined}>
-            <p.icon size={16} stroke={1.6} />
-            <span>{p.label}</span>
-            {badge(p.to)}
-          </UnstyledButton>
-        )
-      })}
+    <Box component="nav" aria-label={`${section.label} pages`} className="ct-subnav ct-noprint" style={colour}>
+      <Box className="ct-subnav-row">
+        {section.pages.map((p) => {
+          const on = pageMatches(p, pathname)
+          const b = badge(p.to)
+          return (
+            <UnstyledButton key={p.to} component={RouterLink} to={p.to} className="ct-subnav-tile" data-active={on || undefined} aria-current={on ? 'page' : undefined}>
+              <span className="ct-subnav-icon">
+                <p.icon size={17} stroke={1.7} />
+                {b && <span className="ct-subnav-badge">{b}</span>}
+              </span>
+              <span className="ct-subnav-label">{p.label}</span>
+            </UnstyledButton>
+          )
+        })}
+      </Box>
     </Box>
   )
 }

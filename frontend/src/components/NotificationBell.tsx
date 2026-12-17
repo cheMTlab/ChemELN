@@ -1,5 +1,5 @@
 import { Avatar, Badge, Box, Button, Collapse, Divider, Group, Indicator, NavLink, Popover, ScrollArea, Stack, Switch, Text, UnstyledButton } from '@mantine/core'
-import { IconAdjustments, IconBell, IconExternalLink, IconLogout, IconMessages, IconSettings } from '@tabler/icons-react'
+import { IconAdjustments, IconBell, IconExternalLink, IconLogout, IconMessages, IconPalette, IconSettings } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -108,6 +108,7 @@ export default function AccountMenu({ me, messages, onLogout }: { me?: Me; messa
         <Divider />
         <Box p={4}>
           {messages && <NavLink label="Messages" leftSection={<IconMessages size={16} />} onClick={() => go('/messages')} />}
+          {me && <NavLink label="Account settings" leftSection={<IconPalette size={16} />} onClick={() => go('/account')} />}
           {me && (
             <>
               <NavLink label="Email notifications" leftSection={<IconAdjustments size={16} />} onClick={() => setEmailPrefs((o) => !o)} opened={emailPrefs} childrenOffset={0} />

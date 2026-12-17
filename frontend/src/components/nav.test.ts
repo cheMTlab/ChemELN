@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { InstanceConfig, Me } from '../api/client'
 import { defaultQuick, MAX_QUICK, place, quickCatalogue, quickSlots, remove } from '../pages/homeQuick'
-import { locate, SECTIONS, visibleSections } from './nav'
+import { locate, sectionHome, SECTIONS, visibleSections } from './nav'
 
 const config = { instance_name: 'CheMTlab', features: {} } as unknown as InstanceConfig
 const me = (role: string, extra: Partial<Me> = {}) =>
@@ -11,7 +11,7 @@ const me = (role: string, extra: Partial<Me> = {}) =>
 describe('sections', () => {
   it('finds the section and page for a path', () => {
     expect(locate('/projects/today')?.page?.label).toBe('Daily work')
-    expect(locate('/projects/123')?.page?.label).toBe('Projects')
+    expect(locate('/projects/123')?.page?.label).toBe('Dashboard project')
     expect(locate('/containers/abc')?.section.label).toBe('Inventory')
     expect(locate('/section/lab')?.section.label).toBe('Lab Management')
     expect(locate('/section/lab')?.page).toBeUndefined()
@@ -22,6 +22,11 @@ describe('sections', () => {
   })
   it('uses the new names', () => {
     expect(SECTIONS.map((s) => s.label)).toEqual(['Projects', 'Lab book', 'Chemistry', 'Biology', 'Inventory', 'Lab Management'])
+  })
+  it('opens each section on its home page, or the first page the person can open', () => {
+    expect(SECTIONS.map(sectionHome)).toEqual(['/projects', '/eln', '/studio', '/bio', '/inventory', '/people'])
+    const tech = visibleSections(config, me('technician'))
+    expect(sectionHome(tech.find((s) => s.id === 'chemistry')!)).toBe('/search')
   })
   it('hides research sections from technicians', () => {
     const ids = visibleSections(config, me('technician')).map((s) => s.id)

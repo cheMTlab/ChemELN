@@ -4,7 +4,7 @@ import { IconBarcode, IconChartDots3, IconFlask, IconGridDots, IconNotebook, Ico
 import type { InstanceConfig, Me } from '../api/client'
 import { canContribute } from '../components/context'
 import { visibleSections, type NavIcon } from '../components/nav'
-import { SECTION_COLOR } from './SectionLanding'
+import { sectionColors } from '../components/sectionColors'
 
 export const MAX_QUICK = 12
 
@@ -38,10 +38,11 @@ export function quickCatalogue(config: InstanceConfig, me: Me | undefined): Quic
   const actions: QuickFn[] = ACTIONS.filter((a) => open.has(a.needs) && (!a.contribute || contributes)).map((a) => ({
     id: a.id, label: a.label, to: a.to, icon: a.icon, color: a.color, group: a.group,
   }))
+  const colors = sectionColors(me)
   const pages = sections.flatMap((s) =>
     s.pages
       .filter((p) => p.to !== '/stocktake') // "Scan a label" above
-      .map((p) => ({ id: p.to, label: QUICK_LABEL[p.to] ?? p.label, to: p.to, icon: p.icon, color: SECTION_COLOR[s.id] ?? 'gray', group: s.label })),
+      .map((p) => ({ id: p.to, label: QUICK_LABEL[p.to] ?? p.label, to: p.to, icon: p.icon, color: colors[s.id] ?? 'gray', group: s.label })),
   )
   return [...actions, ...pages]
 }

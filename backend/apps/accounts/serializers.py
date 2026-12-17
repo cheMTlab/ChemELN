@@ -1,3 +1,5 @@
+import re
+
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
@@ -71,8 +73,21 @@ class MeSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("home_quick: a list of at most 12 functions.")
             if any(q is not None and (not isinstance(q, str) or len(q) > 80) for q in quick):
                 raise serializers.ValidationError("home_quick: each place is a function or empty.")
+        if "section_colors" in value:
+            # each section's colour, chosen by the person: section id -> #rrggbb
+            colors = value["section_colors"]
+            if not isinstance(colors, dict) or len(colors) > 20:
+                raise serializers.ValidationError("section_colors: a section -> colour map.")
+            if not all(_section_colour(k, v) for k, v in colors.items()):
+                raise serializers.ValidationError("section_colors: each colour like #0071e3.")
         # merged into what is stored: one setting at a time, others kept
         return {**(getattr(self.instance, "preferences", None) or {}), **value}
+
+
+def _section_colour(section, colour) -> bool:
+    """One entry of section_colors: a section id and a colour like #0071e3."""
+    ok_section = isinstance(section, str) and len(section) <= 40
+    return ok_section and isinstance(colour, str) and bool(re.fullmatch(r"#[0-9a-fA-F]{6}", colour))
 
 
 class UserAdminSerializer(serializers.ModelSerializer):
