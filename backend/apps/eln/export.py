@@ -62,6 +62,12 @@ def _rich(v) -> str:
     return html_to_text(v) or "" if v and "<" in v else (v or "")
 
 
+def _project(exp) -> str:
+    if exp.project_id:
+        return exp.project.name
+    return "Exploratory" if exp.exploratory else ""
+
+
 def row(exp) -> list:
     comps = list(exp.components.all())
     y = best_yield(comps)
@@ -72,7 +78,7 @@ def row(exp) -> list:
         ExperimentStatus(exp.status).label if exp.status in ExperimentStatus.values else exp.status,
         ExperimentOutcome(exp.outcome).label if exp.outcome else "",
         "yes" if exp.is_final else "",
-        exp.project_name,
+        _project(exp),
         exp.reaction_type,
         exp.owner.display_name,
         _date(exp.started_on),

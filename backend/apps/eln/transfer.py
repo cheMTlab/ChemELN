@@ -38,7 +38,7 @@ EXP_FIELDS = [
     "started_on",
     "finished_on",
     "outcome",
-    "project_name",
+    "exploratory",
     "short_note",
     "is_final",
     "reference",
@@ -97,6 +97,7 @@ def export_notebook(nb: Notebook) -> dict:
         exps.append(
             {
                 **{f: _jsonable(getattr(e, f)) for f in EXP_FIELDS},
+                "project_name": e.project.name if e.project_id else "",
                 "signed": bool(e.signed_at),
                 "components": [{f: getattr(c, f) for f in COMP_FIELDS} for c in e.components.all()],
                 "comments": [
@@ -122,6 +123,17 @@ def export_notebook(nb: Notebook) -> dict:
         },
         "experiments": exps,
     }
+
+
+def _project_named(group, name):
+    """The project of `group` with this name (case-insensitive), or None: the project of an
+    entry is always a Project Organizer project; a name with no match is kept as a tag."""
+    from .models import Project
+
+    name = (name or "").strip()
+    if not name:
+        return None
+    return Project.objects.filter(group=group, name__iexact=name).first()
 
 
 class ImportError_(ValueError):
@@ -173,7 +185,13 @@ def import_notebook(data: dict, *, group, owner, user, prefix: str | None = None
             and old[1].isdigit()
             and not Experiment.objects.filter(code=code.upper()).exists()
         )
-        exp = Experiment(group=group, notebook=nb, owner=owner, **fields)
+        project = _project_named(group, raw.get("project_name"))
+        if project is None and (raw.get("project_name") or "").strip():
+            tag = f"Project: {raw['project_name'].strip()}"[:200]
+            fields["tags"] = [*fields["tags"], tag] if tag not in fields["tags"] else fields["tags"]
+        if project is not None:
+            fields["exploratory"] = False
+        exp = Experiment(group=group, notebook=nb, owner=owner, project=project, **fields)
         if keep:
             exp.code = code.upper()  # same numbers as in the original lab book
         exp.save()

@@ -7518,10 +7518,13 @@ export interface components {
             /** Format: uuid */
             readonly id: string;
             /** Format: uuid */
-            group: string;
+            group?: string;
             readonly group_name: string;
             /** Format: uuid */
             project?: string | null;
+            readonly project_name: string;
+            /** @description Exploratory (idea test, no project yet) */
+            exploratory?: boolean;
             /** Format: uuid */
             notebook?: string | null;
             /**
@@ -7537,7 +7540,7 @@ export interface components {
             /** Format: uuid */
             readonly owner: string;
             readonly owner_name: string;
-            title: string;
+            title?: string;
             objective?: string;
             reaction_smiles?: string;
             reaction_rxn?: string;
@@ -7560,9 +7563,11 @@ export interface components {
         };
         CampaignRequest: {
             /** Format: uuid */
-            group: string;
+            group?: string;
             /** Format: uuid */
             project?: string | null;
+            /** @description Exploratory (idea test, no project yet) */
+            exploratory?: boolean;
             /** Format: uuid */
             notebook?: string | null;
             /**
@@ -7570,7 +7575,7 @@ export interface components {
              * @description Reaction being screened
              */
             source_experiment?: string | null;
-            title: string;
+            title?: string;
             objective?: string;
             reaction_smiles?: string;
             reaction_rxn?: string;
@@ -8822,7 +8827,9 @@ export interface components {
             readonly group_name: string;
             /** Format: uuid */
             project?: string | null;
-            project_name?: string;
+            readonly project_name: string;
+            /** @description Exploratory (idea test, no project yet) */
+            exploratory?: boolean;
             experiment_type?: string;
             /** @description e.g. Suzuki coupling, amide coupling, reduction */
             reaction_type?: string;
@@ -8959,6 +8966,7 @@ export interface components {
         };
         ExperimentGroup: {
             value: string | null;
+            label: string | null;
             count: number;
             research_groups: string[];
             /** Format: date-time */
@@ -8983,6 +8991,8 @@ export interface components {
             /** Format: uuid */
             readonly project: string | null;
             readonly project_name: string;
+            /** @description Exploratory (idea test, no project yet) */
+            readonly exploratory: boolean;
             experiment_type?: string;
             /** @description e.g. Suzuki coupling, amide coupling, reduction */
             readonly reaction_type: string;
@@ -9071,7 +9081,8 @@ export interface components {
             tags?: unknown;
             /** Format: uuid */
             project?: string | null;
-            project_name?: string;
+            /** @description Exploratory (idea test, no project yet) */
+            exploratory?: boolean;
             experiment_type?: string;
             /** @description e.g. Suzuki coupling, amide coupling, reduction */
             reaction_type?: string;
@@ -11566,6 +11577,8 @@ export interface components {
             group?: string;
             /** Format: uuid */
             project?: string | null;
+            /** @description Exploratory (idea test, no project yet) */
+            exploratory?: boolean;
             /** Format: uuid */
             notebook?: string | null;
             /**
@@ -11927,7 +11940,8 @@ export interface components {
             tags?: unknown;
             /** Format: uuid */
             project?: string | null;
-            project_name?: string;
+            /** @description Exploratory (idea test, no project yet) */
+            exploratory?: boolean;
             experiment_type?: string;
             /** @description e.g. Suzuki coupling, amide coupling, reduction */
             reaction_type?: string;
@@ -12913,6 +12927,8 @@ export interface components {
             /** Format: uuid */
             readonly project: string | null;
             readonly project_name: string;
+            /** @description Exploratory (idea test, no project yet) */
+            readonly exploratory: boolean;
             experiment_type?: string;
             /** @description e.g. Suzuki coupling, amide coupling, reduction */
             readonly reaction_type: string;
@@ -13252,6 +13268,8 @@ export interface components {
             status?: components["schemas"]["ProjectStatusEnum"];
             /** @default 0 */
             readonly experiment_count: number;
+            /** @default 0 */
+            readonly campaign_count: number;
             /** Format: date-time */
             readonly created_at: string;
         };
@@ -15967,7 +15985,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["CampaignRequest"];
                 "multipart/form-data": components["schemas"]["CampaignRequest"];
@@ -16015,7 +16033,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["CampaignRequest"];
                 "multipart/form-data": components["schemas"]["CampaignRequest"];
@@ -16247,7 +16265,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["CampaignRequest"];
                 "multipart/form-data": components["schemas"]["CampaignRequest"];
@@ -16295,7 +16313,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["CampaignRequest"];
                 "multipart/form-data": components["schemas"]["CampaignRequest"];
@@ -16322,7 +16340,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["CampaignRequest"];
                 "multipart/form-data": components["schemas"]["CampaignRequest"];
@@ -19166,9 +19184,11 @@ export interface operations {
             query: {
                 /** @description project | type */
                 by: string;
+                exploratory?: boolean;
                 group_id?: string;
                 mine?: boolean;
                 people?: string;
+                /** @description Project id ('' = no project) */
                 project_is?: string;
             };
             header?: never;
@@ -19730,6 +19750,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -19744,11 +19766,11 @@ export interface operations {
                 page?: number;
                 /** @description Number of results to return per page. */
                 page_size?: number;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -19782,6 +19804,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -19792,11 +19816,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -19836,6 +19860,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -19846,11 +19872,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -19887,6 +19913,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -19897,11 +19925,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -19944,6 +19972,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -19954,11 +19984,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -19994,6 +20024,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20004,11 +20036,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20051,6 +20083,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20061,11 +20095,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20108,6 +20142,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20118,11 +20154,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20165,6 +20201,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20175,11 +20213,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20216,6 +20254,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20226,11 +20266,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20274,6 +20314,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20284,11 +20326,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20325,6 +20367,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20335,11 +20379,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20376,6 +20420,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20386,11 +20432,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20433,6 +20479,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20443,11 +20491,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20484,6 +20532,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20494,11 +20544,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20542,6 +20592,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20552,11 +20604,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20600,6 +20652,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20614,11 +20668,11 @@ export interface operations {
                 page?: number;
                 /** @description Number of results to return per page. */
                 page_size?: number;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20661,6 +20715,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20671,11 +20727,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20718,6 +20774,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20728,11 +20786,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20775,6 +20833,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20785,11 +20845,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20826,6 +20886,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20836,11 +20898,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20884,6 +20946,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20894,11 +20958,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20935,6 +20999,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -20945,11 +21011,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -20992,6 +21058,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21002,11 +21070,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21042,6 +21110,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21052,11 +21122,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21093,6 +21163,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21103,11 +21175,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21144,6 +21216,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21154,11 +21228,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21195,6 +21269,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21205,11 +21281,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21246,6 +21322,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21256,11 +21334,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21297,6 +21375,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21307,11 +21387,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21348,6 +21428,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21358,11 +21440,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21425,6 +21507,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21435,11 +21519,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21482,6 +21566,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21492,11 +21578,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21539,6 +21625,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21549,11 +21637,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21596,6 +21684,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21606,11 +21696,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21647,6 +21737,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21657,11 +21749,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21698,6 +21790,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21708,11 +21802,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21749,6 +21843,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21759,11 +21855,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21800,6 +21896,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 format?: "pdf" | "png" | "rxn" | "svg";
                 /** @description The experiment's group */
                 group?: string;
@@ -21812,11 +21910,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21854,6 +21952,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21864,11 +21964,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21905,6 +22005,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21915,11 +22017,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -21956,6 +22058,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -21966,11 +22070,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22013,6 +22117,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 format?: "docx" | "pdf" | "xlsx";
                 /** @description The experiment's group */
                 group?: string;
@@ -22024,11 +22130,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22065,6 +22171,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22075,11 +22183,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22122,6 +22230,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22132,11 +22242,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22173,6 +22283,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22183,11 +22295,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22230,6 +22342,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22240,11 +22354,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22281,6 +22395,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22291,11 +22407,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22339,6 +22455,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22349,11 +22467,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22397,6 +22515,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22407,11 +22527,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22454,6 +22574,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22464,11 +22586,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22505,6 +22627,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22519,11 +22643,11 @@ export interface operations {
                 page?: number;
                 /** @description Number of results to return per page. */
                 page_size?: number;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22560,6 +22684,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22570,11 +22696,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22611,6 +22737,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22621,11 +22749,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22662,6 +22790,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22672,11 +22802,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22720,6 +22850,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22730,11 +22862,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22771,6 +22903,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22781,11 +22915,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22822,6 +22956,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22834,11 +22970,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;
@@ -22872,6 +23008,8 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description Exploratory (idea test) or not */
+                exploratory?: boolean;
                 /** @description The experiment's group */
                 group?: string;
                 /** @description Authors who are members of the group */
@@ -22882,11 +23020,11 @@ export interface operations {
                 notebook?: string;
                 /** @description worked | failed | none */
                 outcome?: string;
-                /** @description students | researchers | professors */
+                /** @description students | researchers | professors | phds | postdocs | group */
                 people?: string;
-                /** @description Project name contains (or project id) */
+                /** @description Project id, 'none' (no project) or name contains */
                 project?: string;
-                /** @description Exact project name ('' = none) */
+                /** @description Project id ('' = no project) */
                 project_is?: string;
                 /** @description Code, title, text, project, reagent name */
                 q?: string;

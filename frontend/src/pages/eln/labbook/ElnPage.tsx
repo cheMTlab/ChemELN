@@ -1,23 +1,29 @@
-// The /eln index (port of abspace ElnPage.jsx): dashboard, a lab book's cards, Search, Lab Books, the trash; on
-// phones and tablets the touch list.
+// The /eln index (port of abspace ElnPage.jsx): the Experiment section (the cards of one lab book, by default the
+// user's own, or of one project across the lab books; the side panel's quick filters narrow them), Search, the Lab
+// books overview, the trash; on phones and tablets the touch list.
 import { IconPaperclip } from '@tabler/icons-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 
 import { post } from '../../../api/client'
-import type { Notebook } from '../../../api/modules'
+import type { Notebook, Project } from '../../../api/modules'
 import type { AppContext } from '../../../components/context'
 import { SmilesImage } from '../../../components/SmilesImage'
 import StructureEditorModal from '../../../components/StructureEditorModal'
 import { useLayout } from '../../../eln/device'
 import { formatDate, todayLocalIso } from '../../../eln/format'
 import { EXPERIMENT_STATUSES, STATUS_LABELS, statusLabel } from '../../../eln/labels'
-import { LIST_VIEW, NOTEBOOK_VIEW, NOTEBOOKS_VIEW, TRASH_VIEW, VIEW_PARAM } from '../../../eln/views'
-import { createExperiment, createScreening, type ExperimentPage, listNotebooks, messageOf, searchExperiments } from './api'
-import { useElnAuth } from './context'
+import {
+  NO_PROJECT, ownNotebookCode, scopeFromParams, scopeTitle, scopeUrl,
+} from '../../../eln/experimentScope'
+import { LIST_VIEW, NOTEBOOKS_VIEW, TRASH_VIEW, VIEW_PARAM } from '../../../eln/views'
+import { createExperiment, createScreening, type ExperimentPage, messageOf, searchExperiments } from './api'
+import { useCreateSlot, useElnAuth } from './context'
 import ElnDashboard from './ElnDashboard'
 import ExperimentTrash from './ExperimentTrash'
 import LabBooks from './LabBooks'
+import { useNotebookList, useProjectList } from './lists'
 import TouchExperimentList from './TouchExperimentList'
 
 const PAGE_SIZE = 50
@@ -34,20 +40,11 @@ export default function ElnPage() {
   const [params, setParams] = useSearchParams()
   const { can } = useElnAuth()
   const { touch, split } = useLayout()
+  // the Experiment section: the default page, a lab book's or a project's experiments
   const view = params.get(VIEW_PARAM)
   // Phone and tablet: the list (on a tablet it is already on the left); the other views as on the computer
   if (touch && !view && !params.get('new')) {
     return split ? <p className="muted touch-placeholder">Choose an experiment to read it.</p> : <TouchExperimentList />
-  }
-  // The lab book view without a lab book (the research group was just changed in the side panel): empty until a
-  // lab book is chosen in the panel. Phone and tablet have no panel: the dashboard, as before
-  if (!touch && view === NOTEBOOK_VIEW && !params.get('notebook')) {
-    return (
-      <section>
-        <h1 className="visually-hidden">Lab Book (ELN)</h1>
-        <p className="muted eln-choose-notebook">Choose a lab book in the left column.</p>
-      </section>
-    )
   }
   if (view === TRASH_VIEW && can('delete_experiments')) {
     return <ExperimentTrash onBack={() => setParams(new URLSearchParams({ [VIEW_PARAM]: LIST_VIEW }))} />
@@ -68,10 +65,13 @@ function ExperimentList() {
   const navigate = useNavigate()
   const location = useLocation()
   const { can } = useElnAuth()
+  const createSlot = useCreateSlot()
   const editorKind = useOutletContext<AppContext | undefined>()?.config?.structure_editor ?? 'ketcher'
+  const { user, role } = useElnAuth()
   const notebook = params.get('notebook') ?? ''
-  const notebookView = params.get(VIEW_PARAM) === NOTEBOOK_VIEW && notebook !== ''
-  const listView = !notebookView && (params.get(VIEW_PARAM) === LIST_VIEW || LIST_PARAMS.some((key) => params.get(key)))
+  const view = params.get(VIEW_PARAM)
+  // Search: ?view=list, or an old link with its filters (/eln?q=…, /eln?notebook=…)
+  const listView = view === LIST_VIEW || (!view && LIST_PARAMS.some((key) => params.get(key)))
 
   // Filters and page live in the address; unknown values (e.g. the old status=planned) are ignored
   const q = params.get('q') ?? ''
@@ -89,8 +89,14 @@ function ExperimentList() {
   const [data, setData] = useState<ExperimentPage | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [notebooks, setNotebooks] = useState<Notebook[]>([])
-  const [notebooksError, setNotebooksError] = useState<string | null>(null)
+  const notebookList = useNotebookList()
+  const notebooks: Notebook[] = notebookList.data ?? []
+  const notebooksError = notebookList.isError ? `Lab book list unavailable: ${messageOf(notebookList.error)}` : null
+  const projectList = useProjectList(!listView)
+  const projects: Project[] = projectList.data ?? []
+  // The user's own lab book (undefined while the list loads; null: they have none, or the list failed)
+  const ownCode = notebookList.data ? ownNotebookCode(notebookList.data, user?.id) : notebookList.isError ? null : undefined
+  const scope = scopeFromParams(params, role, ownCode)
 
   // New Experiment: created at once in the user's own lab book (draft, next code), then opened.
   const [creating, setCreating] = useState(false)
@@ -124,20 +130,6 @@ function ExperimentList() {
     return () => clearTimeout(timer)
   }, [text, q, update])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    listNotebooks({ signal: controller.signal })
-      .then((list) => {
-        setNotebooks(list)
-        setNotebooksError(null)
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return
-        setNotebooksError(`Lab book list unavailable: ${messageOf(err)}`)
-      })
-    return () => controller.abort()
-  }, [])
-
   // The experiments of Search (the dashboard loads its own)
   useEffect(() => {
     if (!listView) return undefined
@@ -158,12 +150,21 @@ function ExperimentList() {
     return () => controller.abort()
   }, [listView, q, notebook, project, status, signed, structure, page])
 
-  async function createNow() {
+  // New Experiment from the centre: in the lab book shown if the user writes in it (else their own), in the project
+  // shown, exploratory when only the exploratory ones are shown
+  const shownBook = scope.kind === 'labbook' && scope.notebook ? notebooks.find((nb) => nb.code === scope.notebook) : null
+  const newExperimentFields = (): Record<string, unknown> => ({
+    ...(shownBook && !scope.own && shownBook.can_write && !shownBook.archived ? { notebook_code: shownBook.code } : {}),
+    ...(scope.kind === 'project' && scope.project && scope.project !== NO_PROJECT ? { project: scope.project } : {}),
+    ...(scope.exploratory && scope.kind !== 'project' ? { exploratory: true } : {}),
+  })
+
+  async function createNow(fromSection = false) {
     if (creating) return
     setCreating(true)
     setCreateError(null)
     try {
-      const created = await createExperiment({ started_on: todayLocalIso() })
+      const created = await createExperiment({ started_on: todayLocalIso(), ...(fromSection ? newExperimentFields() : {}) })
       navigate(`/eln/${created.id}`)
     } catch (err) {
       setCreateError(`Experiment not created: ${messageOf(err)}`)
@@ -214,17 +215,25 @@ function ExperimentList() {
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1
   const createButtons = can('edit_eln') ? (
     <>
-      <button type="button" className="btn-secondary" onClick={createNow} disabled={creating}
-        title="A new draft in your lab book, with the next code">
+      <button type="button" className="btn-primary" onClick={() => void createNow(true)} disabled={creating}
+        title="A new draft with the next code, in the lab book (or the project) shown, else in your lab book">
         {creating ? 'Creating…' : 'New Experiment'}
       </button>
-      <button type="button" className="btn-secondary" onClick={createScreeningNow} disabled={creating}
+      <button type="button" className="btn-primary" onClick={createScreeningNow} disabled={creating}
         title="A new screening in your lab book: one reaction and its variants A, B, C…">
         New screening
       </button>
     </>
   ) : null
+  const searchButton = (
+    <Link className="btn-secondary" to={`/eln?${VIEW_PARAM}=${LIST_VIEW}`} title="Search every experiment: text, structure, status">
+      Search
+    </Link>
+  )
   const notebookInList = !notebook || notebooks.some((nb) => nb.code === notebook)
+  const shownProject = scope.kind === 'project' && scope.project && scope.project !== NO_PROJECT
+    ? projects.find((p) => p.id === scope.project) ?? null : null
+  const waitingForOwn = scope.own && ownCode === undefined
 
   return (
     <section>
@@ -233,10 +242,17 @@ function ExperimentList() {
 
       {!listView && (
         <>
+          {createButtons && (createSlot ? createPortal(createButtons, createSlot)
+            : <div className="eln-create-inline">{createButtons}</div>)}
           {notebooksError && <p className="error">{notebooksError}</p>}
-          <ElnDashboard key={notebookView ? notebook : ''} notebook={notebookView ? notebook : ''}
-            notebookInfo={notebookView ? notebooks.find((nb) => nb.code === notebook) ?? null : null}
-            actions={createButtons} />
+          {waitingForOwn && <p className="status">Loading…</p>}
+          {!waitingForOwn && scope.kind === 'project' && !scope.project && (
+            <p className="muted">Choose a project in the side panel: its experiments from every lab book are listed here.</p>
+          )}
+          {!waitingForOwn && (scope.kind === 'labbook' || scope.project) && (
+            <ElnDashboard key={scopeUrl(scope)} scope={scope} title={scopeTitle(scope, shownProject?.name)}
+              notebookInfo={shownBook ?? null} actions={searchButton} />
+          )}
         </>
       )}
 
@@ -385,3 +401,5 @@ function ExperimentList() {
     </section>
   )
 }
+
+

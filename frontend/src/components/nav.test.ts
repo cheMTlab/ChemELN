@@ -16,7 +16,7 @@ describe('sections', () => {
     expect(locate('/section/lab')?.section.label).toBe('Lab Management')
     expect(locate('/section/lab')?.page).toBeUndefined()
     expect(locate('/settings')).toBeNull()
-    expect(locate('/eln/abc')?.page?.label).toBe('Experiments')
+    expect(locate('/eln/abc')?.page?.label).toBe('Experiment')
     expect(locate('/eln?view=labbooks')?.page?.label).toBe('Lab books')
     expect(locate('/labbooks/xyz')?.section.label).toBe('Lab book')
   })

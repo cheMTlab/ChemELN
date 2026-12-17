@@ -687,10 +687,13 @@ def test_pathway(api, people):
     assert _as(api, people["out"]).post(f"{E}{first['id']}/next-step/").status_code == 404
 
 
-def test_lists_groups_values_products_and_export(api, people):
+def test_lists_groups_values_products_and_export(api, people, group):
+    from apps.eln.models import Project
+
+    alpha = Project.objects.create(group=group, name="Alpha")
     anna = _as(api, people["anna"])
-    a = _new(anna, title="A", project_name="Alpha", experiment_type="Coupling")
-    _new(anna, title="B", project_name=" Alpha ", experiment_type="")
+    a = _new(anna, title="A", project=str(alpha.id), experiment_type="Coupling")
+    _new(anna, title="B", project=str(alpha.id), experiment_type="")
     _new(anna, title="C")
     api.post(
         "/api/reaction-components/",
@@ -698,13 +701,19 @@ def test_lists_groups_values_products_and_export(api, people):
         format="json",
     )
     groups = api.get("/api/eln/experiment-groups/", {"by": "project"}).json()
-    assert [(g["value"], g["count"]) for g in groups] == [("Alpha", 2), (None, 1)]
+    assert [(g["value"], g["label"], g["count"]) for g in groups] == [
+        (str(alpha.id), "Alpha", 2),
+        (None, None, 1),
+    ]
     assert groups[0]["research_groups"] == ["Synthesis Lab"]
     assert api.get("/api/eln/experiment-groups/", {"by": "x"}).status_code == 400
     vals = api.get("/api/eln/experiment-values/").json()
     assert vals["types"] == ["Coupling"] and "Alpha" in vals["projects"]
     assert api.get(E, {"type_is": ""}).json()["count"] == 2
-    assert api.get(E, {"project_is": "Alpha"}).json()["count"] == 2  # trimmed
+    assert api.get(E, {"project_is": str(alpha.id)}).json()["count"] == 2
+    assert api.get(E, {"project_is": ""}).json()["count"] == 1
+    assert api.get(E, {"project": "none"}).json()["count"] == 1
+    assert api.get(E, {"project_is": "Alpha"}).status_code == 400  # an id, not a name
     hits = api.get("/api/eln/products/", {"q": "biar"}).json()
     assert [h["experiment_code"] for h in hits] == [a["code"]]
     assert _as(api, people["out"]).get("/api/eln/products/", {"q": "biar"}).json() == []

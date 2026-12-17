@@ -6,10 +6,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, post } from '../../api/client'
 import type { Campaign, ExperimentSummary } from '../../api/modules'
 import type { Page } from '../../api/types'
-import { useApp } from '../../components/context'
+import { contributorGroups, useApp } from '../../components/context'
 import { defaultGroup, fmtDate, GroupPicker, notifyError, StatusBadge } from '../../components/pickers'
 import { CampaignPreview } from '../../components/Previews'
 import { ReactionScheme } from '../../components/SmilesImage'
+import { CampaignProjectFields } from './CampaignProject'
 
 export const EQUIPMENT = [
   { value: 'manual', label: 'Manual (flasks / vials)' },
@@ -39,11 +40,15 @@ export default function Campaigns() {
           <CampaignPreview key={c.id} id={c.id}>
           <Card withBorder component={Link} to={`/screening/${c.id}`}>
             <Group justify="space-between" mb={4}>
-              <Text fw={600}>{c.title}</Text>
-              <StatusBadge status={c.status} />
+              <Text fw={600}>{c.title || 'Untitled screening'}</Text>
+              <Group gap={4}>
+                {c.exploratory && <Badge color="grape" variant="light" size="sm">Exploratory</Badge>}
+                <StatusBadge status={c.status} />
+              </Group>
             </Group>
             <Text size="xs" c="dimmed" mb="xs">
               {c.group_name} · {c.owner_name} · {fmtDate(c.created_at)}{c.source_code ? ` · screens ${c.source_code}` : ''}
+              {c.project_name ? ` · ${c.project_name}` : ''}
             </Text>
             {c.reaction_display && <ReactionScheme smiles={c.reaction_display} />}
             <Text size="sm" mb="xs" style={{ wordBreak: 'break-word' }}>
@@ -73,12 +78,18 @@ export default function Campaigns() {
   )
 }
 
+// A quick test needs nothing: no title (the server names it "Untitled screening", or after the reaction), no group
+// (your first one), no lab-book reaction, no project
 function NewCampaign({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { me } = useApp()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const [v, setV] = useState({ group: defaultGroup(me), title: '', objective: '', equipment: 'manual', plate_format: '96', source_experiment: null as string | null })
-  // every screen is of a reaction in a lab book (anyone's you can read)
+  const groups = contributorGroups(me)
+  const [v, setV] = useState({
+    group: defaultGroup(me), title: '', objective: '', equipment: 'manual', plate_format: '96',
+    source_experiment: null as string | null, project: null as string | null, exploratory: false,
+  })
+  // the reaction screened, if any: a reaction in a lab book (anyone's you can read)
   const [q, setQ] = useState('')
   const exps = useQuery({
     queryKey: ['experiments', 'pick', q],
@@ -87,7 +98,7 @@ function NewCampaign({ opened, onClose }: { opened: boolean; onClose: () => void
   })
   const chosen = exps.data?.results.find((e) => e.id === v.source_experiment)
   const create = useMutation({
-    mutationFn: () => post<Campaign>('/api/campaigns/', { ...v, plate_format: Number(v.plate_format) }),
+    mutationFn: () => post<Campaign>('/api/campaigns/', campaignPayload(v)),
     onSuccess: (c) => {
       qc.invalidateQueries({ queryKey: ['campaigns'] })
       nav(`/screening/${c.id}`)
@@ -95,26 +106,48 @@ function NewCampaign({ opened, onClose }: { opened: boolean; onClose: () => void
     onError: notifyError,
   })
   return (
-    <Modal opened={opened} onClose={onClose} title="New optimization campaign" size="lg">
+    <Modal opened={opened} onClose={onClose} title="New screening campaign" size="lg">
       <Stack>
-        <TextInput label="Title" required value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder="e.g. Suzuki coupling of 4-bromoanisole" />
-        <GroupPicker value={v.group} onChange={(g) => setV({ ...v, group: g })} />
+        <Text size="sm" c="dimmed">Everything is optional: create it now and fill in the rest on its page.</Text>
+        <TextInput label="Title" value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })}
+          placeholder="Untitled screening" />
+        {groups.length > 1 && (
+          <GroupPicker value={v.group} required={false} clearable description="Empty: your first group"
+            onChange={(g) => setV({ ...v, group: g, project: null })} />
+        )}
         <Textarea label="Objective" autosize value={v.objective} onChange={(e) => setV({ ...v, objective: e.target.value })} placeholder="Maximise yield above 90 % while keeping Pd ≤ 1 mol%" />
-        <Select label="Reaction being screened" description="A reaction in any lab book you can read: its reagents and amounts become the starting point" required searchable
+        <Select label="Reaction being screened" description="Optional: a reaction in any lab book you can read; its reagents and amounts become the starting point" searchable clearable
           placeholder="Type a code (NMT-12) or a title" onSearchChange={setQ} filter={({ options }) => options}
           data={(exps.data?.results ?? []).map((e) => ({ value: e.id, label: `${e.code} · ${e.title} (${e.owner_name})` }))}
           value={v.source_experiment} onChange={(id) => setV({ ...v, source_experiment: id })} nothingFoundMessage="No entry found" />
         {chosen?.reaction_smiles && <ReactionScheme smiles={chosen.reaction_smiles} />}
+        <CampaignProjectFields group={v.group} project={v.project} exploratory={v.exploratory}
+          onChange={(changes) => setV({ ...v, ...changes })} />
         <Group grow>
           <Select label="Equipment" data={EQUIPMENT} value={v.equipment} onChange={(e) => e && setV({ ...v, equipment: e })} />
           {v.equipment === 'hte_plate' && (
             <Select label="Plate format" data={['6', '12', '24', '48', '96', '384']} value={v.plate_format} onChange={(p) => p && setV({ ...v, plate_format: p })} />
           )}
         </Group>
-        <Button onClick={() => create.mutate()} disabled={!v.title || !v.group || !v.source_experiment}>
+        <Button onClick={() => create.mutate()} loading={create.isPending}>
           Create
         </Button>
       </Stack>
     </Modal>
   )
+}
+
+/** The new campaign as sent: only what was filled in (the server gives the rest a default) */
+export function campaignPayload(v: {
+  group: string | null; title: string; objective: string; equipment: string; plate_format: string
+  source_experiment: string | null; project: string | null; exploratory: boolean
+}): Record<string, unknown> {
+  const out: Record<string, unknown> = { equipment: v.equipment, plate_format: Number(v.plate_format) }
+  if (v.title.trim()) out.title = v.title.trim()
+  if (v.objective.trim()) out.objective = v.objective
+  if (v.group) out.group = v.group
+  if (v.source_experiment) out.source_experiment = v.source_experiment
+  if (v.project) out.project = v.project
+  else if (v.exploratory) out.exploratory = true
+  return out
 }

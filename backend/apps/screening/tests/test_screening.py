@@ -69,10 +69,10 @@ def test_campaign_api(api, make_user, member_of, group):
     u = make_user()
     member_of(u)
     api.force_authenticate(u)
-    # a campaign always screens a lab-book reaction
+    # a quick test needs no lab-book reaction (nor title nor group: test_sections)
     src = api.post("/api/experiments/", {"group": str(group.id), "title": "Suzuki"}, format="json")
     no_src = api.post("/api/campaigns/", {"group": str(group.id), "title": "Loose"}, format="json")
-    assert no_src.status_code == 400 and "source_experiment" in no_src.json()
+    assert no_src.status_code == 201 and no_src.json()["source_experiment"] is None
     c = api.post(
         "/api/campaigns/",
         {

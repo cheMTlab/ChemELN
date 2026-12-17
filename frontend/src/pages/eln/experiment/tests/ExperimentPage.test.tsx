@@ -12,7 +12,7 @@ import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-d
 
 import type { Me } from '../../../../api/client'
 import { ElnUserContext } from '../../labbook/context'
-import { fakeUser, json, mockFetch } from '../../labbook/tests/testUtils'
+import { fakeUser, json, mockFetch, page } from '../../labbook/tests/testUtils'
 import ExperimentPage, { HazardSummary } from '../ExperimentPage'
 import { noteArrived } from '../QuickNote'
 import { partMolecules } from '../ReactionScheme'
@@ -405,4 +405,35 @@ test('text fingerprint as the server: UTF-8 bytes and FNV-1a', () => {
   expect(textFingerprint('')).toBe('0-811c9dc5')
   expect(textFingerprint(null)).toBe('0-811c9dc5')
   expect(textFingerprint('é')).toMatch(/^2-[0-9a-f]{8}$/)
+})
+
+// --- the project: always editable, also once signed ------------------------------------------------------------------
+const PROJECT_LIST = page([
+  { id: 'p1', name: 'Ligands', group: 'g1', group_name: 'OCSA', status: 'active', experiment_count: 1 },
+  { id: 'p2', name: 'Other group', group: 'g9', group_name: 'Else', status: 'active', experiment_count: 0 },
+])
+
+test('a signed experiment: everything is locked but the project and the exploratory flag', async () => {
+  const exp = detail({ signed: true, can_edit: false, can_write: true, status: 'completed', exploratory: true })
+  const patch = vi.fn(async (body: unknown) => json({ ...exp, ...(body as object), project_name: 'Ligands', exploratory: false }))
+  backend(exp, { 'PATCH /api/experiments/1/': patch, 'GET /api/projects/': async () => json(PROJECT_LIST) })
+  renderPage()
+  const project = await screen.findByRole('combobox', { name: 'Project' })
+  expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull() // the rest is text
+  // only the projects of the experiment's group, of the Project Organizer: no free text
+  await waitFor(() => expect(within(project).getAllByRole('option').map((o) => o.textContent)).toEqual(['No project', 'Ligands']))
+  const flag = screen.getByRole('checkbox', { name: /Exploratory/ })
+  expect(flag).toHaveProperty('checked', true)
+  fireEvent.change(project, { target: { value: 'p1' } })
+  await waitFor(() => expect(patch).toHaveBeenCalledWith({ project: 'p1' }, expect.anything()))
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: /Exploratory/ })).toBeDisabled())
+  expect(screen.getByRole('link', { name: 'Open project ↗' })).toHaveAttribute('href', '/projects/p1')
+})
+
+test('who may not write sees the project as text', async () => {
+  backend(detail({ signed: true, can_edit: false, can_write: false, project: 'p1', project_name: 'Ligands' }))
+  renderPage()
+  expect(await screen.findByText('Ligands')).toBeInTheDocument()
+  expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull()
+  expect(screen.queryByRole('checkbox', { name: /Exploratory/ })).toBeNull()
 })

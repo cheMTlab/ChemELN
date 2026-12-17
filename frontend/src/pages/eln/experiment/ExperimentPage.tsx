@@ -879,7 +879,8 @@ export default function ExperimentPage() {
               </div>
             )}
           </div>
-          <ExperimentHeaderFields exp={exp} locked={locked} onSave={saveFields} />
+          <ExperimentHeaderFields exp={exp} locked={locked} onSave={saveFields}
+            projectEditable={!trashed && Boolean(exp.can_write) && !printing && !touchView} />
           {exp.project && <div className="experiment-tasks no-print"><TasksAbout experiment={String(exp.id)} /></div>}
           {!trashed && <PathwayBar exp={exp} locked={locked} onUpdated={showUpdated} />}
           <div className="experiment-nav no-print">{backLink}</div>

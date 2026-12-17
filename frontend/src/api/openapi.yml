@@ -1244,7 +1244,6 @@ paths:
           application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/CampaignRequest'
-        required: true
       security:
       - cookieAuth: []
       responses:
@@ -1299,7 +1298,6 @@ paths:
           application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/CampaignRequest'
-        required: true
       security:
       - cookieAuth: []
       responses:
@@ -1562,7 +1560,6 @@ paths:
           application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/CampaignRequest'
-        required: true
       security:
       - cookieAuth: []
       responses:
@@ -1618,7 +1615,6 @@ paths:
           application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/CampaignRequest'
-        required: true
       security:
       - cookieAuth: []
       responses:
@@ -1654,7 +1650,6 @@ paths:
           application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/CampaignRequest'
-        required: true
       security:
       - cookieAuth: []
       responses:
@@ -5334,6 +5329,10 @@ paths:
         description: project | type
         required: true
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+      - in: query
         name: group_id
         schema:
           type: string
@@ -5349,6 +5348,7 @@ paths:
         name: project_is
         schema:
           type: string
+        description: Project id ('' = no project)
       tags:
       - eln
       security:
@@ -5952,6 +5952,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -5995,17 +6000,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -6057,6 +6062,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -6088,17 +6098,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -6161,6 +6171,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -6199,17 +6214,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -6263,6 +6278,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -6301,17 +6321,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -6373,6 +6393,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -6411,17 +6436,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -6482,6 +6507,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -6520,17 +6550,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -6578,6 +6608,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -6616,17 +6651,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -6689,6 +6724,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -6727,17 +6767,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -6807,6 +6847,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -6845,17 +6890,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -6923,6 +6968,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -6961,17 +7011,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -7018,6 +7068,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -7056,17 +7111,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -7121,6 +7176,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -7159,17 +7219,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -7222,6 +7282,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -7260,17 +7325,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -7339,6 +7404,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -7377,17 +7447,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -7455,6 +7525,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -7493,17 +7568,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -7557,6 +7632,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -7595,17 +7675,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -7667,6 +7747,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -7717,17 +7802,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -7797,6 +7882,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -7835,17 +7925,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -7909,6 +7999,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -7947,17 +8042,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -8026,6 +8121,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -8064,17 +8164,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -8142,6 +8242,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -8180,17 +8285,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -8238,6 +8343,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -8276,17 +8386,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -8338,6 +8448,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -8376,17 +8491,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -8450,6 +8565,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -8488,17 +8608,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -8547,6 +8667,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -8585,17 +8710,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -8647,6 +8772,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -8685,17 +8815,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -8747,6 +8877,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -8785,17 +8920,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -8847,6 +8982,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -8885,17 +9025,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -8947,6 +9087,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -8985,17 +9130,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -9049,6 +9194,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -9087,17 +9237,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -9148,6 +9298,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -9186,17 +9341,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -9278,6 +9433,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -9316,17 +9476,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -9390,6 +9550,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -9428,17 +9593,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -9500,6 +9665,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -9538,17 +9708,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -9611,6 +9781,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -9649,17 +9824,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -9710,6 +9885,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -9748,17 +9928,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -9810,6 +9990,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -9848,17 +10033,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -9910,6 +10095,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -9948,17 +10138,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -10009,6 +10199,11 @@ paths:
         schema:
           type: string
         description: Experiments using this compound
+      - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
       - in: query
         name: format
         schema:
@@ -10061,17 +10256,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -10127,6 +10322,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -10165,17 +10365,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -10227,6 +10427,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -10265,17 +10470,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -10326,6 +10531,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -10364,17 +10574,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -10439,6 +10649,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: format
         schema:
           type: string
@@ -10485,17 +10700,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -10548,6 +10763,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -10586,17 +10806,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -10658,6 +10878,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -10696,17 +10921,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -10758,6 +10983,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -10796,17 +11026,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -10869,6 +11099,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -10907,17 +11142,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -10985,6 +11220,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -11023,17 +11263,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -11087,6 +11327,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -11125,17 +11370,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -11204,6 +11449,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -11242,17 +11492,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -11315,6 +11565,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -11353,17 +11608,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -11416,6 +11671,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -11466,17 +11726,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -11528,6 +11788,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -11566,17 +11831,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -11628,6 +11893,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -11666,17 +11936,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -11744,6 +12014,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -11782,17 +12057,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -11846,6 +12121,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -11884,17 +12164,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -11945,6 +12225,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -11983,17 +12268,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -12045,6 +12330,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -12081,17 +12371,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -12145,6 +12435,11 @@ paths:
           type: string
         description: Experiments using this compound
       - in: query
+        name: exploratory
+        schema:
+          type: boolean
+        description: Exploratory (idea test) or not
+      - in: query
         name: group
         schema:
           type: string
@@ -12176,17 +12471,17 @@ paths:
         name: people
         schema:
           type: string
-        description: students | researchers | professors
+        description: students | researchers | professors | phds | postdocs | group
       - in: query
         name: project
         schema:
           type: string
-        description: Project name contains (or project id)
+        description: Project id, 'none' (no project) or name contains
       - in: query
         name: project_is
         schema:
           type: string
-        description: Exact project name ('' = none)
+        description: Project id ('' = no project)
       - in: query
         name: q
         schema:
@@ -24170,6 +24465,12 @@ components:
           type: string
           format: uuid
           nullable: true
+        project_name:
+          type: string
+          readOnly: true
+        exploratory:
+          type: boolean
+          description: Exploratory (idea test, no project yet)
         notebook:
           type: string
           format: uuid
@@ -24245,17 +24546,16 @@ components:
       required:
       - created_at
       - done_count
-      - group
       - group_name
       - id
       - owner
       - owner_name
+      - project_name
       - reaction_display
       - responses
       - run_count
       - source_code
       - source_title
-      - title
       - updated_at
       - variables
     CampaignRequest:
@@ -24268,6 +24568,9 @@ components:
           type: string
           format: uuid
           nullable: true
+        exploratory:
+          type: boolean
+          description: Exploratory (idea test, no project yet)
         notebook:
           type: string
           format: uuid
@@ -24279,7 +24582,6 @@ components:
           description: Reaction being screened
         title:
           type: string
-          minLength: 1
           maxLength: 255
         objective:
           type: string
@@ -24299,9 +24601,6 @@ components:
           $ref: '#/components/schemas/CampaignStatusEnum'
         notes:
           type: string
-      required:
-      - group
-      - title
     CampaignStatusEnum:
       enum:
       - design
@@ -27067,7 +27366,10 @@ components:
           nullable: true
         project_name:
           type: string
-          maxLength: 200
+          readOnly: true
+        exploratory:
+          type: boolean
+          description: Exploratory (idea test, no project yet)
         experiment_type:
           type: string
           maxLength: 100
@@ -27407,6 +27709,7 @@ components:
       - previous_experiment
       - previous_step
       - products_count
+      - project_name
       - reactants_count
       - scheme_board_texts
       - scheme_drawing_version
@@ -27426,6 +27729,9 @@ components:
         value:
           type: string
           nullable: true
+        label:
+          type: string
+          nullable: true
         count:
           type: integer
         research_groups:
@@ -27438,6 +27744,7 @@ components:
           nullable: true
       required:
       - count
+      - label
       - research_groups
       - updated_at
       - value
@@ -27488,6 +27795,10 @@ components:
         project_name:
           type: string
           readOnly: true
+        exploratory:
+          type: boolean
+          readOnly: true
+          description: Exploratory (idea test, no project yet)
         experiment_type:
           type: string
           maxLength: 100
@@ -27666,6 +27977,7 @@ components:
       - created_by_user_id
       - deleted_at
       - deleted_by_name
+      - exploratory
       - finished_on
       - group
       - group_name
@@ -27728,9 +28040,9 @@ components:
           type: string
           format: uuid
           nullable: true
-        project_name:
-          type: string
-          maxLength: 200
+        exploratory:
+          type: boolean
+          description: Exploratory (idea test, no project yet)
         experiment_type:
           type: string
           maxLength: 100
@@ -32615,6 +32927,9 @@ components:
           type: string
           format: uuid
           nullable: true
+        exploratory:
+          type: boolean
+          description: Exploratory (idea test, no project yet)
         notebook:
           type: string
           format: uuid
@@ -32626,7 +32941,6 @@ components:
           description: Reaction being screened
         title:
           type: string
-          minLength: 1
           maxLength: 255
         objective:
           type: string
@@ -33363,9 +33677,9 @@ components:
           type: string
           format: uuid
           nullable: true
-        project_name:
-          type: string
-          maxLength: 200
+        exploratory:
+          type: boolean
+          description: Exploratory (idea test, no project yet)
         experiment_type:
           type: string
           maxLength: 100
@@ -35318,6 +35632,10 @@ components:
         project_name:
           type: string
           readOnly: true
+        exploratory:
+          type: boolean
+          readOnly: true
+          description: Exploratory (idea test, no project yet)
         experiment_type:
           type: string
           maxLength: 100
@@ -35500,6 +35818,7 @@ components:
       - deleted_at
       - deleted_by_name
       - depth
+      - exploratory
       - finished_on
       - group
       - group_name
@@ -36137,11 +36456,16 @@ components:
           type: integer
           readOnly: true
           default: 0
+        campaign_count:
+          type: integer
+          readOnly: true
+          default: 0
         created_at:
           type: string
           format: date-time
           readOnly: true
       required:
+      - campaign_count
       - created_at
       - experiment_count
       - group

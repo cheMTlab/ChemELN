@@ -52,7 +52,7 @@ function renderLabBooks(user = fakeUser('researcher')) {
   ], ['/eln?view=labbooks'], user)
 }
 
-const sidebar = () => screen.getByRole('complementary', { name: 'Lab books' })
+const panel = () => screen.getByRole('complementary', { name: 'Experiment panel' })
 
 afterEach(() => {
   cleanup()
@@ -60,14 +60,15 @@ afterEach(() => {
   localStorage.clear()
 })
 
-test('Lab Books: rename on blur, archive moves the lab book apart, also in the side panel', async () => {
+test('Lab Books: rename on blur, archive moves the lab book apart, also in the Experiment panel', async () => {
   const fetch = mockBackend()
-  renderLabBooks()
+  const { router } = renderLabBooks()
 
   const active = await screen.findByRole('table', { name: 'Lab books' })
-  expect(within(sidebar()).getByRole('link', { name: 'Lab books' })).toHaveAttribute('href', '/eln?view=labbooks')
+  // the overview has no side panel of its own
+  expect(screen.queryByRole('complementary', { name: 'Experiment panel' })).toBeNull()
   const abs = within(active).getByRole('row', { name: /ABS/ })
-  expect(within(abs).getByRole('link', { name: 'View all experiments' })).toHaveAttribute('href', '/eln?view=labbook&notebook=ABS')
+  expect(within(abs).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/eln?view=labbook&notebook=ABS')
   // NM: seen but not the user's to manage
   const nm = within(active).getByRole('row', { name: /NM/ })
   expect(within(nm).queryByRole('textbox')).toBeNull()
@@ -79,25 +80,50 @@ test('Lab Books: rename on blur, archive moves the lab book apart, also in the s
   fireEvent.blur(name)
   await waitFor(() => expect(callsOf(fetch, 'PATCH')).toEqual([['/api/notebooks/ABS/', { name: 'Ligandi di Alessio' }]]))
 
-  // Side panel: the archived lab book is closed at the bottom
-  const toggle = await within(sidebar()).findByRole('button', { name: /^Archived/ })
-  expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  expect(within(sidebar()).queryByRole('button', { name: /^OLD/ })).toBeNull()
-
   fireEvent.click(within(abs).getByRole('button', { name: 'Archive' }))
   const archived = await screen.findByRole('table', { name: 'Archived lab books' })
   await within(archived).findByText('ABS')
   expect(within(screen.getByRole('table', { name: 'Lab books' })).queryByText('ABS')).toBeNull()
   expect(callsOf(fetch, 'PATCH')[1]).toEqual(['/api/notebooks/ABS/', { archived: true }])
 
-  // The side panel reloads its list: ABS is now under Archived
-  await waitFor(() => expect(within(sidebar()).queryByRole('button', { name: /^ABS/ })).toBeNull())
-  fireEvent.click(within(sidebar()).getByRole('button', { name: /^Archived/ }))
-  expect(within(sidebar()).getByRole('button', { name: /^ABS/ })).toBeInTheDocument()
-  expect(within(sidebar()).getByRole('button', { name: /^OLD/ })).toBeInTheDocument()
-
   fireEvent.click(within(within(archived).getByRole('row', { name: /ABS/ })).getByRole('button', { name: 'Unarchive' }))
   await within(screen.getByRole('table', { name: 'Lab books' })).findByText('ABS')
+  fireEvent.click(within(screen.getByRole('table', { name: 'Lab books' })).getByRole('button', { name: 'Archive' }))
+  await within(await screen.findByRole('table', { name: 'Archived lab books' })).findByText('ABS')
+
+  // The Experiment section: the panel lists the archived lab books closed at the bottom, ABS among them
+  await router.navigate('/eln')
+  const toggle = await within(panel()).findByRole('button', { name: /^Archived/ })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(within(panel()).queryByRole('button', { name: /^ABS/ })).toBeNull()
+  expect(within(panel()).getByRole('button', { name: /^NM/ })).toBeInTheDocument()
+  fireEvent.click(toggle)
+  expect(within(panel()).getByRole('button', { name: /^ABS/ })).toBeInTheDocument()
+  expect(within(panel()).getByRole('button', { name: /^OLD/ })).toBeInTheDocument()
+})
+
+test('the overview: owner, experiments, last activity; each action only for who may do it', async () => {
+  const store = labBooks()
+  Object.assign(store[0], { last_entry: '2026-12-01T10:00:00Z', can_archive: true })
+  Object.assign(store[1], { owner_user_id: 'u9', last_entry: null, can_archive: false })
+  Object.assign(store[2], { owner_user_id: null, can_archive: false })
+  mockBackend(store)
+  renderLabBooks(fakeUser('student'))
+  const active = await screen.findByRole('table', { name: 'Lab books' })
+  expect(within(active).getByRole('columnheader', { name: 'Last activity' })).toBeInTheDocument()
+  const abs = within(active).getByRole('row', { name: /ABS/ })
+  expect(abs).toHaveTextContent('1 Dec 2026')
+  expect(within(abs).getByRole('button', { name: 'Archive' })).toBeInTheDocument()
+  // the student may manage ABS (theirs) but not archive NM, nor rename it
+  const nm = within(active).getByRole('row', { name: /NM/ })
+  expect(within(nm).queryByRole('button', { name: 'Archive' })).toBeNull()
+  expect(within(nm).queryByRole('textbox')).toBeNull()
+  expect(within(nm).queryByRole('button', { name: /Delete/ })).toBeNull()
+  // shared lab book: no owner
+  expect(within(screen.getByRole('table', { name: 'Archived lab books' })).getByText('Shared')).toBeInTheDocument()
+  // students do not create shared lab books
+  expect(screen.queryByRole('button', { name: 'Add new lab book' })).toBeNull()
+  expect(screen.getByText(/2 active, 1 archived, 3 experiments/)).toBeInTheDocument()
 })
 
 test('only an empty lab book can be deleted, and only professors add new ones', async () => {

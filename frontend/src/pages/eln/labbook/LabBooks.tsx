@@ -1,13 +1,15 @@
-// Lab Books view (/eln?view=labbooks; port of abspace LabBooks.jsx): the lab books the user sees, the archived ones
-// apart; new shared lab book for who may create one (professors and administrators). Whoever may write in a lab
-// book renames it (the code stays: it is in the experiment codes), archives it and, while it is empty, deletes it.
+// Lab books section (/eln?view=labbooks; port of abspace LabBooks.jsx): an overview of every lab book the user sees
+// (code, name, owner, experiments, last activity), the archived ones apart; new shared lab book for who may create
+// one (professors and administrators). Each action shows only to who may do it, as the server says per lab book:
+// rename (can_manage; the code stays: it is in the experiment codes), archive (can_archive), delete (can_manage,
+// only while empty).
 // ChemELN keeps its own extras here: a new lab book for a person (onboarding), import and export (JSON).
 import { type FormEvent, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import type { Notebook } from '../../../api/modules'
 import { can as hasCapability } from '../../../components/context'
-import { emptyToNull } from '../../../eln/format'
+import { emptyToNull, formatDate } from '../../../eln/format'
 import { notebookViewUrl } from '../../../eln/views'
 import { createNotebook, deleteNotebook, listNotebooks, messageOf, updateNotebook } from './api'
 import { useElnAuth, useNotebooksChanged } from './context'
@@ -73,11 +75,12 @@ function LabBookRow({ nb, onSaved, onDeleted, onError }: { nb: Notebook } & RowH
           nb.name
         )}
       </td>
-      <td className="muted">{nb.owner_name || '—'}</td>
+      <td className="muted">{nb.owner_name || (nb.owner_user_id ? '—' : <em>Shared</em>)}</td>
       <td className="num">{nb.experiment_count}</td>
+      <td className="muted">{formatDate(nb.last_entry) ?? '—'}</td>
       <td>
         <div className="labbook-actions">
-          <Link to={notebookViewUrl(nb.code)}>View all experiments</Link>
+          <Link to={notebookViewUrl(nb.code)}>Open</Link>
           <a href={`/api/notebooks/${nb.id}/export/`} title="Download the lab book as a file another CheMTlab can import">Export (JSON)</a>
           {canArchive && (
             <button type="button" className="link-button" disabled={busy} onClick={toggleArchived}>
@@ -106,6 +109,7 @@ function LabBookTable({ label, rows, ...handlers }: { label: string; rows: Noteb
             <th>Name</th>
             <th>Owner</th>
             <th style={{ width: '100px' }} className="num">Experiments</th>
+            <th style={{ width: '110px' }}>Last activity</th>
             <th><span className="visually-hidden">Actions</span></th>
           </tr>
         </thead>
@@ -203,6 +207,12 @@ export default function LabBooks() {
   return (
     <div className="labbooks">
       <h2 className="eln-board-title">Lab books</h2>
+      {!!notebooks?.length && (
+        <p className="muted labbook-summary">
+          {notebooks.filter((nb) => !nb.archived).length} active, {notebooks.filter((nb) => nb.archived).length} archived,{' '}
+          {notebooks.reduce((n, nb) => n + (nb.experiment_count ?? 0), 0)} experiments you can read.
+        </p>
+      )}
       {!form && (
         <div className="button-row eln-actions">
           {can('others_experiments') && (

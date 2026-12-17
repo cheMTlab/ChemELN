@@ -183,8 +183,10 @@ def experiment_story(exp: Experiment, st) -> list:
     ]
     if exp.kind == ExperimentKind.SCREENING:
         meta.append("Screening")
-    if exp.project_id or exp.project_name:
-        meta.append(f"Project: {exp.project.name if exp.project_id else exp.project_name}")
+    if exp.project_id:
+        meta.append(f"Project: {exp.project.name}")
+    elif exp.exploratory:
+        meta.append("Exploratory (idea test, no project yet)")
     if exp.notebook_id:
         meta.append(f"Lab book: {exp.notebook.prefix} {exp.notebook.title}")
     meta.append(f"Created {timezone.localtime(exp.created_at):%Y-%m-%d}")

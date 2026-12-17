@@ -52,6 +52,7 @@ import MaterialsPanel from './Materials'
 import RobotExport from './RobotExport'
 import { ExperimentPreview } from '../../components/Previews'
 import { TasksAbout } from '../projects/Linked'
+import { CampaignProjectFields } from './CampaignProject'
 
 const PLATE_SHAPES: Record<number, [number, number]> = { 6: [2, 3], 12: [3, 4], 24: [4, 6], 48: [6, 8], 96: [8, 12], 384: [16, 24] }
 
@@ -89,7 +90,7 @@ export default function CampaignPage() {
           Screening
         </Anchor>
         <Group justify="space-between">
-          <Title order={2}>{c.title}</Title>
+          <Title order={2}>{c.title || 'Untitled screening'}</Title>
           <Group>
             <Badge variant="outline">{EQUIPMENT.find((e) => e.value === c.equipment)?.label}</Badge>
             <Select
@@ -108,6 +109,15 @@ export default function CampaignPage() {
         {c.source_experiment && (
           <Anchor component={Link} to={`/eln/${c.source_experiment}`} size="sm">Screening of a lab-book reaction: open the source entry</Anchor>
         )}
+        <CampaignProjectFields group={c.group} project={c.project} exploratory={!!c.exploratory} disabled={!canWrite}
+          onChange={async (changes) => {
+            try {
+              await patch(`/api/campaigns/${id}/`, changes)
+            } catch (err) {
+              notifyError(err)
+            }
+            refresh()
+          }} />
         {c.project && <TasksAbout campaign={c.id} />}
       </div>
       <SummaryStrip c={c} runs={allRuns} />

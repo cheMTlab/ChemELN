@@ -106,6 +106,7 @@ class RunSerializer(serializers.ModelSerializer):
 
 class CampaignSerializer(serializers.ModelSerializer):
     group_name = serializers.CharField(source="group.name", read_only=True)
+    project_name = serializers.CharField(source="project.name", read_only=True, default=None)
     owner_name = serializers.CharField(source="owner.display_name", read_only=True)
     variables = VariableSerializer(many=True, read_only=True)
     responses = ResponseSerializer(many=True, read_only=True)
@@ -125,6 +126,8 @@ class CampaignSerializer(serializers.ModelSerializer):
             "group",
             "group_name",
             "project",
+            "project_name",
+            "exploratory",
             "notebook",
             "source_experiment",
             "source_code",
@@ -148,9 +151,19 @@ class CampaignSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["owner"]
+        # A quick test needs nothing: no title (a default is given), no group (the user's
+        # first group), no lab-book reaction (the campaign may carry its own, or none yet).
+        extra_kwargs = {
+            "group": {"required": False},
+            "title": {"required": False, "allow_blank": True},
+        }
+
+    def _user(self):
+        return self.context["request"].user
 
     def validate_group(self, group):
-        if group.id not in contributor_group_ids(self.context["request"].user):
+        user = self._user()
+        if not user.is_staff and group.id not in contributor_group_ids(user):
             raise serializers.ValidationError("You are not a member of this group.")
         return group
 
@@ -170,11 +183,62 @@ class CampaignSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("You cannot read this lab-book entry.")
         return exp
 
+    def validate_title(self, value):
+        return (value or "").strip()
+
+    def _default_group(self, attrs):
+        """The group of the screened lab-book entry (when the user may write in it), else the
+        user's first group; staff without a group: the first research group."""
+        from apps.orgs.models import CONTRIBUTORS, Membership, ResearchGroup
+
+        user = self._user()
+        source = attrs.get("source_experiment")
+        mine = contributor_group_ids(user)
+        if source is not None and (user.is_staff or source.group_id in mine):
+            return source.group
+        m = (
+            Membership.objects.filter(user=user, role__in=list(CONTRIBUTORS))
+            .select_related("group")
+            .order_by("created_at")
+            .first()
+        )
+        if m is not None:
+            return m.group
+        if user.is_staff:
+            return ResearchGroup.objects.order_by("created_at").first()
+        return None
+
     def validate(self, attrs):
-        if self.instance is None and not attrs.get("source_experiment"):
+        if self.instance is None:
+            if not attrs.get("group"):
+                attrs["group"] = self._default_group(attrs)
+                if attrs["group"] is None:
+                    raise serializers.ValidationError(
+                        {"group": "Create a research group first: a campaign belongs to one."}
+                    )
+            if not attrs.get("title"):
+                source = attrs.get("source_experiment")
+                attrs["title"] = f"Screening of {source.code}" if source else "Untitled screening"
+        elif "title" in attrs and not attrs["title"]:
+            raise serializers.ValidationError({"title": "The title cannot be empty."})
+        group = attrs.get("group") or getattr(self.instance, "group", None)
+        project = attrs.get("project")
+        has_project = (
+            project is not None
+            if "project" in attrs
+            else bool(self.instance and self.instance.project_id)
+        )
+        if attrs.get("exploratory") and has_project:
             raise serializers.ValidationError(
-                {"source_experiment": "Link the campaign to the reaction it screens (lab book)."}
+                {"exploratory": "An exploratory screening has no project: remove the project."}
             )
+        if "project" in attrs and project is not None and "exploratory" not in attrs:
+            attrs["exploratory"] = False
+        if project is not None and (not self.instance or project != self.instance.project):
+            from apps.eln.permissions import check_project_link
+
+            if why := check_project_link(self._user(), project, group):
+                raise serializers.ValidationError({"project": why})
         return attrs
 
     def validate_plate_format(self, value):

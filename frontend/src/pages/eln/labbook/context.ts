@@ -31,6 +31,10 @@ export const CurrentExperimentContext = createContext<((exp: CurrentExperiment |
 export const NotebooksChangedContext = createContext<() => void>(() => {})
 export type DraftDeleted = (exp: { id: string; notebook_code?: string | null }, options?: { keepTab?: boolean }) => void
 export const DraftDeletedContext = createContext<DraftDeleted>(() => {})
+// The place above the side panel where the Experiment section puts New Experiment and New screening (null: no panel,
+// the page keeps them in its own bar)
+export const CreateSlotContext = createContext<HTMLElement | null>(null)
+export const useCreateSlot = () => useContext(CreateSlotContext)
 export const ElnUserContext = createContext<Me | undefined>(undefined)
 
 /** The detail page (or the layout for it) tells the side panel and the tabs which experiment is open */
