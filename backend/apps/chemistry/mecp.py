@@ -46,9 +46,7 @@ def effective_gradient(e1: float, g1: list[float], e2: float, g2: list[float]) -
     n = math.sqrt(sum(x * x for x in dg)) or 1.0
     x = [v / n for v in dg]
     along = sum(a * b for a, b in zip(g1, x, strict=True))
-    return [
-        GAP_WEIGHT * (e1 - e2) * xi + (gi - along * xi) for xi, gi in zip(x, g1, strict=True)
-    ]
+    return [GAP_WEIGHT * (e1 - e2) * xi + (gi - along * xi) for xi, gi in zip(x, g1, strict=True)]
 
 
 def optimise(x0: list[float], surfaces: Surfaces, max_iter: int = MAX_ITER, log=None) -> dict:
@@ -89,12 +87,24 @@ def optimise(x0: list[float], surfaces: Surfaces, max_iter: int = MAX_ITER, log=
         dmax = max(abs(v) for v in dx)
         drms = math.sqrt(sum(v * v for v in dx) / n)
         trace.append(
-            {"it": it, "e1": e1, "e2": e2, "gap_kcal": round((e1 - e2) * KCAL, 4),
-             "gmax": round(gmax, 6), "dmax": round(dmax, 5)}  # fmt: skip
+            {
+                "it": it,
+                "e1": e1,
+                "e2": e2,
+                "gap_kcal": round((e1 - e2) * KCAL, 4),
+                "gmax": round(gmax, 6),
+                "dmax": round(dmax, 5),
+            }  # fmt: skip
         )
         if log:
             log(trace[-1])
-        if gap < T_GAP and gmax < T_G_MAX and grms < T_G_RMS and dmax < T_DX_MAX and drms < T_DX_RMS:
+        if (
+            gap < T_GAP
+            and gmax < T_G_MAX
+            and grms < T_G_RMS
+            and dmax < T_DX_MAX
+            and drms < T_DX_RMS
+        ):
             converged = True
             break
     return {"x": x, "e1": e1, "e2": e2, "converged": converged, "iterations": len(trace),

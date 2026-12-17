@@ -176,7 +176,7 @@ def _plan_experiment(
         notebook=nb,
         owner=worker,
         title=title[:255],
-        status=ExperimentStatus.PLANNED,
+        status=ExperimentStatus.DRAFT,
         aim=aim,
         reaction_smiles=reaction_smiles or "",
         template=template,
@@ -316,9 +316,9 @@ def experiment_changed(exp: Experiment) -> None:
         for idea in _ideas_of(tasks):
             if idea.status == S.ACCEPTED:
                 system_move(idea, S.IN_PROGRESS, "")
-    elif exp.status in (ExperimentStatus.COMPLETED, ExperimentStatus.FAILED):
+    elif exp.status in (ExperimentStatus.COMPLETED, ExperimentStatus.DISCARDED):
         _finish_tasks(tasks)
-        ok = exp.status == ExperimentStatus.COMPLETED
+        ok = exp.status == ExperimentStatus.COMPLETED and exp.outcome != "failed"
         best = (
             exp.components.filter(role=ComponentRole.PRODUCT, yield_percent__isnull=False)
             .order_by("-yield_percent")

@@ -19,6 +19,9 @@ SEARCH_PARAMS = [
     OpenApiParameter("substructure", str, description="SMILES, SMARTS or molfile"),
     OpenApiParameter("similar", str, description="SMILES or molfile"),
     OpenApiParameter(
+        "exact", str, description="SMILES or molfile: the same molecule (InChIKey or SMILES)"
+    ),
+    OpenApiParameter(
         "threshold",
         float,
         description="Similarity threshold 0-1 (default 0.5); see search.similarity_scores",
@@ -33,6 +36,8 @@ def apply_structure_search(qs, params, context: dict):
             qs = search.text_filter(qs, q)
         if sub := params.get("substructure"):
             qs = search.substructure_filter(qs, sub)
+        if exact := params.get("exact"):
+            qs = search.exact_filter(qs, exact)
         if sim := params.get("similar"):
             scores = search.similarity_scores(qs, sim, _threshold(params))
             context["similarity"] = scores
@@ -40,6 +45,25 @@ def apply_structure_search(qs, params, context: dict):
     except rdkit_utils.InvalidStructure as exc:
         raise ValidationError({"structure": str(exc)}) from exc
     return qs
+
+
+def _available_compounds(user):
+    """Compounds with a bottle the user can see that is on the shelf and usable (abspace
+    `available=true` of the reagent search; ChemELN also counts almost finished and in use)."""
+    from apps.inventory.models import ContainerStatus
+    from apps.inventory.views import visible_containers
+
+    usable = (
+        ContainerStatus.AVAILABLE,
+        ContainerStatus.ALMOST_FINISHED_AUTO,
+        ContainerStatus.ALMOST_FINISHED,
+        ContainerStatus.IN_USE,
+    )
+    return (
+        visible_containers(user)
+        .filter(trashed_at__isnull=True, status__in=usable)
+        .values("compound_id")
+    )
 
 
 def _threshold(params) -> float:
@@ -52,7 +76,14 @@ def _threshold(params) -> float:
     return value
 
 
-@extend_schema(parameters=SEARCH_PARAMS)
+@extend_schema(
+    parameters=[
+        *SEARCH_PARAMS,
+        OpenApiParameter(
+            "available", bool, description="Only compounds with a usable bottle (reagent search)"
+        ),
+    ]
+)
 class CompoundViewSet(viewsets.ModelViewSet):
     serializer_class = CompoundSerializer
     permission_classes = [IsContributorOrReadOnly]
@@ -63,6 +94,8 @@ class CompoundViewSet(viewsets.ModelViewSet):
         qs = Compound.objects.prefetch_related("sds").annotate(container_count=Count("containers"))
         if self.action == "list":
             qs = apply_structure_search(qs, self.request.query_params, self._search_context)
+            if self.request.query_params.get("available") in ("1", "true"):
+                qs = qs.filter(id__in=_available_compounds(self.request.user))
         return qs.order_by("name", "id")
 
     def list(self, request, *args, **kwargs):

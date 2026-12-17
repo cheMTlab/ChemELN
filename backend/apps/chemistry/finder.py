@@ -65,7 +65,8 @@ BASE_KEYS = (
     "inversion",  # a pyramidal inversion: no bonds; the IRC sides are told apart by the pyramid
     "state",  # "S1": every calculation on the first excited singlet (excited-state g-xTB)
     "etemp",  # Fermi smearing (K) for every calculation: a singlet biradical after a crossing
-    "keep_bonds",  # bonds made or broken by an earlier step: held if a free optimisation undoes them
+    # bonds made or broken by an earlier step: held if a free optimisation undoes them
+    "keep_bonds",
 )
 
 
@@ -111,7 +112,9 @@ def bond_directions(o: dict, bonds: list[list[int]]) -> list[int]:
     return [ranges.get(tuple(sorted(p)), -1) for p in bonds]
 
 
-def nudge_bonds(xyz: str, bonds: list[list[int]], delta: float, dirs: list[int] | None = None) -> str:
+def nudge_bonds(
+    xyz: str, bonds: list[list[int]], delta: float, dirs: list[int] | None = None
+) -> str:
     """Move each bond's two atoms apart or together symmetrically: a guess a little further
     along the reaction (delta < 0: a later TS, the forming bonds shorter and the breaking ones
     longer), or a little earlier (delta > 0)."""
@@ -1501,7 +1504,9 @@ def status(finder: str, user) -> dict:
                 "status": s0_job.status,
                 "energy_eh": s0_job.energy_eh,
                 "xyz": s0_job.result_xyz if s0_job.status == "done" else "",
-                "smiles": _smiles_of(s0_job.result_xyz, int((s0_job.options or {}).get("charge", 0)))
+                "smiles": _smiles_of(
+                    s0_job.result_xyz, int((s0_job.options or {}).get("charge", 0))
+                )
                 if s0_job.status == "done"
                 else "",
             }
@@ -1509,8 +1514,10 @@ def status(finder: str, user) -> dict:
             else None,
         }
     ts_r = (ts.results or {}) if ts else {}
-    ts_ok = bool(ts) and ts_r.get("imaginary") == 1 and (
-        not ts_r.get("finder_note") or (chosen is not None and ts.id == chosen.id)
+    ts_ok = (
+        bool(ts)
+        and ts_r.get("imaginary") == 1
+        and (not ts_r.get("finder_note") or (chosen is not None and ts.id == chosen.id))
     )
     attempts = ts_attempts(jobs)
     return {

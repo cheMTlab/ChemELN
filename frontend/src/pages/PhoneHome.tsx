@@ -13,6 +13,7 @@ import { hasResearchAccess } from '../components/context'
 import { TodayWidget } from './projects/DailyWork'
 import type { ExperimentSummary } from '../api/modules'
 import type { Container, Page } from '../api/types'
+import { statusLabel } from '../eln/labels'
 
 type Note = { id: string; kind: string; title: string; body: string; url: string; read_at: string | null; created_at: string }
 const rows = <T,>(p: Page<T> | T[] | undefined): T[] => (Array.isArray(p) ? p : (p?.results ?? []))
@@ -45,7 +46,7 @@ export default function PhoneHome() {
 
   const rounds = rows(notes.data).filter((n) => n.kind === 'pick_list' && n.url)
   const others = rows(notes.data).filter((n) => n.kind !== 'pick_list').length
-  const open = rows(exps.data).filter((e) => !e.is_locked && e.status !== 'completed' && e.status !== 'failed')
+  const open = rows(exps.data).filter((e) => !e.is_locked && (e.status === 'draft' || e.status === 'in_progress'))
   const maps = config.features?.lab_maps !== false
   const first = (me?.display_name ?? '').split(/\s+/)[0]
 
@@ -127,7 +128,7 @@ export default function PhoneHome() {
                   <Badge variant="light" color="gray" style={{ textTransform: 'none', flexShrink: 0 }}>{e.code}</Badge>
                   <Text fw={600} size="sm" truncate>{e.title}</Text>
                 </Group>
-                <Text size="xs" c="dimmed">{e.status === 'in_progress' ? 'In progress' : 'Planned'}</Text>
+                <Text size="xs" c="dimmed">{statusLabel(e.status)}</Text>
               </UnstyledButton>
               <Anchor component={Link} to={`/pick/${e.id}`} size="sm" fw={600} style={{ whiteSpace: 'nowrap' }}>
                 <Group gap={4} wrap="nowrap"><IconRoute size={16} />Pick up</Group>

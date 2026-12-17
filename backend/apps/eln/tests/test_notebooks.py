@@ -36,7 +36,7 @@ def test_onboarding_creates_account_membership_and_book(api, pi, group, make_use
     assert nb["prefix"] == "MR" and nb["owner_name"] == "Mario Rossi"
     assert nb["created_user"] is True and len(nb["temporary_password"]) >= 10
     # Second book for the same person: no new account, no password
-    again = _onboard(api, group, notebook_title="PhD year 2")
+    again = _onboard(api, group, notebook_title="PhD year 2", initials="MR2")
     assert again["created_user"] is False and again["temporary_password"] is None
 
     # A plain member cannot onboard
@@ -68,7 +68,7 @@ def test_only_owner_and_pi_write_in_a_book(api, pi, group, make_user, member_of)
     )
     assert res.status_code == 201, res.json()
     exp = res.json()
-    assert exp["code"] == "MR-1" and exp["notebook"] == nb["id"]
+    assert exp["code"] == "MR-001" and exp["notebook"] == nb["id"]
 
     colleague = make_user("c@example.org")
     member_of(colleague)
@@ -84,7 +84,7 @@ def test_only_owner_and_pi_write_in_a_book(api, pi, group, make_user, member_of)
             {"notebook": nb["id"], "group": str(group.id), "title": "Sneaky"},
             format="json",
         ).status_code
-        == 400
+        == 403
     )
     api.force_authenticate(pi)
     assert (
@@ -93,9 +93,9 @@ def test_only_owner_and_pi_write_in_a_book(api, pi, group, make_user, member_of)
         ).status_code
         == 200
     )
-    # Private book: colleagues no longer see it
-    api.patch(f"/api/notebooks/{nb['id']}/", {"visibility": "private"}, format="json")
-    api.force_authenticate(colleague)
+    # abspace: no private lab books, but someone outside the group sees nothing
+    outsider = make_user("x@example.org")
+    api.force_authenticate(outsider)
     assert api.get(f"/api/experiments/{exp['id']}/").status_code == 404
     assert api.get("/api/notebooks/").json()["count"] == 0
 
@@ -132,7 +132,7 @@ def reaction(api, pi, group):
 def test_clone_as_is_and_with_changes(api, reaction):
     e, etoh = reaction["exp"], reaction["etoh"]
     same = api.post(f"/api/experiments/{e['id']}/clone/", {}, format="json").json()
-    assert same["code"] == "MR-2" and same["parent_code"] == "MR-1"
+    assert same["code"] == "MR-002" and same["parent_code"] == "MR-001"
     assert same["temperature"] == "60 °C"
     rows = {c["name"]: c for c in same["components"]}
     assert rows["Ethanol"]["mmol"] == pytest.approx(20)
@@ -149,7 +149,7 @@ def test_clone_as_is_and_with_changes(api, reaction):
     )
     assert changed.status_code == 201, changed.json()
     c = changed.json()
-    assert c["temperature"] == "80 °C" and "Variant of MR-1" in c["aim"]
+    assert c["temperature"] == "80 °C" and "Variant of MR-001" in c["aim"]
     rows = {x["name"]: x for x in c["components"]}
     assert rows["Acetic acid"]["mmol"] == pytest.approx(20)  # scaled ×2
     assert rows["Ethanol"]["mmol"] == pytest.approx(100)  # 5 eq of 20 mmol
@@ -158,7 +158,7 @@ def test_clone_as_is_and_with_changes(api, reaction):
 def test_variants_series(api, reaction):
     e = reaction["exp"]
     res = api.post(
-        f"/api/experiments/{e['id']}/variants/",
+        f"/api/experiments/{e['id']}/variant-series/",
         {"target": "temperature", "values": [40, 60, 80, 100]},
         format="json",
     )

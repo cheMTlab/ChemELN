@@ -44,7 +44,9 @@ def test_order_and_witness_notifications(
 
     api.force_authenticate(member)
     exp = api.post(
-        "/api/experiments/", {"group": str(group.id), "title": "X"}, format="json"
+        "/api/experiments/",
+        {"group": str(group.id), "title": "X", "status": "completed"},
+        format="json",
     ).json()
     api.post(f"/api/experiments/{exp['id']}/sign/")
     assert Notification.objects.filter(user=pi, kind="witness_needed").exists()

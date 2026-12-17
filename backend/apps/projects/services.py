@@ -207,7 +207,7 @@ def weekly_report(project: Project, monday: date) -> str:
         project=project, status=TaskStatus.DONE, done_at__gte=monday, done_at__lt=end
     ).select_related("assignee")
     failed = Experiment.objects.filter(
-        project=project, status="failed", updated_at__date__gte=monday, updated_at__date__lt=end
+        project=project, outcome="failed", updated_at__date__gte=monday, updated_at__date__lt=end
     ).select_related("owner")
     ideas = Idea.objects.filter(
         project=project,

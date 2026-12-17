@@ -29,16 +29,20 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from .models import ComponentRole, Experiment
+from .models import (
+    FINISHED_STATUSES,
+    ComponentRole,
+    Experiment,
+    ExperimentKind,
+    ExperimentOutcome,
+    ExperimentStatus,
+)
+from .rich_text import html_to_text
 
 GREY = colors.HexColor("#6e6e73")
 LINE = colors.HexColor("#d2d2d7")
-STATUS = {
-    "planned": "Planned",
-    "in_progress": "In progress",
-    "completed": "Completed",
-    "failed": "Failed",
-}
+STATUS = dict(ExperimentStatus.choices)
+OUTCOME = dict(ExperimentOutcome.choices)
 ROLE = {
     ComponentRole.REACTANT: "Starting material",
     ComponentRole.REAGENT: "Reagent",
@@ -145,18 +149,26 @@ def _table(rows, widths, header=True):
     return t
 
 
-def _step(exp: Experiment, n: int) -> dict:
-    if n == 1:
-        return {
-            "title": "",
-            "reaction_smiles": exp.reaction_smiles,
-            "temperature": exp.temperature,
-            "duration": exp.duration,
-            "atmosphere": exp.atmosphere,
-            "solvent": exp.solvent,
-            "procedure": exp.procedure,
-        }
-    return (exp.steps or [])[n - 2] if n - 2 < len(exp.steps or []) else {}
+def _rich(value) -> str:
+    """Procedure, Notes and Reference are sanitised rich text: printed as plain lines."""
+    return html_to_text(value) or ""
+
+
+def _status(exp: Experiment) -> str:
+    if exp.witnessed_at:
+        return "Signed and countersigned"
+    status = STATUS.get(exp.status, exp.status)
+    if exp.outcome:
+        status += f" ({OUTCOME.get(exp.outcome, exp.outcome).lower()})"
+    return f"Signed · {status}" if exp.signed_at else status
+
+
+def _steps(comps, solvents, conditions) -> list[int]:
+    return sorted({r.step or 1 for r in [*comps, *solvents, *conditions]} or {1})
+
+
+def _dec(x) -> str:
+    return "" if x is None else _num(float(x))
 
 
 def experiment_story(exp: Experiment, st) -> list:
@@ -164,58 +176,54 @@ def experiment_story(exp: Experiment, st) -> list:
     out = []
     head = f"{exp.code} · {exp.title or 'Untitled experiment'}"
     out.append(_p(head, st["title"]))
-    status = "Signed" if exp.signed_at else STATUS.get(exp.status, exp.status)
-    if exp.witnessed_at:
-        status = "Signed and witnessed"
     meta = [
-        f"Status: {status}",
+        f"Status: {_status(exp)}",
         f"Author: {exp.owner.display_name}",
         f"Group: {exp.group.name}",
     ]
-    if exp.project_id:
-        meta.append(f"Project: {exp.project.name}")
+    if exp.kind == ExperimentKind.SCREENING:
+        meta.append("Screening")
+    if exp.project_id or exp.project_name:
+        meta.append(f"Project: {exp.project.name if exp.project_id else exp.project_name}")
     if exp.notebook_id:
-        meta.append(f"Lab book: {exp.notebook.title}")
+        meta.append(f"Lab book: {exp.notebook.prefix} {exp.notebook.title}")
     meta.append(f"Created {timezone.localtime(exp.created_at):%Y-%m-%d}")
     if exp.started_on:
         meta.append(f"started {exp.started_on}")
-    if exp.completed_on:
-        meta.append(f"completed {exp.completed_on}")
+    if exp.finished_on:
+        meta.append(f"finished {exp.finished_on}")
     if exp.reaction_type:
-        meta.append(f"Reaction type: {exp.reaction_type}")
+        meta.append(f"Type: {exp.reaction_type}")
     if exp.rating:
         meta.append(f"Outcome: {'★' * exp.rating}{'☆' * (5 - exp.rating)}")
+    if exp.previous_experiment_id:
+        meta.append(f"Continues {exp.previous_experiment.code}")
     if exp.parent_id:
-        meta.append(f"Cloned from {exp.parent.code}")
+        meta.append(f"Duplicated from {exp.parent.code}")
+    if exp.short_note:
+        meta.append(f"Note: {exp.short_note}")
     out += [_p(" · ".join(meta), st["small"]), Spacer(1, 4)]
     if exp.aim:
-        out += [_p("Aim", st["h2"]), _p(exp.aim, st["body"])]
+        out += [_p("Goal", st["h2"]), _p(exp.aim, st["body"])]
 
-    comps = list(exp.components.select_related("container").order_by("step", "position"))
-    n_steps = 1 + len(exp.steps or [])
-    for n in range(1, n_steps + 1):
-        d = _step(exp, n)
-        title = (
-            "Reaction"
-            if n_steps == 1
-            else f"Step {n}" + (f": {d['title']}" if d.get("title") else "")
+    if img := _scheme(exp.reaction_smiles):
+        out.append(_p("Scheme", st["h2"]))
+        out.append(img)
+        below = " · ".join(x for x in (exp.scheme_above_text, exp.scheme_below_text) if x)
+        if below:
+            out.append(_p(below, st["small"]))
+
+    comps = list(
+        exp.components.select_related("container", "registered_container").order_by(
+            "step", "position"
         )
-        out.append(_p(title, st["h2"]))
-        if img := _scheme(d.get("reaction_smiles", "")):
-            out.append(img)
-        cond = [
-            f"{k}: {d[f]}"
-            for k, f in (
-                ("Solvent", "solvent"),
-                ("Temperature", "temperature"),
-                ("Time", "duration"),
-                ("Atmosphere", "atmosphere"),
-            )
-            if d.get(f)
-        ]
-        if cond:
-            out.append(_p(" · ".join(cond), st["body"]))
-        rows = [c for c in comps if c.step == n and c.role != ComponentRole.PRODUCT]
+    )
+    solvents = list(exp.solvents.all())
+    conditions = list(exp.conditions.all())
+    steps = _steps(comps, solvents, conditions)
+    for n in steps:
+        out.append(_p("Reaction" if len(steps) == 1 else f"Step {n}", st["h2"]))
+        rows = [c for c in comps if (c.step or 1) == n and c.role != ComponentRole.PRODUCT]
         if rows:
             data = [["", "Compound", "MW", "equiv", "mmol", "Amount", "Used", "Bottle"]]
             for c in rows:
@@ -245,25 +253,55 @@ def experiment_story(exp: Experiment, st) -> list:
                 )
             w = [22, 46, 14, 12, 14, 22, 26, 22]
             out.append(_table(data, [x * mm for x in w]))
-        if d.get("procedure"):
-            out += [_p("Procedure", st["h2"]), _p(d["procedure"], st["body"])]
+        sol = [s for s in solvents if (s.step or 1) == n]
+        if sol:
+            data = [["Solvent", "Volume", "Ratio", "Concentration"]]
+            for s in sol:
+                vol = s.volume_text or (
+                    f"{_dec(s.volume_value)} {s.volume_unit}" if s.volume_value is not None else ""
+                )
+                conc = (
+                    f"{_dec(s.concentration_value)} {s.concentration_unit or 'M'}"
+                    if s.concentration_value is not None
+                    else s.concentration
+                )
+                data.append([_p(s.name, st["cell"]), vol, s.ratio, conc])
+            out.append(_table(data, [x * mm for x in (70, 36, 30, 42)]))
+        cond = [c for c in conditions if (c.step or 1) == n]
+        if cond:
+            data = [["Event", "Temperature", "Time", "Source", "Others"]]
+            for c in cond:
+                data.append(
+                    [
+                        _p(c.event, st["cell"]),
+                        _p(c.temperature, st["cell"]),
+                        _p(c.duration, st["cell"]),
+                        _p(c.heat_cooling_source, st["cell"]),
+                        _p(c.info, st["cell"]),
+                    ]
+                )
+            out.append(_table(data, [x * mm for x in (34, 30, 26, 30, 58)]))
 
     for label, text in (
-        ("Observations", exp.observations),
+        ("Procedure", _rich(exp.procedure)),
         ("Work-up", exp.workup),
+        ("Notes / Observations", _rich(exp.observations)),
         ("Conclusion", exp.conclusion),
+        ("Reference", _rich(exp.reference)),
     ):
         if text:
             out += [_p(label, st["h2"]), _p(text, st["body"])]
 
     products = [c for c in comps if c.role == ComponentRole.PRODUCT]
     if products:
-        out.append(_p("Products", st["h2"]))
-        data = [["Product", "Theoretical", "Isolated", "Purity", "Yield", "In inventory"]]
+        out.append(_p("Products and yield", st["h2"]))
+        data = [["Product", "Code", "Theoretical", "Isolated", "Purity", "Yield", "Inventory"]]
         for c in products:
+            code = getattr(getattr(c, "synthesis_code", None), "code", "") or ""
             data.append(
                 [
-                    _p(c.name + (f" (step {c.step})" if n_steps > 1 else ""), st["cell"]),
+                    _p(c.name + (f" (step {c.step})" if len(steps) > 1 else ""), st["cell"]),
+                    _p(code, st["cell"]),
                     f"{_num(c.mass_mg)} mg" if c.mass_mg else "",
                     f"{_num(c.actual_mass_mg)} mg" if c.actual_mass_mg else "",
                     f"{_num(c.product_purity)} %" if c.product_purity else "",
@@ -271,7 +309,15 @@ def experiment_story(exp: Experiment, st) -> list:
                     c.registered_container.barcode if c.registered_container_id else "",
                 ]
             )
-        out.append(_table(data, [x * mm for x in (66, 22, 22, 16, 14, 38)]))
+        out.append(_table(data, [x * mm for x in (54, 26, 20, 20, 14, 14, 30)]))
+        for c in products:
+            extra = [
+                f"{o.get('label')}: {o.get('value')}"
+                for o in (c.outcomes or [])
+                if isinstance(o, dict) and o.get("label")
+            ]
+            if extra:
+                out.append(_p(f"{c.name}: " + " · ".join(extra), st["small"]))
         for c in products:
             ch = {k: v for k, v in (c.characterization or {}).items() if v}
             if ch:
@@ -286,6 +332,43 @@ def experiment_story(exp: Experiment, st) -> list:
                         ]
                     )
                 )
+
+    if exp.kind == ExperimentKind.SCREENING:
+        variants = list(exp.variants.order_by("letter"))
+        if variants:
+            cols = [str(c) for c in (exp.screening_columns or [])]
+            result = exp.screening_result_label or "Result"
+            out.append(_p("Screening", st["h2"]))
+            data = [["", *cols, "Yield", result]]
+            for v in variants:
+                params = v.parameters or {}
+                data.append(
+                    [
+                        f"{exp.code}{v.letter}" + (" ★" if v.is_best else ""),
+                        *[_p(params.get(k, ""), st["cell"]) for k in cols],
+                        f"{_dec(v.yield_percent)} %" if v.yield_percent is not None else "",
+                        _p(v.result, st["cell"]),
+                    ]
+                )
+            width = 178 / (len(cols) + 3)
+            out.append(_table(data, [width * mm] * (len(cols) + 3)))
+
+    analyses = list(exp.analyses.select_related("component"))
+    if analyses:
+        out.append(_p("Analyses", st["h2"]))
+        data = [["Analysis", "Type", "Parameters", "Result", "Product"]]
+        for a in analyses:
+            result = ": ".join(x for x in (a.result_type, a.result_value) if x)
+            data.append(
+                [
+                    _p(a.name, st["cell"]),
+                    _p(a.document_type, st["cell"]),
+                    _p(a.parameters, st["cell"]),
+                    _p(result, st["cell"]),
+                    _p(a.component.name if a.component_id else "", st["cell"]),
+                ]
+            )
+        out.append(_table(data, [x * mm for x in (34, 22, 50, 44, 28)]))
 
     if exp.literature:
         out.append(_p("Literature", st["h2"]))
@@ -316,11 +399,13 @@ def experiment_story(exp: Experiment, st) -> list:
     if sigs:
         for s in sigs:
             when = f"{timezone.localtime(s.created_at):%Y-%m-%d %H:%M}"
-            what = "Signed" if s.kind == "sign" else "Witnessed"
+            what = "Signed" if s.kind == "sign" else "Countersigned"
             out.append(_p(f"{what} by {s.user.display_name}, {when}. {s.meaning}", st["body"]))
             out.append(_p(f"Content hash {s.content_hash} · ledger hash {s.hash}", st["small"]))
-    else:
+    elif exp.status in FINISHED_STATUSES:
         out.append(_p("Not signed yet.", st["body"]))
+    else:
+        out.append(_p("Not signed yet: it can be signed once Completed or Discarded.", st["body"]))
     return out
 
 
@@ -336,7 +421,7 @@ def build(experiments, title: str = "", books=None) -> bytes:
         canvas.saveState()
         canvas.setFont(reg, 7.5)
         canvas.setFillColor(GREY)
-        canvas.drawString(18 * mm, 10 * mm, f"{title or 'CheMTlab lab notebook'}")
+        canvas.drawString(18 * mm, 10 * mm, f"{title or 'CheMTlab lab book'}")
         canvas.drawRightString(
             A4[0] - 18 * mm, 10 * mm, f"Printed {printed:%Y-%m-%d %H:%M} · page {doc.page}"
         )
@@ -362,8 +447,10 @@ def build(experiments, title: str = "", books=None) -> bytes:
                 _p(nb.title, st["book"]),
                 Spacer(1, 6),
                 _p(
-                    f"Lab book {nb.prefix} · {nb.owner.display_name} · {nb.group.name}"
-                    + ("" if nb.is_active else " · archived"),
+                    f"Lab book {nb.prefix} · "
+                    f"{nb.owner.display_name if nb.owner_id else nb.owner_name or 'shared'} · "
+                    f"{nb.group.name}"
+                    + ("" if nb.is_active and not nb.archived_at else " · archived"),
                     st["body"],
                 ),
                 _p(f"{len(exps)} entries", st["small"]),

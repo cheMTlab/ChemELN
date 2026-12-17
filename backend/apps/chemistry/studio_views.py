@@ -2086,7 +2086,9 @@ def _start_mecp_search(request, d, xyz: str, n: int, held_atoms) -> Response:
                 "options": {"role": "rc_opt", "end_of": "", "independent": True, "bonds": []},
             }
         )
-    specs += mecp_specs(xyz if copied is None else copied.result_xyz, etemp, first=copied is not None)
+    specs += mecp_specs(
+        xyz if copied is None else copied.result_xyz, etemp, first=copied is not None
+    )
     title = d["title"] or "S0/T1 crossing"
     _wf, jobs = _chain(request.user, specs, title, "", base)
     return Response({"finder": finder, "jobs": [str(j.id) for j in jobs], "note": ""}, status=201)
@@ -2097,8 +2099,13 @@ def mecp_specs(xyz: str, etemp: int, first: bool = True) -> list[dict]:
     structure it relaxes to."""
     head = {
         "kind": "xtb_opt",
-        "options": {"role": "mecp", "mecp": True, "etemp": etemp, "multiplicity": 3,
-                    "spinpol": True},  # fmt: skip
+        "options": {
+            "role": "mecp",
+            "mecp": True,
+            "etemp": etemp,
+            "multiplicity": 3,
+            "spinpol": True,
+        },  # fmt: skip
     }
     if first:
         head["xyz"] = xyz

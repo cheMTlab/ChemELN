@@ -34,7 +34,7 @@ export default function Users() {
       <Title order={2}>People & permissions</Title>
       <Text c="dimmed" size="sm">
         Two layers: a <b>role in each research group</b> (PI, PostDoc, PhD, Student, Technician,
-        IT technician) decides what someone can do with that group's projects, notebooks,
+        IT technician) decides what someone can do with that group's projects, lab books,
         inventory, orders and bio records. Instance administrators are the developers.
         <b> Instance capabilities</b> add powers across all groups (purchasing, approvals, safety).
       </Text>
@@ -197,7 +197,7 @@ function UserForm({
       <Group grow>
         <TextInput
           label="Initials"
-          description="Notebook code prefix"
+          description="Lab book code (in every experiment code)"
           value={v.initials}
           onChange={set('initials')}
           maxLength={6}
@@ -379,7 +379,7 @@ function Members({ groupId, canManage }: { groupId: string; canManage: boolean }
 
 const MATRIX: [string, string, string, string, string, string][] = [
   ['', 'Viewer', 'Member', 'PI', 'Group admin', 'Instance capability'],
-  ['Read notebooks, plates, plasmids, orders of the group', '✓', '✓', '✓', '✓', 'Safety / biosafety officer: all groups'],
+  ['Read lab books, plates, plasmids, orders of the group', '✓', '✓', '✓', '✓', 'Safety / biosafety officer: all groups'],
   ['Write experiments, campaigns, plates, bio records', '', '✓', '✓', '✓', ''],
   ['Use / move containers of the group', '', '✓', '✓', '✓', 'Inventory manager: any container'],
   ['Request reagent orders', '', '✓', '✓', '✓', ''],

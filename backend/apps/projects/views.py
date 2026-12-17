@@ -1429,7 +1429,7 @@ class ApprovalViewSet(
         out = []
         for m in pairs:
             for e in Experiment.objects.filter(
-                project=m.project, owner=m.user, status="planned", approval__isnull=True
+                project=m.project, owner=m.user, status="draft", approval__isnull=True
             ).select_related("owner"):
                 out.append(
                     {

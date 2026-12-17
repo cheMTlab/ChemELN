@@ -100,6 +100,23 @@ export interface paths {
         patch: operations["attachments_partial_update"];
         trace?: never;
     };
+    "/api/attachments/{id}/image/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The picture (size=full) or a WebP thumbnail, long side 320 px (size=thumb). */
+        get: operations["attachments_image_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/attachments/{id}/spectrum/": {
         parameters: {
             query?: never;
@@ -796,6 +813,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chem/excited-opt/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description S₀, S₁ and T₁ each optimised at the same level, from one geometry (a finished conformer):
+         *     excited-state g-xTB, S₁ by ΔSCF (HOMO→LUMO, maximum overlap), T₁ as the spin-polarised
+         *     triplet. Without excited-state g-xTB, T₁ (and S₀) with GFN2-xTB and no S₁.
+         */
+        post: operations["chem_excited_opt_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/excited-opt/{workflow}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["chem_excited_opt_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chem/excited/{workflow}/": {
         parameters: {
             query?: never;
@@ -991,6 +1045,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chem/refine/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description GET: the species the property needs, with their geometries and the DFT job each needs,
+         *     and the property's values at the original level. POST (files, all at once): the outputs
+         *     matched to the species and the property recomputed from their energies.
+         */
+        get: operations["chem_refine_retrieve"];
+        put?: never;
+        /**
+         * @description GET: the species the property needs, with their geometries and the DFT job each needs,
+         *     and the property's values at the original level. POST (files, all at once): the outputs
+         *     matched to the species and the property recomputed from their energies.
+         */
+        post: operations["chem_refine_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chem/sterics/": {
         parameters: {
             query?: never;
@@ -1113,6 +1193,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chem/ts-finder/{finder}/choose-ts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Several TS attempts: the one the profile uses (its IRC check runs if it has none). */
+        post: operations["chem_ts_finder_choose_ts_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chem/ts-finder/{finder}/keep-complex/": {
         parameters: {
             query?: never;
@@ -1127,6 +1224,26 @@ export interface paths {
          *     that bond held apart, then released (kept held if it bonds again).
          */
         post: operations["chem_ts_finder_keep_complex_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/ts-finder/{finder}/mecp/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description The S0/T1 crossing from the triplet product (or start) of a search: the MECP, then the S0
+         *     structure it relaxes to; both join the search's profile.
+         */
+        post: operations["chem_ts_finder_mecp_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1166,6 +1283,26 @@ export interface paths {
         put?: never;
         /** @description Stop a TS search: every calculation of it still queued, waiting or running. */
         post: operations["chem_ts_finder_stop_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chem/view-outputs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Files (multipart "files") → one result per file: what outview.read finds, or the
+         *     reason it could not be read. Nothing is stored.
+         */
+        post: operations["chem_view_outputs_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1768,6 +1905,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/containers/{id}/take/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 'Assign to me' from the lab book (abspace take): an available bottle becomes in use
+         *     by you; already yours: nothing changes.
+         */
+        post: operations["containers_take_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/containers/{id}/use/": {
         parameters: {
             query?: never;
@@ -1967,6 +2124,43 @@ export interface paths {
         patch: operations["departments_partial_update"];
         trace?: never;
     };
+    "/api/eln/experiment-groups/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Projects (or types) of the experiments you see, with counts, the authors' research groups
+         *     and the last change; "not set" (null) last.
+         */
+        get: operations["eln_experiment_groups_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/eln/experiment-values/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Projects and types already used in the experiments you see (suggestions). */
+        get: operations["eln_experiment_values_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/eln/ledger/": {
         parameters: {
             query?: never;
@@ -1976,6 +2170,131 @@ export interface paths {
         };
         /** @description Integrity check of the whole signature chain. */
         get: operations["eln_ledger_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/eln/next-code/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The code of your next experiment in your personal lab book (nothing is created). */
+        get: operations["eln_next_code_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/eln/products/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Products of the experiments you see, by name or experiment code (or exact SMILES). */
+        get: operations["eln_products_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/eln/reaction-check/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description The drawn (unsaved) scheme compared with the experiment's rows (abspace
+         *     /api/chemistry/reaction-check).
+         */
+        post: operations["eln_reaction_check_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/eln/resolve/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Name or CAS → structure: your inventory first; PubChem only when the administrator
+         *     allowed external lookups (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS), sending only the name or CAS.
+         */
+        get: operations["eln_resolve_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/eln/screenings/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A new screening in your lab book: one reaction and its variants A, B, C… */
+        post: operations["eln_screenings_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/eln/stoichiometry/calculate/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description mmol, mass and volume of a reagent from the limiting one (no login, stateless). */
+        post: operations["eln_stoichiometry_calculate_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/eln/trash/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Experiments in the trash (newest first) and the last 20 permanent deletions (staff). */
+        get: operations["eln_trash_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2046,8 +2365,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Experiment templates. abspace templates are fixed copies of an experiment
+         *     (POST /experiments/{id}/template/); ChemELN templates made by hand stay. Visible to their
+         *     creator, their group and staff; deleted by the creator, the group's PI or staff.
+         */
         get: operations["experiment_templates_list"];
         put?: never;
+        /**
+         * @description Experiment templates. abspace templates are fixed copies of an experiment
+         *     (POST /experiments/{id}/template/); ChemELN templates made by hand stay. Visible to their
+         *     creator, their group and staff; deleted by the creator, the group's PI or staff.
+         */
         post: operations["experiment_templates_create"];
         delete?: never;
         options?: never;
@@ -2062,13 +2391,50 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Experiment templates. abspace templates are fixed copies of an experiment
+         *     (POST /experiments/{id}/template/); ChemELN templates made by hand stay. Visible to their
+         *     creator, their group and staff; deleted by the creator, the group's PI or staff.
+         */
         get: operations["experiment_templates_retrieve"];
+        /**
+         * @description Experiment templates. abspace templates are fixed copies of an experiment
+         *     (POST /experiments/{id}/template/); ChemELN templates made by hand stay. Visible to their
+         *     creator, their group and staff; deleted by the creator, the group's PI or staff.
+         */
         put: operations["experiment_templates_update"];
         post?: never;
+        /**
+         * @description Experiment templates. abspace templates are fixed copies of an experiment
+         *     (POST /experiments/{id}/template/); ChemELN templates made by hand stay. Visible to their
+         *     creator, their group and staff; deleted by the creator, the group's PI or staff.
+         */
         delete: operations["experiment_templates_destroy"];
         options?: never;
         head?: never;
+        /**
+         * @description Experiment templates. abspace templates are fixed copies of an experiment
+         *     (POST /experiments/{id}/template/); ChemELN templates made by hand stay. Visible to their
+         *     creator, their group and staff; deleted by the creator, the group's PI or staff.
+         */
         patch: operations["experiment_templates_partial_update"];
+        trace?: never;
+    };
+    "/api/experiment-templates/{id}/experiments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A draft in your personal lab book from this template (title = template name). */
+        post: operations["experiment_templates_experiments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/experiments/": {
@@ -2078,10 +2444,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
         get: operations["experiments_list"];
         put?: never;
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /**
+         * @description New experiment: in `notebook_code` (or `notebook` id), else the personal lab book,
+         *     with the next free code; `code` by hand only for PIs and staff (CODE-NNN).
+         */
         post: operations["experiments_create"];
         delete?: never;
         options?: never;
@@ -2096,16 +2465,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
         get: operations["experiments_retrieve"];
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /**
+         * @description PATCH: only the fields sent. Rules (abspace update_experiment): back to Draft is
+         *     refused, the start date is fixed once started, finished_on follows the status, a
+         *     signature locks everything, `signed: true` signs (only Completed or Discarded),
+         *     `counter_signed: true` countersigns. Header X-Text-Base guards the rich texts.
+         */
         put: operations["experiments_update"];
         post?: never;
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /** @description Permanent delete, from the trash only (staff). */
         delete: operations["experiments_destroy"];
         options?: never;
         head?: never;
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
         patch: operations["experiments_partial_update"];
         trace?: never;
     };
@@ -2126,6 +2500,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/experiments/{id}/analyses/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        post: operations["experiments_analyses_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/analyses/{aid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        delete: operations["experiments_analyses_destroy"];
+        options?: never;
+        head?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        patch: operations["experiments_analyses_partial_update"];
+        trace?: never;
+    };
+    "/api/experiments/{id}/apply-template/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Fill an empty experiment from a template. Body: {"template": "<id>"} */
+        post: operations["experiments_apply_template_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/experiments/{id}/clone/": {
         parameters: {
             query?: never;
@@ -2136,15 +2562,140 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description Clone a reaction. Body (all optional): title, notebook, scale_factor, keep_amounts,
-         *     copy_text, conditions {temperature, duration, atmosphere, solvent},
-         *     changes {"component:<id>:equivalents": 1.5, "component:<id>:swap": "<compound>"}.
+         * @description Clone a reaction with changes (ChemELN). Body (all optional): title, notebook,
+         *     scale_factor, keep_amounts, copy_text, conditions {temperature, duration, atmosphere,
+         *     solvent}, changes {"component:<id>:equivalents": 1.5,
+         *     "component:<id>:swap": "<compound>"}.
          */
         post: operations["experiments_clone_create"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/components/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Add a row (abspace ReactionComponentIn); it enters the scheme when it has a
+         *     structure. A link (compound, bottle, product of another experiment) = link_rule manual.
+         */
+        post: operations["experiments_components_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/components/{cid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        delete: operations["experiments_components_destroy"];
+        options?: never;
+        head?: never;
+        /** @description Only the fields sent change; null clears the optional ones. */
+        patch: operations["experiments_components_partial_update"];
+        trace?: never;
+    };
+    "/api/experiments/{id}/components/{cid}/inventory-link/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Link (or with {} unlink) a row to an inventory compound / bottle by hand. */
+        put: operations["experiments_components_inventory_link_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/components/batch/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Amounts of several rows at once, all or nothing. */
+        patch: operations["experiments_components_batch_partial_update"];
+        trace?: never;
+    };
+    "/api/experiments/{id}/components/order/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description The rows in the order dragged: positions 0, 1, 2…, the others after. */
+        put: operations["experiments_components_order_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/conditions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        post: operations["experiments_conditions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/conditions/{cid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        delete: operations["experiments_conditions_destroy"];
+        options?: never;
+        head?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        patch: operations["experiments_conditions_partial_update"];
         trace?: never;
     };
     "/api/experiments/{id}/cost/": {
@@ -2173,9 +2724,29 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
         post: operations["experiments_deduct_inventory_create"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/draft/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * @description Delete a draft for good (its author or who manages them); the later drafts of the lab
+         *     book move down a number.
+         */
+        delete: operations["experiments_draft_destroy"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2190,8 +2761,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Repeat as-is (kept for compatibility; see `clone` for options). */
+        /**
+         * @description abspace Duplicate: a draft copy in your personal lab book (no notes, signatures,
+         *     analyses, attachments, yields or product codes).
+         */
         post: operations["experiments_duplicate_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/duplicate-as-screening/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        post: operations["experiments_duplicate_as_screening_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2209,6 +2800,40 @@ export interface paths {
         put?: never;
         /** @description Body: {"reaction": "<RXN or reaction SMILES>", "replace": true, "step": 1} */
         post: operations["experiments_import_reaction_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/next-step/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A new draft continuing this one: its product 1 is the limiting reactant. */
+        post: operations["experiments_next_step_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/pathway/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The synthetic pathway: back to the first step, then every follower (with depth). */
+        get: operations["experiments_pathway_retrieve"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2236,6 +2861,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/experiments/{id}/previous/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Link (by code) or unlink (null) the step this experiment continues. */
+        put: operations["experiments_previous_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/experiments/{id}/publish-zenodo/": {
         parameters: {
             query?: never;
@@ -2253,6 +2895,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/experiments/{id}/quick-note/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Append a stamped paragraph to Notes (or Procedure), server-side under the lock. */
+        post: operations["experiments_quick_note_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/experiments/{id}/recalculate/": {
         parameters: {
             query?: never;
@@ -2262,7 +2921,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
         post: operations["experiments_recalculate_create"];
         delete?: never;
         options?: never;
@@ -2281,6 +2940,23 @@ export interface paths {
         put?: never;
         /** @description Body: {"step": 2} */
         post: operations["experiments_remove_step_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/restore/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        post: operations["experiments_restore_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2313,6 +2989,40 @@ export interface paths {
         };
         /** @description Rule-based hazard warnings for the reaction (GHS data, structures, conditions). */
         get: operations["experiments_safety_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/scheme/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The molecules of the saved scheme, each with the row that matches it by structure. */
+        get: operations["experiments_scheme_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/scheme.svg/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The scheme as an image (RDKit), with the texts of the board under and over the arrow. */
+        get: operations["experiments_scheme.svg_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2355,6 +3065,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/experiments/{id}/screening-chart.xlsx/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The chart's data (and the variants) as Excel. */
+        post: operations["experiments_screening_chart.xlsx_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/screening-export/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The reaction and the variants table as Excel (default), Word or PDF. */
+        get: operations["experiments_screening_export_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/experiments/{id}/send-pick-list/": {
         parameters: {
             query?: never;
@@ -2381,8 +3125,114 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /** @description Same as PATCH {signed: true}. */
         post: operations["experiments_sign_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/solvents/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        post: operations["experiments_solvents_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/solvents/{sid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        delete: operations["experiments_solvents_destroy"];
+        options?: never;
+        head?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        patch: operations["experiments_solvents_partial_update"];
+        trace?: never;
+    };
+    "/api/experiments/{id}/solvents/{sid}/inventory-link/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        put: operations["experiments_solvents_inventory_link_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/template/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Save the experiment as a template (a fixed copy) shared with your group. */
+        post: operations["experiments_template_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/trash/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Move a draft to the trash (staff). The code stays taken. */
+        post: operations["experiments_trash_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/variant-series/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description A series of clones changing one parameter. Body: {target, values: [...]}
+         *     (ChemELN; was /variants/, which now belongs to the abspace screening variants).
+         */
+        post: operations["experiments_variant_series_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2398,12 +3248,30 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description A series of clones changing one parameter. Body: {target, values: [...]} */
+        /** @description The next variant (next letter) with the parameters of the last one (+ increments). */
         post: operations["experiments_variants_create"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{id}/variants/{vid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        delete: operations["experiments_variants_destroy"];
+        options?: never;
+        head?: never;
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
+        patch: operations["experiments_variants_partial_update"];
         trace?: never;
     };
     "/api/experiments/{id}/verify/": {
@@ -2413,7 +3281,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /** @description Lab-book experiments (abspace §2–§7). Invisible = 404; signed = read-only (409). */
         get: operations["experiments_verify_retrieve"];
         put?: never;
         post?: never;
@@ -2432,8 +3300,45 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Notebook entries. Group members write; viewers read. Signed entries are read-only. */
+        /** @description Countersign: same as PATCH {counter_signed: true}. */
         post: operations["experiments_witness_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/export.xlsx/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The chosen experiments as an Excel sheet (staff, PIs, PostDocs, PhDs). */
+        get: operations["experiments_export.xlsx_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/pdf/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Experiments as one PDF, the full record of each. Body: {"ids": [...]}, in the
+         *     order wanted (entries you may not read are left out).
+         */
+        post: operations["experiments_pdf_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3481,10 +4386,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Personal lab books. PIs and user managers create them for students; the owner writes. */
+        /**
+         * @description Lab books (abspace §1). The URL takes the lab book's id or its code (case-insensitive).
+         *
+         *     - GET: the lab books the user sees, with `experiment_count` (their non-trashed experiments
+         *       the user sees) and `can_write` / `can_manage` / `can_archive`. Filters: group (or
+         *       group_id), mine, people (students|researchers|professors), active.
+         *     - POST {code, name?, owner_name?, group?}: a shared ownerless lab book (PIs and staff).
+         *       The ChemELN form {group, owner, title, prefix, …} still sets one up for a person.
+         *     - PATCH {name?, archived?}: rename (manage rule) and archive/unarchive (role rank).
+         *     - DELETE: only an empty lab book (trash included).
+         */
         get: operations["notebooks_list"];
         put?: never;
-        /** @description Personal lab books. PIs and user managers create them for students; the owner writes. */
+        /**
+         * @description Lab books (abspace §1). The URL takes the lab book's id or its code (case-insensitive).
+         *
+         *     - GET: the lab books the user sees, with `experiment_count` (their non-trashed experiments
+         *       the user sees) and `can_write` / `can_manage` / `can_archive`. Filters: group (or
+         *       group_id), mine, people (students|researchers|professors), active.
+         *     - POST {code, name?, owner_name?, group?}: a shared ownerless lab book (PIs and staff).
+         *       The ChemELN form {group, owner, title, prefix, …} still sets one up for a person.
+         *     - PATCH {name?, archived?}: rename (manage rule) and archive/unarchive (role rank).
+         *     - DELETE: only an empty lab book (trash included).
+         */
         post: operations["notebooks_create"];
         delete?: never;
         options?: never;
@@ -3499,16 +4424,56 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Personal lab books. PIs and user managers create them for students; the owner writes. */
+        /**
+         * @description Lab books (abspace §1). The URL takes the lab book's id or its code (case-insensitive).
+         *
+         *     - GET: the lab books the user sees, with `experiment_count` (their non-trashed experiments
+         *       the user sees) and `can_write` / `can_manage` / `can_archive`. Filters: group (or
+         *       group_id), mine, people (students|researchers|professors), active.
+         *     - POST {code, name?, owner_name?, group?}: a shared ownerless lab book (PIs and staff).
+         *       The ChemELN form {group, owner, title, prefix, …} still sets one up for a person.
+         *     - PATCH {name?, archived?}: rename (manage rule) and archive/unarchive (role rank).
+         *     - DELETE: only an empty lab book (trash included).
+         */
         get: operations["notebooks_retrieve"];
-        /** @description Personal lab books. PIs and user managers create them for students; the owner writes. */
+        /**
+         * @description Lab books (abspace §1). The URL takes the lab book's id or its code (case-insensitive).
+         *
+         *     - GET: the lab books the user sees, with `experiment_count` (their non-trashed experiments
+         *       the user sees) and `can_write` / `can_manage` / `can_archive`. Filters: group (or
+         *       group_id), mine, people (students|researchers|professors), active.
+         *     - POST {code, name?, owner_name?, group?}: a shared ownerless lab book (PIs and staff).
+         *       The ChemELN form {group, owner, title, prefix, …} still sets one up for a person.
+         *     - PATCH {name?, archived?}: rename (manage rule) and archive/unarchive (role rank).
+         *     - DELETE: only an empty lab book (trash included).
+         */
         put: operations["notebooks_update"];
         post?: never;
-        /** @description Personal lab books. PIs and user managers create them for students; the owner writes. */
+        /**
+         * @description Lab books (abspace §1). The URL takes the lab book's id or its code (case-insensitive).
+         *
+         *     - GET: the lab books the user sees, with `experiment_count` (their non-trashed experiments
+         *       the user sees) and `can_write` / `can_manage` / `can_archive`. Filters: group (or
+         *       group_id), mine, people (students|researchers|professors), active.
+         *     - POST {code, name?, owner_name?, group?}: a shared ownerless lab book (PIs and staff).
+         *       The ChemELN form {group, owner, title, prefix, …} still sets one up for a person.
+         *     - PATCH {name?, archived?}: rename (manage rule) and archive/unarchive (role rank).
+         *     - DELETE: only an empty lab book (trash included).
+         */
         delete: operations["notebooks_destroy"];
         options?: never;
         head?: never;
-        /** @description Personal lab books. PIs and user managers create them for students; the owner writes. */
+        /**
+         * @description Lab books (abspace §1). The URL takes the lab book's id or its code (case-insensitive).
+         *
+         *     - GET: the lab books the user sees, with `experiment_count` (their non-trashed experiments
+         *       the user sees) and `can_write` / `can_manage` / `can_archive`. Filters: group (or
+         *       group_id), mine, people (students|researchers|professors), active.
+         *     - POST {code, name?, owner_name?, group?}: a shared ownerless lab book (PIs and staff).
+         *       The ChemELN form {group, owner, title, prefix, …} still sets one up for a person.
+         *     - PATCH {name?, archived?}: rename (manage rule) and archive/unarchive (role rank).
+         *     - DELETE: only an empty lab book (trash included).
+         */
         patch: operations["notebooks_partial_update"];
         trace?: never;
     };
@@ -3521,6 +4486,23 @@ export interface paths {
         };
         /** @description The whole lab book as JSON, to import into another CheMTlab (or keep). */
         get: operations["notebooks_export_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notebooks/{id}/next-code/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The code the next experiment in this lab book gets (where the user may write). */
+        get: operations["notebooks_next_code_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3577,6 +4559,26 @@ export interface paths {
         put?: never;
         /** @description One step for a new student: account (if needed), group membership, lab book. */
         post: operations["notebooks_onboard_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notebooks/pdf/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Whole lab books as one PDF (full record). Body: {"ids": [...]}; each book starts
+         *     with a cover page, then its entries you may read, oldest first.
+         */
+        post: operations["notebooks_pdf_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5947,6 +6949,59 @@ export interface paths {
         patch: operations["suppliers_partial_update"];
         trace?: never;
     };
+    "/api/synthesis-codes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Product codes {experiment code}-{n} (abspace §2.6).
+         *
+         *     GET ?experiment=<id>: the experiment's codes. POST {component}: assign the next code to a
+         *     product row. PATCH {code?, compound?}: rename (editor, not signed) or link to an inventory
+         *     compound (editor or inventory users, also after signing).
+         */
+        get: operations["synthesis_codes_list"];
+        put?: never;
+        /**
+         * @description Product codes {experiment code}-{n} (abspace §2.6).
+         *
+         *     GET ?experiment=<id>: the experiment's codes. POST {component}: assign the next code to a
+         *     product row. PATCH {code?, compound?}: rename (editor, not signed) or link to an inventory
+         *     compound (editor or inventory users, also after signing).
+         */
+        post: operations["synthesis_codes_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/synthesis-codes/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * @description Product codes {experiment code}-{n} (abspace §2.6).
+         *
+         *     GET ?experiment=<id>: the experiment's codes. POST {component}: assign the next code to a
+         *     product row. PATCH {code?, compound?}: rename (editor, not signed) or link to an inventory
+         *     compound (editor or inventory users, also after signing).
+         */
+        patch: operations["synthesis_codes_partial_update"];
+        trace?: never;
+    };
     "/api/users/": {
         parameters: {
             query?: never;
@@ -6162,6 +7217,32 @@ export interface components {
             amount: string;
             note?: string;
         };
+        AnalysisOut: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly experiment_id: string;
+            readonly name: string;
+            readonly document_type: string | null;
+            readonly parameters: string | null;
+            readonly result_type: string | null;
+            readonly result_value: string | null;
+            /** Format: uuid */
+            readonly component_id: string | null;
+        };
+        /**
+         * @description An analysis block (abspace AnalysisCreate / AnalysisUpdate): parameters as
+         *     "Key: value, Key: value"; null clears the optional fields; the name cannot be empty.
+         */
+        AnalysisRequest: {
+            name: string;
+            document_type?: string | null;
+            parameters?: string | null;
+            result_type?: string | null;
+            result_value?: string | null;
+            /** Format: uuid */
+            component_id?: string | null;
+        };
         Antibody: {
             /** Format: uuid */
             readonly id: string;
@@ -6312,6 +7393,21 @@ export interface components {
             /** @description e.g. NMR, MS, IR, HPLC, photo, other */
             kind?: string;
             description?: string;
+        };
+        BatchItemRequest: {
+            /** Format: uuid */
+            component_id: string;
+            /** Format: double */
+            equivalents?: number | null;
+            /** Format: double */
+            mmol_value?: number | null;
+            /** Format: double */
+            mass_value?: number | null;
+            /** Format: double */
+            volume_value?: number | null;
+            /** Format: double */
+            yield_percent?: number | null;
+            is_substrate?: boolean;
         };
         BioSample: {
             /** Format: uuid */
@@ -6545,6 +7641,29 @@ export interface components {
          */
         CharStatusEnum: "open" | "in_progress" | "file_received" | "done" | "cancelled";
         /**
+         * @description * `line` - line
+         *     * `scatter` - scatter
+         *     * `bar` - bar
+         * @enum {string}
+         */
+        ChartKindEnum: "line" | "scatter" | "bar";
+        ChartRequest: {
+            /** @default  */
+            title: string;
+            /** @default  */
+            x_label: string;
+            /** @default  */
+            y_label: string;
+            /** @default line */
+            kind: components["schemas"]["ChartKindEnum"];
+            x: unknown[];
+            series: components["schemas"]["ChartSeriesRequest"][];
+        };
+        ChartSeriesRequest: {
+            label: string;
+            values: (number | null)[];
+        };
+        /**
          * @description * `mono` - Monoclonal
          *     * `poly` - Polyclonal
          *     * `recombinant` - Recombinant
@@ -6606,6 +7725,45 @@ export interface components {
             readonly id: string;
             /** Format: uuid */
             experiment: string;
+            /** Format: uuid */
+            readonly experiment_id: string;
+            readonly is_substrate: boolean;
+            /** Format: double */
+            readonly molecular_weight: number | null;
+            /** Format: double */
+            readonly mmol_value: number | null;
+            /** Format: double */
+            readonly mass_value: number | null;
+            mass_unit?: string;
+            /** Format: double */
+            readonly volume_value: number | null;
+            volume_unit?: string;
+            /** Format: double */
+            readonly actual_mass_value: number | null;
+            actual_mass_unit?: string;
+            alternate_name?: string;
+            purity_or_concentration?: string;
+            concentration_solvent?: string;
+            source_lot_number?: string;
+            source_supplier?: string;
+            /** Format: uuid */
+            readonly compound_id: string | null;
+            /** Format: uuid */
+            readonly container_id: string | null;
+            /** Format: uuid */
+            readonly source_component_id: string | null;
+            link_rule?: string;
+            scheme_display?: string;
+            scheme_place?: string;
+            scheme_label?: string;
+            is_internal_standard?: boolean;
+            is_overall_limiting?: boolean;
+            readonly from_scheme: boolean;
+            readonly linked_compound: components["schemas"]["LinkedCompound"] | null;
+            readonly linked_container: components["schemas"]["LinkedContainer"] | null;
+            readonly compound_bottles: components["schemas"]["CompoundBottles"] | null;
+            readonly source: components["schemas"]["SourceProduct"] | null;
+            readonly used_in: components["schemas"]["LinkedExperiment"][];
             role: components["schemas"]["ComponentRoleEnum"];
             /** Format: int64 */
             position?: number;
@@ -6664,7 +7822,13 @@ export interface components {
             /** Format: double */
             product_purity?: number | null;
             /** Format: double */
-            readonly yield_percent: number | null;
+            yield_percent?: number | null;
+            /** @description Other results: [{label: 'ee', value: '92%'}] (≤12) */
+            outcomes?: unknown;
+            /** @description Product rows: their product code {id, code, compound_id} (abspace SynthesisCode). */
+            readonly synthesis_code: {
+                [key: string]: unknown;
+            } | null;
             /** Format: uuid */
             readonly registered_container: string | null;
             /** @default  */
@@ -6690,9 +7854,83 @@ export interface components {
             /** @description Products: appearance, mp, rf, nmr_1h, nmr_13c, hrms, ir, other */
             characterization?: unknown;
         };
+        /** @description POST …/components (abspace ReactionComponentIn). */
+        ComponentInRequest: {
+            /** @default reactant */
+            role: components["schemas"]["Role049Enum"];
+            /** @default false */
+            is_substrate: boolean;
+            /** @default 1 */
+            step: number;
+            name: string;
+            alternate_name?: string | null;
+            smiles?: string | null;
+            /** Format: double */
+            molecular_weight?: number | null;
+            /** Format: double */
+            density?: number | null;
+            purity_or_concentration?: string | null;
+            /** Format: double */
+            equivalents?: number | null;
+            /** Format: double */
+            mmol_value?: number | null;
+            /** Format: double */
+            mass_value?: number | null;
+            mass_unit?: string | null;
+            /** Format: double */
+            volume_value?: number | null;
+            volume_unit?: string | null;
+            concentration_solvent?: string | null;
+            /** Format: double */
+            actual_mass_value?: number | null;
+            actual_mass_unit?: string | null;
+            /** Format: double */
+            yield_percent?: number | null;
+            outcomes?: components["schemas"]["OutcomeRequest"][] | null;
+            source_lot_number?: string | null;
+            source_supplier?: string | null;
+            scheme_display?: (components["schemas"]["SchemeDisplay4d0Enum"] | components["schemas"]["NullEnum"]) | null;
+            scheme_place?: (components["schemas"]["SchemePlaceEnum"] | components["schemas"]["NullEnum"]) | null;
+            scheme_label?: string | null;
+            /** @default false */
+            is_internal_standard: boolean;
+            /** @default false */
+            is_overall_limiting: boolean;
+            characterization?: {
+                [key: string]: unknown;
+            } | null;
+            notes?: string | null;
+            addition?: string | null;
+            /** Format: double */
+            used_mass_mg?: number | null;
+            /** Format: double */
+            used_volume_ml?: number | null;
+            /** Format: double */
+            product_purity?: number | null;
+            /** Format: uuid */
+            compound_id?: string | null;
+            /** Format: uuid */
+            container_id?: string | null;
+            /** Format: uuid */
+            source_component_id?: string | null;
+        };
         ComponentRequest: {
             /** Format: uuid */
             experiment: string;
+            mass_unit?: string;
+            volume_unit?: string;
+            actual_mass_unit?: string;
+            alternate_name?: string;
+            purity_or_concentration?: string;
+            concentration_solvent?: string;
+            source_lot_number?: string;
+            source_supplier?: string;
+            link_rule?: string;
+            scheme_display?: string;
+            scheme_place?: string;
+            scheme_label?: string;
+            is_internal_standard?: boolean;
+            is_overall_limiting?: boolean;
             role: components["schemas"]["ComponentRoleEnum"];
             /** Format: int64 */
             position?: number;
@@ -6739,6 +7977,10 @@ export interface components {
             actual_mass_mg?: number | null;
             /** Format: double */
             product_purity?: number | null;
+            /** Format: double */
+            yield_percent?: number | null;
+            /** @description Other results: [{label: 'ee', value: '92%'}] (≤12) */
+            outcomes?: unknown;
             notes?: string;
             /**
              * Format: double
@@ -6837,6 +8079,14 @@ export interface components {
             readonly created_at: string;
             /** Format: date-time */
             readonly updated_at: string;
+        };
+        CompoundBottles: {
+            count: number;
+            readonly location_code: string | null;
+            readonly held_by: string | null;
+        };
+        CompoundBottlesRequest: {
+            count: number;
         };
         CompoundCheck: {
             missing: string[];
@@ -7062,6 +8312,8 @@ export interface components {
             readonly deleted_at: string | null;
             readonly calc_no: number | null;
             readonly code: string;
+            readonly short_code: string;
+            readonly initials: string;
         };
         /**
          * @description The list polled by the studio: everything except logs, files and scan/conformer frames
@@ -7103,6 +8355,8 @@ export interface components {
             readonly deleted_at: string | null;
             readonly calc_no: number | null;
             readonly code: string;
+            readonly short_code: string;
+            readonly initials: string;
             readonly n_frames: number;
         };
         ComputeJobRequest: {
@@ -7114,6 +8368,43 @@ export interface components {
             /** @description best | max (highest-energy frame, e.g. a scan maximum) | frame:N */
             start_from?: string;
         };
+        /**
+         * @description * `M` - M
+         *     * `mM` - mM
+         * @enum {string}
+         */
+        ConcentrationUnitEnum: "M" | "mM";
+        ConditionOut: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly experiment_id: string;
+            readonly step: number;
+            readonly event: string | null;
+            readonly temperature: string | null;
+            readonly duration: string | null;
+            readonly heat_cooling_source: string | null;
+            readonly info: string | null;
+            readonly screening: string | null;
+            readonly scheme_display: string | null;
+            readonly scheme_place: string | null;
+        };
+        ConditionRequest: {
+            step?: number;
+            event?: string | null;
+            temperature?: string | null;
+            duration?: string | null;
+            heat_cooling_source?: string | null;
+            info?: string | null;
+            screening?: string | null;
+            scheme_display?: (components["schemas"]["ConditionSchemeDisplayEnum"] | components["schemas"]["NullEnum"]) | null;
+            scheme_place?: (components["schemas"]["SchemePlaceEnum"] | components["schemas"]["NullEnum"]) | null;
+        };
+        /**
+         * @description * `text` - text
+         * @enum {string}
+         */
+        ConditionSchemeDisplayEnum: "text";
         Container: {
             /** Format: uuid */
             readonly id: string;
@@ -7319,6 +8610,13 @@ export interface components {
             /** Format: date-time */
             made_at: string;
         };
+        Deleted: {
+            code: string;
+            title: string | null;
+            user_name: string;
+            /** Format: date-time */
+            deleted_at: string;
+        };
         Department: {
             /** Format: uuid */
             readonly id: string;
@@ -7505,44 +8803,114 @@ export interface components {
          * @enum {string}
          */
         EquipmentEnum: "manual" | "hte_plate" | "flow" | "robot";
+        /**
+         * @description The experiment detail and its PATCH (abspace ExperimentUpdate). `goal` = aim,
+         *     `notes` = observations, `experiment_type` = reaction_type (both names are accepted).
+         *     `signed: true` signs, `counter_signed: true` countersigns (rules in labbook.py).
+         */
         Experiment: {
             /** Format: uuid */
             readonly id: string;
             readonly code: string;
-            title: string;
+            title?: string;
             kind?: components["schemas"]["Kind900Enum"];
             status?: components["schemas"]["ExperimentStatusEnum"];
+            outcome?: (components["schemas"]["OutcomeEnum"] | components["schemas"]["BlankEnum"] | components["schemas"]["NullEnum"]) | null;
             tags?: unknown;
             /** Format: uuid */
-            group: string;
+            readonly group: string;
             readonly group_name: string;
             /** Format: uuid */
             project?: string | null;
-            /** @default  */
-            readonly project_name: string;
+            project_name?: string;
+            experiment_type?: string;
+            /** @description e.g. Suzuki coupling, amide coupling, reduction */
+            reaction_type?: string;
             /** Format: uuid */
-            notebook?: string | null;
+            readonly notebook: string | null;
+            /** @default  */
+            readonly notebook_code: string;
             /** @default  */
             readonly notebook_title: string;
             /**
              * Format: uuid
              * @description Experiment this one was cloned from
              */
-            parent?: string | null;
+            readonly parent: string | null;
             /** @default  */
             readonly parent_code: string;
             /** Format: uuid */
             readonly owner: string;
             readonly owner_name: string;
             /** Format: uuid */
+            readonly created_by_user_id: string;
+            readonly created_by_name: string;
+            reaction_smiles?: string | null;
+            scheme_above_text?: string | null;
+            scheme_below_text?: string | null;
+            /** Format: date */
+            started_on?: string | null;
+            /** Format: date */
+            readonly finished_on: string | null;
+            short_note?: string;
+            /** @description The data are checked (locks nothing) */
+            is_final?: boolean;
+            readonly is_locked: boolean;
+            signed?: boolean;
+            /** Format: date-time */
+            readonly signed_at: string | null;
+            /** @default  */
+            readonly signed_by_name: string;
+            /** Format: uuid */
+            readonly signed_by_user_id: string | null;
+            counter_signed?: boolean;
+            /** @default  */
+            readonly counter_signed_by: string;
+            /** Format: uuid */
+            readonly counter_signed_by_user_id: string | null;
+            /** Format: date-time */
+            readonly counter_signed_at: string;
+            /** Format: date-time */
+            readonly witnessed_at: string | null;
+            /** Format: double */
+            readonly yield_percent: number | null;
+            readonly outcomes: {
+                [key: string]: unknown;
+            }[];
+            readonly best_variant: string | null;
+            readonly reactants_count: number;
+            readonly products_count: number;
+            readonly attachments_count: number;
+            /** Format: date-time */
+            readonly deleted_at: string | null;
+            readonly deleted_by_name: string;
+            /**
+             * Format: uuid
+             * @description The step this one continues (synthetic pathway)
+             */
+            readonly previous_experiment: string | null;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+            readonly solvents: components["schemas"]["Solvent"][];
+            readonly conditions: components["schemas"]["ConditionOut"][];
+            readonly analyses: components["schemas"]["AnalysisOut"][];
+            readonly scheme_board_texts: string[] | null;
+            readonly scheme_drawing_version: string | null;
+            /** Format: uuid */
             template?: string | null;
             aim?: string;
+            goal?: string;
             procedure?: string;
             observations?: string;
+            notes?: string;
+            reference?: string;
             conclusion?: string;
             /** @description MDL RXN from the structure editor */
             reaction_rxn?: string;
-            reaction_smiles?: string;
+            /** @description Ketcher KET drawing of the scheme */
+            scheme_ket?: string | null;
             /** @description e.g. 80 °C, reflux */
             temperature?: string;
             /** @description e.g. 16 h */
@@ -7550,8 +8918,6 @@ export interface components {
             atmosphere?: string;
             solvent?: string;
             workup?: string;
-            /** @description e.g. Suzuki coupling, amide coupling, reduction */
-            reaction_type?: string;
             /**
              * Format: int64
              * @description How well it worked, 1 (poor) to 5 (excellent)
@@ -7561,105 +8927,177 @@ export interface components {
             literature?: unknown;
             /** @description Steps 2…n of a multi-step sequence (step 1 uses the fields above) */
             steps?: unknown;
-            /** Format: date */
-            started_on?: string | null;
-            /** Format: date */
-            completed_on?: string | null;
             readonly inventory_deducted: boolean;
-            readonly is_locked: boolean;
             /**
-             * @description May the requester change this entry (owner or PI, lab book not archived)?
-             *     Signed entries are still `can_write`; `is_locked` says what is frozen.
+             * @description May the requester change this entry (author, or a PI/staff managing the author)?
+             *     Signed entries are still `can_write`; `can_edit` is false once signed.
              */
             readonly can_write: boolean;
-            /** @default  */
-            readonly signed_by_name: string;
-            /** Format: date-time */
-            readonly signed_at: string | null;
+            readonly can_edit: boolean;
+            /** @description Editable, and finished (Completed or Discarded): the only time it can be signed. */
+            readonly can_sign: boolean;
+            readonly can_countersign: boolean;
             /** @default  */
             readonly witnessed_by_name: string;
-            /** Format: date-time */
-            readonly witnessed_at: string | null;
+            readonly previous_step: {
+                [key: string]: unknown;
+            } | null;
+            readonly next_steps: {
+                [key: string]: unknown;
+            }[];
+            screening_columns?: unknown;
+            screening_result_label?: string;
+            screening_reagents?: unknown;
+            screening_increments?: unknown;
+            readonly variants: {
+                [key: string]: unknown;
+            }[];
             readonly components: components["schemas"]["Component"][];
             readonly attachments: components["schemas"]["Attachment"][];
             readonly comments: components["schemas"]["Comment"][];
             readonly signatures: components["schemas"]["Signature"][];
-            /** Format: date-time */
-            readonly created_at: string;
-            /** Format: date-time */
-            readonly updated_at: string;
         };
+        ExperimentGroup: {
+            value: string | null;
+            count: number;
+            research_groups: string[];
+            /** Format: date-time */
+            updated_at: string | null;
+        };
+        /**
+         * @description Fields of an experiment summary shared by the list and the detail (abspace
+         *     ExperimentSummary): author, lab book code, signatures, best yield and product results.
+         */
         ExperimentList: {
             /** Format: uuid */
             readonly id: string;
             readonly code: string;
-            title: string;
-            kind?: components["schemas"]["Kind900Enum"];
-            status?: components["schemas"]["ExperimentStatusEnum"];
-            tags?: unknown;
+            readonly title: string;
+            readonly kind: components["schemas"]["Kind900Enum"];
+            readonly status: components["schemas"]["ExperimentStatusEnum"];
+            readonly outcome: (components["schemas"]["OutcomeEnum"] | components["schemas"]["NullEnum"]) | null;
+            readonly tags: unknown;
             /** Format: uuid */
-            group: string;
+            readonly group: string;
             readonly group_name: string;
             /** Format: uuid */
-            project?: string | null;
-            /** @default  */
+            readonly project: string | null;
             readonly project_name: string;
+            experiment_type?: string;
+            /** @description e.g. Suzuki coupling, amide coupling, reduction */
+            readonly reaction_type: string;
             /** Format: uuid */
-            notebook?: string | null;
+            readonly notebook: string | null;
+            /** @default  */
+            readonly notebook_code: string;
             /** @default  */
             readonly notebook_title: string;
             /**
              * Format: uuid
              * @description Experiment this one was cloned from
              */
-            parent?: string | null;
+            readonly parent: string | null;
             /** @default  */
             readonly parent_code: string;
             /** Format: uuid */
-            owner: string;
+            readonly owner: string;
             readonly owner_name: string;
-            reaction_smiles?: string;
+            /** Format: uuid */
+            readonly created_by_user_id: string;
+            readonly created_by_name: string;
+            readonly reaction_smiles: string;
+            readonly scheme_above_text: string;
+            readonly scheme_below_text: string;
             /** Format: date */
-            started_on?: string | null;
+            readonly started_on: string | null;
             /** Format: date */
-            completed_on?: string | null;
+            readonly finished_on: string | null;
+            readonly short_note: string;
+            /** @description The data are checked (locks nothing) */
+            readonly is_final: boolean;
             readonly is_locked: boolean;
+            signed?: boolean;
             /** Format: date-time */
-            signed_at?: string | null;
+            readonly signed_at: string | null;
+            /** @default  */
+            readonly signed_by_name: string;
+            /** Format: uuid */
+            readonly signed_by_user_id: string | null;
+            counter_signed?: boolean;
+            /** @default  */
+            readonly counter_signed_by: string;
+            /** Format: uuid */
+            readonly counter_signed_by_user_id: string | null;
             /** Format: date-time */
-            witnessed_at?: string | null;
+            readonly counter_signed_at: string;
+            /** Format: date-time */
+            readonly witnessed_at: string | null;
             /** Format: double */
-            readonly best_yield: number;
+            readonly yield_percent: number | null;
+            readonly outcomes: {
+                [key: string]: unknown;
+            }[];
+            readonly best_variant: string | null;
+            readonly reactants_count: number;
+            readonly products_count: number;
+            readonly attachments_count: number;
+            /** Format: date-time */
+            readonly deleted_at: string | null;
+            readonly deleted_by_name: string;
+            /**
+             * Format: uuid
+             * @description The step this one continues (synthetic pathway)
+             */
+            readonly previous_experiment: string | null;
             /** Format: date-time */
             readonly created_at: string;
             /** Format: date-time */
             readonly updated_at: string;
+            /** @description How well it worked, 1 (poor) to 5 (excellent) */
+            readonly rating: number | null;
+            /** Format: double */
+            readonly best_yield: number | null;
         };
+        /**
+         * @description The experiment detail and its PATCH (abspace ExperimentUpdate). `goal` = aim,
+         *     `notes` = observations, `experiment_type` = reaction_type (both names are accepted).
+         *     `signed: true` signs, `counter_signed: true` countersigns (rules in labbook.py).
+         */
         ExperimentRequest: {
-            title: string;
+            title?: string;
             kind?: components["schemas"]["Kind900Enum"];
             status?: components["schemas"]["ExperimentStatusEnum"];
+            outcome?: (components["schemas"]["OutcomeEnum"] | components["schemas"]["BlankEnum"] | components["schemas"]["NullEnum"]) | null;
             tags?: unknown;
             /** Format: uuid */
-            group: string;
-            /** Format: uuid */
             project?: string | null;
-            /** Format: uuid */
-            notebook?: string | null;
-            /**
-             * Format: uuid
-             * @description Experiment this one was cloned from
-             */
-            parent?: string | null;
+            project_name?: string;
+            experiment_type?: string;
+            /** @description e.g. Suzuki coupling, amide coupling, reduction */
+            reaction_type?: string;
+            reaction_smiles?: string | null;
+            scheme_above_text?: string | null;
+            scheme_below_text?: string | null;
+            /** Format: date */
+            started_on?: string | null;
+            short_note?: string;
+            /** @description The data are checked (locks nothing) */
+            is_final?: boolean;
+            signed?: boolean;
+            counter_signed?: boolean;
             /** Format: uuid */
             template?: string | null;
             aim?: string;
+            goal?: string;
             procedure?: string;
             observations?: string;
+            notes?: string;
+            reference?: string;
             conclusion?: string;
             /** @description MDL RXN from the structure editor */
             reaction_rxn?: string;
-            reaction_smiles?: string;
+            /** @description Ketcher KET drawing of the scheme */
+            scheme_ket?: string | null;
             /** @description e.g. 80 °C, reflux */
             temperature?: string;
             /** @description e.g. 16 h */
@@ -7667,8 +9105,6 @@ export interface components {
             atmosphere?: string;
             solvent?: string;
             workup?: string;
-            /** @description e.g. Suzuki coupling, amide coupling, reduction */
-            reaction_type?: string;
             /**
              * Format: int64
              * @description How well it worked, 1 (poor) to 5 (excellent)
@@ -7678,19 +9114,23 @@ export interface components {
             literature?: unknown;
             /** @description Steps 2…n of a multi-step sequence (step 1 uses the fields above) */
             steps?: unknown;
-            /** Format: date */
-            started_on?: string | null;
-            /** Format: date */
-            completed_on?: string | null;
+            screening_columns?: unknown;
+            screening_result_label?: string;
+            screening_reagents?: unknown;
+            screening_increments?: unknown;
         };
         /**
-         * @description * `planned` - Planned
+         * @description * `draft` - Draft
          *     * `in_progress` - In progress
          *     * `completed` - Completed
-         *     * `failed` - Failed
+         *     * `discarded` - Discarded
          * @enum {string}
          */
-        ExperimentStatusEnum: "planned" | "in_progress" | "completed" | "failed";
+        ExperimentStatusEnum: "draft" | "in_progress" | "completed" | "discarded";
+        ExperimentValues: {
+            projects: string[];
+            types: string[];
+        };
         ExternalSample: {
             /** Format: uuid */
             readonly id: string;
@@ -7738,6 +9178,12 @@ export interface components {
          * @enum {string}
          */
         ExternalSampleStatusEnum: "sent" | "received" | "lost";
+        /**
+         * @description * `notes` - notes
+         *     * `procedure` - procedure
+         * @enum {string}
+         */
+        FieldEnum: "notes" | "procedure";
         FixedBlock: {
             /** Format: uuid */
             readonly id: string;
@@ -8333,6 +9779,65 @@ export interface components {
          * @enum {string}
          */
         LevelEnum: "ok" | "warn" | "bad" | "muted";
+        LinkRequest: {
+            /** Format: uuid */
+            compound_id?: string | null;
+            /** Format: uuid */
+            container_id?: string | null;
+        };
+        LinkedCompound: {
+            /** Format: uuid */
+            id: string;
+            readonly internal_code: string | null;
+            name: string;
+            readonly smiles: string | null;
+            /** Format: double */
+            readonly molecular_weight: number | null;
+            /** Format: double */
+            readonly density: number | null;
+            ghs_pictograms: string[];
+            readonly signal_word: string | null;
+            hazard_codes: string[];
+            special_hazards: {
+                [key: string]: unknown;
+            }[];
+        };
+        LinkedCompoundRequest: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            ghs_pictograms: string[];
+            hazard_codes: string[];
+            special_hazards: {
+                [key: string]: unknown;
+            }[];
+        };
+        LinkedContainer: {
+            /** Format: uuid */
+            id: string;
+            barcode: string;
+            readonly location_code: string | null;
+            quantity: string;
+            readonly held_by: string | null;
+            /** Format: date-time */
+            readonly held_since: string | null;
+        };
+        LinkedContainerRequest: {
+            /** Format: uuid */
+            id: string;
+            barcode: string;
+            quantity: string;
+        };
+        LinkedExperiment: {
+            /** Format: uuid */
+            experiment_id: string;
+            experiment_code: string;
+        };
+        LinkedExperimentRequest: {
+            /** Format: uuid */
+            experiment_id: string;
+            experiment_code: string;
+        };
         Location: {
             /** Format: uuid */
             readonly id: string;
@@ -8664,18 +10169,31 @@ export interface components {
         MyMembershipRequest: {
             role?: components["schemas"]["GroupRoleEnum"];
         };
+        NextCode: {
+            code: string;
+            notebook_code: string;
+        };
+        /** @description A lab book. `code` (= prefix) and `name` (= title) are the abspace names. */
         Notebook: {
             /** Format: uuid */
             readonly id: string;
+            readonly code: string;
+            readonly name: string;
             /** Format: uuid */
             group: string;
             readonly group_name: string;
+            /**
+             * Format: uuid
+             * @description Empty: a shared lab book
+             */
+            owner?: string | null;
             /** Format: uuid */
-            owner: string;
+            readonly owner_user_id: string | null;
             readonly owner_name: string;
+            /** @default  */
             readonly owner_email: string;
             title: string;
-            /** @description Code prefix of entries, e.g. MR → MR-1 */
+            /** @description Code prefix of entries, e.g. MR → MR-001 */
             prefix: string;
             /**
              * Format: int64
@@ -8684,25 +10202,44 @@ export interface components {
             start_number?: number;
             description?: string;
             visibility?: components["schemas"]["VisibilityEnum"];
-            is_active?: boolean;
-            /** @default 0 */
+            /** @description False once archived */
+            readonly is_active: boolean;
+            readonly archived: boolean;
+            /** Format: date-time */
+            readonly archived_at: string | null;
             readonly experiment_count: number;
             /** @default 0 */
             readonly campaign_count: number;
             /** Format: date-time */
             readonly last_entry: string;
-            /** @description May the requester add entries (owner or PI, book not archived)? */
+            /** @description May the requester add entries (owner, or a PI/staff managing the owner; not archived)? */
             readonly can_write: boolean;
+            readonly can_manage: boolean;
+            readonly can_archive: boolean;
             /** Format: date-time */
             readonly created_at: string;
         };
+        /** @description abspace NotebookCreate (a shared lab book, by a PI or staff). */
+        NotebookCreateRequest: {
+            code: string;
+            /** @default  */
+            name: string;
+            /** @default  */
+            owner_name: string;
+            /** Format: uuid */
+            group?: string | null;
+        };
+        /** @description A lab book. `code` (= prefix) and `name` (= title) are the abspace names. */
         NotebookRequest: {
             /** Format: uuid */
             group: string;
-            /** Format: uuid */
-            owner: string;
+            /**
+             * Format: uuid
+             * @description Empty: a shared lab book
+             */
+            owner?: string | null;
             title: string;
-            /** @description Code prefix of entries, e.g. MR → MR-1 */
+            /** @description Code prefix of entries, e.g. MR → MR-001 */
             prefix: string;
             /**
              * Format: int64
@@ -8711,7 +10248,6 @@ export interface components {
             start_number?: number;
             description?: string;
             visibility?: components["schemas"]["VisibilityEnum"];
-            is_active?: boolean;
         };
         Notification: {
             /** Format: uuid */
@@ -8880,45 +10416,7 @@ export interface components {
             readonly updated_at: string;
         };
         OrderRequest: {
-            /** Format: uuid */
-            group: string;
-            urgency?: components["schemas"]["UrgencyEnum"];
-            /** Format: uuid */
-            compound?: string | null;
-            item_name?: string;
-            /** CAS number */
-            cas?: string;
-            grade?: string;
-            /**
-             * Purity (%)
-             * Format: decimal
-             */
-            purity?: string | null;
-            /** Format: uuid */
-            supplier?: string | null;
-            /** @description If not in the list */
-            supplier_name?: string;
-            catalog_number?: string;
-            /** Format: decimal */
-            package_amount: string;
-            package_unit: components["schemas"]["PackageUnitEnum"];
-            /**
-             * Format: int64
-             * @description Number of packages
-             */
-            quantity?: number;
-            /** Format: decimal */
-            unit_price?: string | null;
-            currency?: string;
-            /** Format: uuid */
-            cost_centre?: string | null;
-            justification?: string;
-            /** Format: uuid */
-            delivery_location?: string | null;
-            /** Purchase order no. */
-            po_number?: string;
-            /** Format: date */
-            expected_date?: string | null;
+            ids: string[];
         };
         /**
          * @description * `draft` - Draft
@@ -8956,6 +10454,16 @@ export interface components {
             readonly my_access: components["schemas"]["MyAccessEnum"];
             /** Format: date-time */
             readonly created_at: string;
+        };
+        /**
+         * @description * `worked` - Worked
+         *     * `failed` - Did not work
+         * @enum {string}
+         */
+        OutcomeEnum: "worked" | "failed";
+        OutcomeRequest: {
+            label: string;
+            value: string;
         };
         /**
          * @description * `mg` - mg
@@ -9721,6 +11229,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["SupplierOffer"][];
         };
+        PaginatedSynthesisCodeList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["SynthesisCode"][];
+        };
         PaginatedTaskList: {
             /** @example 123 */
             count: number;
@@ -9940,6 +11463,19 @@ export interface components {
             /** Format: int64 */
             position?: number;
         };
+        /**
+         * @description An analysis block (abspace AnalysisCreate / AnalysisUpdate): parameters as
+         *     "Key: value, Key: value"; null clears the optional fields; the name cannot be empty.
+         */
+        PatchedAnalysisRequest: {
+            name?: string;
+            document_type?: string | null;
+            parameters?: string | null;
+            result_type?: string | null;
+            result_value?: string | null;
+            /** Format: uuid */
+            component_id?: string | null;
+        };
         PatchedAntibodyRequest: {
             /** @description Antigen, e.g. GFP, β-actin, phospho-ERK1/2 */
             target?: string;
@@ -10065,6 +11601,20 @@ export interface components {
         PatchedComponentRequest: {
             /** Format: uuid */
             experiment?: string;
+            mass_unit?: string;
+            volume_unit?: string;
+            actual_mass_unit?: string;
+            alternate_name?: string;
+            purity_or_concentration?: string;
+            concentration_solvent?: string;
+            source_lot_number?: string;
+            source_supplier?: string;
+            link_rule?: string;
+            scheme_display?: string;
+            scheme_place?: string;
+            scheme_label?: string;
+            is_internal_standard?: boolean;
+            is_overall_limiting?: boolean;
             role?: components["schemas"]["ComponentRoleEnum"];
             /** Format: int64 */
             position?: number;
@@ -10111,6 +11661,10 @@ export interface components {
             actual_mass_mg?: number | null;
             /** Format: double */
             product_purity?: number | null;
+            /** Format: double */
+            yield_percent?: number | null;
+            /** @description Other results: [{label: 'ee', value: '92%'}] (≤12) */
+            outcomes?: unknown;
             notes?: string;
             /**
              * Format: double
@@ -10126,6 +11680,55 @@ export interface components {
             addition?: string;
             /** @description Products: appearance, mp, rf, nmr_1h, nmr_13c, hrms, ir, other */
             characterization?: unknown;
+        };
+        /** @description PATCH …/components/{cid}: only the fields sent; null clears the optional ones. */
+        PatchedComponentUpdateRequest: {
+            role?: (components["schemas"]["Role049Enum"] | components["schemas"]["NullEnum"]) | null;
+            is_substrate?: boolean | null;
+            step?: number | null;
+            name?: string | null;
+            alternate_name?: string | null;
+            smiles?: string | null;
+            /** Format: double */
+            molecular_weight?: number | null;
+            /** Format: double */
+            density?: number | null;
+            purity_or_concentration?: string | null;
+            /** Format: double */
+            equivalents?: number | null;
+            /** Format: double */
+            mmol_value?: number | null;
+            /** Format: double */
+            mass_value?: number | null;
+            mass_unit?: string | null;
+            /** Format: double */
+            volume_value?: number | null;
+            volume_unit?: string | null;
+            concentration_solvent?: string | null;
+            /** Format: double */
+            actual_mass_value?: number | null;
+            actual_mass_unit?: string | null;
+            /** Format: double */
+            yield_percent?: number | null;
+            outcomes?: components["schemas"]["OutcomeRequest"][] | null;
+            source_lot_number?: string | null;
+            source_supplier?: string | null;
+            scheme_display?: (components["schemas"]["SchemeDisplay4d0Enum"] | components["schemas"]["NullEnum"]) | null;
+            scheme_place?: (components["schemas"]["SchemePlaceEnum"] | components["schemas"]["NullEnum"]) | null;
+            scheme_label?: string | null;
+            is_internal_standard?: boolean | null;
+            is_overall_limiting?: boolean | null;
+            characterization?: {
+                [key: string]: unknown;
+            } | null;
+            notes?: string | null;
+            addition?: string | null;
+            /** Format: double */
+            used_mass_mg?: number | null;
+            /** Format: double */
+            used_volume_ml?: number | null;
+            /** Format: double */
+            product_purity?: number | null;
         };
         PatchedCompoundRequest: {
             name?: string;
@@ -10179,6 +11782,17 @@ export interface components {
             /** Format: int64 */
             pubchem_cid?: number | null;
             notes?: string;
+        };
+        PatchedConditionRequest: {
+            step?: number;
+            event?: string | null;
+            temperature?: string | null;
+            duration?: string | null;
+            heat_cooling_source?: string | null;
+            info?: string | null;
+            screening?: string | null;
+            scheme_display?: (components["schemas"]["ConditionSchemeDisplayEnum"] | components["schemas"]["NullEnum"]) | null;
+            scheme_place?: (components["schemas"]["SchemePlaceEnum"] | components["schemas"]["NullEnum"]) | null;
         };
         PatchedContainerRequest: {
             barcode?: string;
@@ -10300,31 +11914,46 @@ export interface components {
             is_available?: boolean;
             notes?: string;
         };
+        /**
+         * @description The experiment detail and its PATCH (abspace ExperimentUpdate). `goal` = aim,
+         *     `notes` = observations, `experiment_type` = reaction_type (both names are accepted).
+         *     `signed: true` signs, `counter_signed: true` countersigns (rules in labbook.py).
+         */
         PatchedExperimentRequest: {
             title?: string;
             kind?: components["schemas"]["Kind900Enum"];
             status?: components["schemas"]["ExperimentStatusEnum"];
+            outcome?: (components["schemas"]["OutcomeEnum"] | components["schemas"]["BlankEnum"] | components["schemas"]["NullEnum"]) | null;
             tags?: unknown;
             /** Format: uuid */
-            group?: string;
-            /** Format: uuid */
             project?: string | null;
-            /** Format: uuid */
-            notebook?: string | null;
-            /**
-             * Format: uuid
-             * @description Experiment this one was cloned from
-             */
-            parent?: string | null;
+            project_name?: string;
+            experiment_type?: string;
+            /** @description e.g. Suzuki coupling, amide coupling, reduction */
+            reaction_type?: string;
+            reaction_smiles?: string | null;
+            scheme_above_text?: string | null;
+            scheme_below_text?: string | null;
+            /** Format: date */
+            started_on?: string | null;
+            short_note?: string;
+            /** @description The data are checked (locks nothing) */
+            is_final?: boolean;
+            signed?: boolean;
+            counter_signed?: boolean;
             /** Format: uuid */
             template?: string | null;
             aim?: string;
+            goal?: string;
             procedure?: string;
             observations?: string;
+            notes?: string;
+            reference?: string;
             conclusion?: string;
             /** @description MDL RXN from the structure editor */
             reaction_rxn?: string;
-            reaction_smiles?: string;
+            /** @description Ketcher KET drawing of the scheme */
+            scheme_ket?: string | null;
             /** @description e.g. 80 °C, reflux */
             temperature?: string;
             /** @description e.g. 16 h */
@@ -10332,8 +11961,6 @@ export interface components {
             atmosphere?: string;
             solvent?: string;
             workup?: string;
-            /** @description e.g. Suzuki coupling, amide coupling, reduction */
-            reaction_type?: string;
             /**
              * Format: int64
              * @description How well it worked, 1 (poor) to 5 (excellent)
@@ -10343,10 +11970,10 @@ export interface components {
             literature?: unknown;
             /** @description Steps 2…n of a multi-step sequence (step 1 uses the fields above) */
             steps?: unknown;
-            /** Format: date */
-            started_on?: string | null;
-            /** Format: date */
-            completed_on?: string | null;
+            screening_columns?: unknown;
+            screening_result_label?: string;
+            screening_reagents?: unknown;
+            screening_increments?: unknown;
         };
         PatchedExternalSampleRequest: {
             /** Format: uuid */
@@ -10615,13 +12242,17 @@ export interface components {
             /** @description Manuscript submission: shows how ready the SI data are */
             is_manuscript?: boolean;
         };
+        /** @description A lab book. `code` (= prefix) and `name` (= title) are the abspace names. */
         PatchedNotebookRequest: {
             /** Format: uuid */
             group?: string;
-            /** Format: uuid */
-            owner?: string;
+            /**
+             * Format: uuid
+             * @description Empty: a shared lab book
+             */
+            owner?: string | null;
             title?: string;
-            /** @description Code prefix of entries, e.g. MR → MR-1 */
+            /** @description Code prefix of entries, e.g. MR → MR-001 */
             prefix?: string;
             /**
              * Format: int64
@@ -10630,7 +12261,6 @@ export interface components {
             start_number?: number;
             description?: string;
             visibility?: components["schemas"]["VisibilityEnum"];
-            is_active?: boolean;
         };
         PatchedOligoRequest: {
             name?: string;
@@ -11023,6 +12653,22 @@ export interface components {
             /** Format: uuid */
             item?: string | null;
         };
+        PatchedSolventUpdateRequest: {
+            step?: number;
+            name?: string;
+            scheme_display?: (components["schemas"]["SchemeDisplay4d0Enum"] | components["schemas"]["NullEnum"]) | null;
+            scheme_place?: (components["schemas"]["SchemePlaceEnum"] | components["schemas"]["NullEnum"]) | null;
+            volume_text?: string | null;
+            /** Format: double */
+            volume_value?: number | null;
+            volume_unit?: string | null;
+            ratio?: string | null;
+            concentration?: string | null;
+            /** Format: double */
+            concentration_value?: number | null;
+            concentration_unit?: (components["schemas"]["ConcentrationUnitEnum"] | components["schemas"]["NullEnum"]) | null;
+            screening?: string | null;
+        };
         PatchedStatusOptionRequest: {
             key?: string;
             label?: string;
@@ -11102,6 +12748,11 @@ export interface components {
             /** @description Catalogue search link: {cas} or {q} (name) is replaced, e.g. https://www.example.com/search?term={cas} */
             search_url?: string;
         };
+        PatchedSynthesisCodeUpdateRequest: {
+            code?: string | null;
+            /** Format: uuid */
+            compound?: string | null;
+        };
         PatchedTaskRequest: {
             /** Format: uuid */
             project?: string;
@@ -11144,7 +12795,7 @@ export interface components {
              */
             group?: string | null;
             name?: string;
-            kind?: components["schemas"]["Kind900Enum"];
+            kind?: components["schemas"]["Kind900Enum"] | components["schemas"]["BlankEnum"];
             aim?: string;
             procedure?: string;
             /** @description Default reaction rows */
@@ -11181,6 +12832,23 @@ export interface components {
             position?: number;
             /** @description What it changes in the source experiment: temperature, duration, solvent, atmosphere, component:<id>:equivalents|mmol|molarity */
             target?: string;
+        };
+        PatchedVariantUpdateRequest: {
+            parameters?: {
+                [key: string]: string | null;
+            } | null;
+            /** Format: double */
+            yield_percent?: number | null;
+            result?: string | null;
+            reagents?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                } | null;
+            } | null;
+            product_results?: {
+                [key: string]: components["schemas"]["ProductResultRequest"] | null;
+            } | null;
+            is_best?: boolean | null;
         };
         PatchedWatchFolderRequest: {
             name?: string;
@@ -11222,6 +12890,104 @@ export interface components {
             day_hours?: number;
             /** Format: time */
             start_time?: string;
+        };
+        Pathway: {
+            steps: components["schemas"]["PathwayStep"][];
+        };
+        /**
+         * @description Fields of an experiment summary shared by the list and the detail (abspace
+         *     ExperimentSummary): author, lab book code, signatures, best yield and product results.
+         */
+        PathwayStep: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly code: string;
+            readonly title: string;
+            readonly kind: components["schemas"]["Kind900Enum"];
+            readonly status: components["schemas"]["ExperimentStatusEnum"];
+            readonly outcome: (components["schemas"]["OutcomeEnum"] | components["schemas"]["NullEnum"]) | null;
+            readonly tags: unknown;
+            /** Format: uuid */
+            readonly group: string;
+            readonly group_name: string;
+            /** Format: uuid */
+            readonly project: string | null;
+            readonly project_name: string;
+            experiment_type?: string;
+            /** @description e.g. Suzuki coupling, amide coupling, reduction */
+            readonly reaction_type: string;
+            /** Format: uuid */
+            readonly notebook: string | null;
+            /** @default  */
+            readonly notebook_code: string;
+            /** @default  */
+            readonly notebook_title: string;
+            /**
+             * Format: uuid
+             * @description Experiment this one was cloned from
+             */
+            readonly parent: string | null;
+            /** @default  */
+            readonly parent_code: string;
+            /** Format: uuid */
+            readonly owner: string;
+            readonly owner_name: string;
+            /** Format: uuid */
+            readonly created_by_user_id: string;
+            readonly created_by_name: string;
+            readonly reaction_smiles: string;
+            readonly scheme_above_text: string;
+            readonly scheme_below_text: string;
+            /** Format: date */
+            readonly started_on: string | null;
+            /** Format: date */
+            readonly finished_on: string | null;
+            readonly short_note: string;
+            /** @description The data are checked (locks nothing) */
+            readonly is_final: boolean;
+            readonly is_locked: boolean;
+            signed?: boolean;
+            /** Format: date-time */
+            readonly signed_at: string | null;
+            /** @default  */
+            readonly signed_by_name: string;
+            /** Format: uuid */
+            readonly signed_by_user_id: string | null;
+            counter_signed?: boolean;
+            /** @default  */
+            readonly counter_signed_by: string;
+            /** Format: uuid */
+            readonly counter_signed_by_user_id: string | null;
+            /** Format: date-time */
+            readonly counter_signed_at: string;
+            /** Format: date-time */
+            readonly witnessed_at: string | null;
+            /** Format: double */
+            readonly yield_percent: number | null;
+            readonly outcomes: {
+                [key: string]: unknown;
+            }[];
+            readonly best_variant: string | null;
+            readonly reactants_count: number;
+            readonly products_count: number;
+            readonly attachments_count: number;
+            /** Format: date-time */
+            readonly deleted_at: string | null;
+            readonly deleted_by_name: string;
+            /**
+             * Format: uuid
+             * @description The step this one continues (synthetic pathway)
+             */
+            readonly previous_experiment: string | null;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+            /** @description How well it worked, 1 (poor) to 5 (excellent) */
+            readonly rating: number | null;
+            /** Format: double */
+            readonly best_yield: number | null;
+            readonly depth: number;
         };
         PendingApproval: {
             /** Format: uuid */
@@ -11436,6 +13202,25 @@ export interface components {
              */
             template?: string | null;
             notes?: string;
+        };
+        PreviousStepRequest: {
+            code?: string | null;
+        };
+        ProductHit: {
+            /** Format: uuid */
+            component_id: string;
+            name: string;
+            smiles: string;
+            /** Format: double */
+            molecular_weight: number | null;
+            /** Format: uuid */
+            experiment_id: string;
+            experiment_code: string;
+        };
+        ProductResultRequest: {
+            /** Format: double */
+            yield_percent?: number | null;
+            result?: string | null;
         };
         ProgressOverride: {
             percent: number;
@@ -11702,6 +13487,16 @@ export interface components {
             /** Format: uuid */
             location?: string | null;
         };
+        QuickNoteRequest: {
+            text: string;
+            /** @default notes */
+            field: components["schemas"]["FieldEnum"];
+        };
+        ReactionCheckRequest: {
+            reaction_smiles: string;
+            /** Format: uuid */
+            experiment_id: string;
+        };
         Reagent: {
             /** Format: uuid */
             component: string;
@@ -11835,6 +13630,14 @@ export interface components {
             /** Format: int64 */
             position?: number;
         };
+        /**
+         * @description * `reactant` - reactant
+         *     * `product` - product
+         *     * `catalyst` - catalyst
+         *     * `solvent` - solvent
+         * @enum {string}
+         */
+        Role049Enum: "reactant" | "product" | "catalyst" | "solvent";
         RouteNode: {
             /** Format: uuid */
             readonly id: string;
@@ -11967,6 +13770,51 @@ export interface components {
             file?: string;
             url?: string;
         };
+        Scheme: {
+            reaction_smiles: string | null;
+            molecules: components["schemas"]["SchemeMolecule"][];
+            missing: number;
+        };
+        /**
+         * @description * `structure` - structure
+         *     * `text` - text
+         * @enum {string}
+         */
+        SchemeDisplay4d0Enum: "structure" | "text";
+        SchemeMolecule: {
+            index: number;
+            role: components["schemas"]["SchemeMoleculeRoleEnum"];
+            smiles: string;
+            valid: boolean;
+            inchikey: string | null;
+            formula: string | null;
+            /** Format: double */
+            molecular_weight: number | null;
+            /** Format: uuid */
+            component_id: string | null;
+            component_name: string | null;
+            compound: {
+                [key: string]: unknown;
+            } | null;
+            source: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * @description * `reactant` - reactant
+         *     * `agent` - agent
+         *     * `product` - product
+         * @enum {string}
+         */
+        SchemeMoleculeRoleEnum: "reactant" | "agent" | "product";
+        /**
+         * @description * `side` - side
+         *     * `above` - above
+         *     * `below` - below
+         *     * `hidden` - hidden
+         * @enum {string}
+         */
+        SchemePlaceEnum: "side" | "above" | "below" | "hidden";
         ScopeEntry: {
             /** Format: uuid */
             readonly id: string;
@@ -12047,6 +13895,19 @@ export interface components {
             best_factors: {
                 [key: string]: unknown;
             };
+        };
+        ScreeningVariant: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly letter: string;
+            readonly code: string;
+            readonly parameters: unknown;
+            /** Format: decimal */
+            readonly yield_percent: string | null;
+            readonly result: string;
+            readonly reagents: unknown;
+            readonly product_results: unknown;
+            readonly is_best: boolean;
         };
         Seat: {
             /** Format: uuid */
@@ -12129,6 +13990,71 @@ export interface components {
             date: string;
             /** Format: int64 */
             percent: number;
+        };
+        /** @description A solvent row as the page reads it (abspace ReactionSolventOut). */
+        Solvent: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly experiment_id: string;
+            readonly step: number;
+            readonly name: string;
+            readonly volume_text: string | null;
+            /** Format: double */
+            readonly volume_value: number | null;
+            readonly volume_unit: string | null;
+            readonly ratio: string | null;
+            readonly concentration: string | null;
+            /** Format: double */
+            readonly concentration_value: number | null;
+            readonly concentration_unit: string | null;
+            readonly screening: string | null;
+            /** Format: uuid */
+            readonly compound_id: string | null;
+            /** Format: uuid */
+            readonly container_id: string | null;
+            readonly compound: components["schemas"]["LinkedCompound"] | null;
+            readonly container: components["schemas"]["LinkedContainer"] | null;
+            readonly compound_bottles: components["schemas"]["CompoundBottles"] | null;
+            readonly scheme_display: string | null;
+            readonly scheme_place: string | null;
+            readonly smiles: string | null;
+        };
+        SolventCreateRequest: {
+            step?: number;
+            name?: string;
+            scheme_display?: (components["schemas"]["SchemeDisplay4d0Enum"] | components["schemas"]["NullEnum"]) | null;
+            scheme_place?: (components["schemas"]["SchemePlaceEnum"] | components["schemas"]["NullEnum"]) | null;
+            volume_text?: string | null;
+            /** Format: double */
+            volume_value?: number | null;
+            volume_unit?: string | null;
+            ratio?: string | null;
+            concentration?: string | null;
+            /** Format: double */
+            concentration_value?: number | null;
+            concentration_unit?: (components["schemas"]["ConcentrationUnitEnum"] | components["schemas"]["NullEnum"]) | null;
+            screening?: string | null;
+            /** Format: uuid */
+            compound_id?: string | null;
+            /** Format: uuid */
+            container_id?: string | null;
+        };
+        SourceProduct: {
+            /** Format: uuid */
+            component_id: string | null;
+            name: string | null;
+            /** Format: uuid */
+            experiment_id: string | null;
+            experiment_code: string | null;
+        };
+        SourceProductRequest: {
+            /** Format: uuid */
+            component_id: string | null;
+            name: string | null;
+            /** Format: uuid */
+            experiment_id: string | null;
+            experiment_code: string | null;
         };
         /**
          * @description * `waiting` - Waiting for the previous step
@@ -12357,6 +14283,26 @@ export interface components {
             /** @description Catalogue search link: {cas} or {q} (name) is replaced, e.g. https://www.example.com/search?term={cas} */
             search_url?: string;
         };
+        SynthesisCode: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly code: string;
+            readonly sequence: number;
+            /** Format: uuid */
+            readonly experiment: string | null;
+            /** @default  */
+            readonly experiment_code: string;
+            /** Format: uuid */
+            readonly component: string | null;
+            /** Format: uuid */
+            readonly compound: string | null;
+            /** Format: date-time */
+            readonly created_at: string;
+        };
+        SynthesisCodeCreateRequest: {
+            /** Format: uuid */
+            component: string;
+        };
         Task: {
             /** Format: uuid */
             readonly id: string;
@@ -12486,11 +14432,25 @@ export interface components {
              */
             group?: string | null;
             name: string;
-            kind: components["schemas"]["Kind900Enum"];
+            kind?: components["schemas"]["Kind900Enum"] | components["schemas"]["BlankEnum"];
             aim?: string;
             procedure?: string;
             /** @description Default reaction rows */
             components?: unknown;
+            /** Format: uuid */
+            readonly created_by_user_id: string | null;
+            /** @default  */
+            readonly created_by_name: string;
+            /** Format: date-time */
+            readonly created_at: string;
+            readonly source_experiment_id: string | null;
+            readonly source_experiment_code: string | null;
+            readonly reaction_smiles: string;
+            readonly component_names: string[];
+            readonly can_delete: boolean;
+        };
+        TemplateNameRequest: {
+            name: string;
         };
         TemplateRequest: {
             /**
@@ -12499,7 +14459,7 @@ export interface components {
              */
             group?: string | null;
             name: string;
-            kind: components["schemas"]["Kind900Enum"];
+            kind?: components["schemas"]["Kind900Enum"] | components["schemas"]["BlankEnum"];
             aim?: string;
             procedure?: string;
             /** @description Default reaction rows */
@@ -12560,6 +14520,10 @@ export interface components {
             expected_date?: string | null;
             /** @default false */
             override_budget: boolean;
+        };
+        Trash: {
+            items: components["schemas"]["ExperimentList"][];
+            deleted: components["schemas"]["Deleted"][];
         };
         /**
          * @description * `mg` - mg
@@ -13117,6 +15081,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this attachment. */
                 id: string;
             };
             cookie?: never;
@@ -13138,6 +15103,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this attachment. */
                 id: string;
             };
             cookie?: never;
@@ -13158,6 +15124,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this attachment. */
                 id: string;
             };
             cookie?: never;
@@ -13176,6 +15143,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Attachment"];
+                };
+            };
+        };
+    };
+    attachments_image_retrieve: {
+        parameters: {
+            query?: {
+                /** @description full | thumb */
+                size?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this attachment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
                 };
             };
         };
@@ -14548,6 +16540,44 @@ export interface operations {
             };
         };
     };
+    chem_excited_opt_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_excited_opt_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_excited_retrieve: {
         parameters: {
             query?: never;
@@ -14796,6 +16826,42 @@ export interface operations {
             };
         };
     };
+    chem_refine_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_refine_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_sterics_create: {
         parameters: {
             query?: never;
@@ -14926,7 +16992,47 @@ export interface operations {
             };
         };
     };
+    chem_ts_finder_choose_ts_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chem_ts_finder_keep_complex_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_ts_finder_mecp_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -14973,6 +17079,24 @@ export interface operations {
             path: {
                 finder: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chem_view_outputs_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -15058,6 +17182,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this comment. */
                 id: string;
             };
             cookie?: never;
@@ -15077,6 +17202,10 @@ export interface operations {
     compounds_list: {
         parameters: {
             query?: {
+                /** @description Only compounds with a usable bottle (reagent search) */
+                available?: boolean;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 /** @description A page number within the paginated result set. */
                 page?: number;
                 /** @description Number of results to return per page. */
@@ -15109,6 +17238,10 @@ export interface operations {
     compounds_create: {
         parameters: {
             query?: {
+                /** @description Only compounds with a usable bottle (reagent search) */
+                available?: boolean;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 /** @description Name, synonym, CAS, formula or InChIKey */
                 q?: string;
                 /** @description SMILES or molfile */
@@ -15143,6 +17276,10 @@ export interface operations {
     compounds_retrieve: {
         parameters: {
             query?: {
+                /** @description Only compounds with a usable bottle (reagent search) */
+                available?: boolean;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 /** @description Name, synonym, CAS, formula or InChIKey */
                 q?: string;
                 /** @description SMILES or molfile */
@@ -15174,6 +17311,10 @@ export interface operations {
     compounds_update: {
         parameters: {
             query?: {
+                /** @description Only compounds with a usable bottle (reagent search) */
+                available?: boolean;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 /** @description Name, synonym, CAS, formula or InChIKey */
                 q?: string;
                 /** @description SMILES or molfile */
@@ -15211,6 +17352,10 @@ export interface operations {
     compounds_destroy: {
         parameters: {
             query?: {
+                /** @description Only compounds with a usable bottle (reagent search) */
+                available?: boolean;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 /** @description Name, synonym, CAS, formula or InChIKey */
                 q?: string;
                 /** @description SMILES or molfile */
@@ -15241,6 +17386,10 @@ export interface operations {
     compounds_partial_update: {
         parameters: {
             query?: {
+                /** @description Only compounds with a usable bottle (reagent search) */
+                available?: boolean;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 /** @description Name, synonym, CAS, formula or InChIKey */
                 q?: string;
                 /** @description SMILES or molfile */
@@ -15278,6 +17427,10 @@ export interface operations {
     compounds_depict_retrieve: {
         parameters: {
             query?: {
+                /** @description Only compounds with a usable bottle (reagent search) */
+                available?: boolean;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 /** @description Name, synonym, CAS, formula or InChIKey */
                 q?: string;
                 /** @description SMILES or molfile */
@@ -15309,6 +17462,10 @@ export interface operations {
     compounds_find_sds_create: {
         parameters: {
             query?: {
+                /** @description Only compounds with a usable bottle (reagent search) */
+                available?: boolean;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 /** @description Name, synonym, CAS, formula or InChIKey */
                 q?: string;
                 /** @description SMILES or molfile */
@@ -15369,6 +17526,10 @@ export interface operations {
     compounds_lookup_retrieve: {
         parameters: {
             query: {
+                /** @description Only compounds with a usable bottle (reagent search) */
+                available?: boolean;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 kind?: "auto" | "cas" | "name" | "smiles";
                 q: string;
                 /** @description SMILES or molfile */
@@ -15845,6 +18006,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -15888,6 +18051,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -15933,6 +18098,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -15975,6 +18142,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16023,6 +18192,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16064,6 +18235,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16112,6 +18285,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16160,6 +18335,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16206,6 +18383,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16275,6 +18454,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16323,6 +18504,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16365,12 +18548,58 @@ export interface operations {
             };
         };
     };
+    containers_take_create: {
+        parameters: {
+            query?: {
+                /** @description Exact barcode (scanner input) */
+                barcode?: string;
+                compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
+                group?: string;
+                /** @description GHS pictogram, e.g. GHS02 */
+                hazard?: string;
+                /** @description Location id (includes sub-locations) */
+                location?: string;
+                mine?: boolean;
+                /** @description Name, synonym, CAS, formula or InChIKey */
+                q?: string;
+                /** @description SMILES or molfile */
+                similar?: string;
+                /** @description Comma-separated; default hides disposed */
+                status?: string;
+                /** @description SMILES, SMARTS or molfile */
+                substructure?: string;
+                /** @description Similarity threshold 0-1 (default 0.5); see search.similarity_scores */
+                threshold?: number;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this container. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Container"];
+                };
+            };
+        };
+    };
     containers_use_create: {
         parameters: {
             query?: {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16419,6 +18648,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16467,6 +18698,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16508,6 +18741,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16578,6 +18813,8 @@ export interface operations {
                 /** @description Exact barcode (scanner input) */
                 barcode?: string;
                 compound?: string;
+                /** @description SMILES or molfile: the same molecule (InChIKey or SMILES) */
+                exact?: string;
                 group?: string;
                 /** @description GHS pictogram, e.g. GHS02 */
                 hazard?: string;
@@ -16924,6 +19161,51 @@ export interface operations {
             };
         };
     };
+    eln_experiment_groups_list: {
+        parameters: {
+            query: {
+                /** @description project | type */
+                by: string;
+                group_id?: string;
+                mine?: boolean;
+                people?: string;
+                project_is?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentGroup"][];
+                };
+            };
+        };
+    };
+    eln_experiment_values_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentValues"];
+                };
+            };
+        };
+    };
     eln_ledger_retrieve: {
         parameters: {
             query?: never;
@@ -16939,6 +19221,170 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    eln_next_code_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NextCode"];
+                };
+            };
+        };
+    };
+    eln_products_list: {
+        parameters: {
+            query?: {
+                exclude_experiment?: string;
+                limit?: number;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductHit"][];
+                };
+            };
+        };
+    };
+    eln_reaction_check_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactionCheckRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ReactionCheckRequest"];
+                "multipart/form-data": components["schemas"]["ReactionCheckRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    eln_resolve_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Name or CAS number */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    eln_screenings_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+        };
+    };
+    eln_stoichiometry_calculate_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+                "application/x-www-form-urlencoded": {
+                    [key: string]: unknown;
+                };
+                "multipart/form-data": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    eln_trash_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trash"];
+                };
             };
         };
     };
@@ -17257,22 +19703,63 @@ export interface operations {
             };
         };
     };
+    experiment_templates_experiments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment template. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+        };
+    };
     experiments_list: {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
                 /** @description A page number within the paginated result set. */
                 page?: number;
                 /** @description Number of results to return per page. */
                 page_size?: number;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path?: never;
@@ -17295,19 +19782,38 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["ExperimentRequest"];
                 "application/x-www-form-urlencoded": components["schemas"]["ExperimentRequest"];
@@ -17330,16 +19836,36 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -17361,21 +19887,41 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["ExperimentRequest"];
                 "application/x-www-form-urlencoded": components["schemas"]["ExperimentRequest"];
@@ -17398,16 +19944,36 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -17428,16 +19994,36 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -17465,21 +20051,41 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["ExperimentRequest"];
                 "application/x-www-form-urlencoded": components["schemas"]["ExperimentRequest"];
@@ -17497,21 +20103,207 @@ export interface operations {
             };
         };
     };
-    experiments_clone_create: {
+    experiments_analyses_create: {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["AnalysisRequest"];
+                "multipart/form-data": components["schemas"]["AnalysisRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisOut"];
+                };
+            };
+        };
+    };
+    experiments_analyses_destroy: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                aid: string;
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    experiments_analyses_partial_update: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                aid: string;
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedAnalysisRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedAnalysisRequest"];
+                "multipart/form-data": components["schemas"]["PatchedAnalysisRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisOut"];
+                };
+            };
+        };
+    };
+    experiments_apply_template_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -17528,21 +20320,600 @@ export interface operations {
             };
         };
     };
+    experiments_clone_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+        };
+    };
+    experiments_components_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComponentInRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ComponentInRequest"];
+                "multipart/form-data": components["schemas"]["ComponentInRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Component"];
+                };
+            };
+        };
+    };
+    experiments_components_destroy: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                cid: string;
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    experiments_components_partial_update: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                cid: string;
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedComponentUpdateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedComponentUpdateRequest"];
+                "multipart/form-data": components["schemas"]["PatchedComponentUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Component"];
+                };
+            };
+        };
+    };
+    experiments_components_inventory_link_update: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                cid: string;
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LinkRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["LinkRequest"];
+                "multipart/form-data": components["schemas"]["LinkRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Component"];
+                };
+            };
+        };
+    };
+    experiments_components_batch_partial_update: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchItemRequest"][];
+                "application/x-www-form-urlencoded": components["schemas"]["BatchItemRequest"][];
+                "multipart/form-data": components["schemas"]["BatchItemRequest"][];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedComponentList"];
+                };
+            };
+        };
+    };
+    experiments_components_order_update: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["OrderRequest"];
+                "multipart/form-data": components["schemas"]["OrderRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+        };
+    };
+    experiments_conditions_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConditionRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ConditionRequest"];
+                "multipart/form-data": components["schemas"]["ConditionRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConditionOut"];
+                };
+            };
+        };
+    };
+    experiments_conditions_destroy: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                cid: string;
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    experiments_conditions_partial_update: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                cid: string;
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedConditionRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedConditionRequest"];
+                "multipart/form-data": components["schemas"]["PatchedConditionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConditionOut"];
+                };
+            };
+        };
+    };
     experiments_cost_retrieve: {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -17564,21 +20935,41 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["ExperimentRequest"];
                 "application/x-www-form-urlencoded": components["schemas"]["ExperimentRequest"];
@@ -17596,34 +20987,149 @@ export interface operations {
             };
         };
     };
+    experiments_draft_destroy: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     experiments_duplicate_create: {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExperimentRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["ExperimentRequest"];
-                "multipart/form-data": components["schemas"]["ExperimentRequest"];
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
             };
         };
+    };
+    experiments_duplicate_as_screening_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17638,16 +21144,36 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -17664,26 +21190,205 @@ export interface operations {
             };
         };
     };
-    experiments_pick_list_retrieve: {
+    experiments_next_step_create: {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+        };
+    };
+    experiments_pathway_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pathway"];
+                };
+            };
+        };
+    };
+    experiments_pick_list_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+        };
+    };
+    experiments_previous_update: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PreviousStepRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PreviousStepRequest"];
+                "multipart/form-data": components["schemas"]["PreviousStepRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -17715,26 +21420,103 @@ export interface operations {
             };
         };
     };
-    experiments_recalculate_create: {
+    experiments_quick_note_create: {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
         };
         requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuickNoteRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["QuickNoteRequest"];
+                "multipart/form-data": components["schemas"]["QuickNoteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+        };
+    };
+    experiments_recalculate_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["ExperimentRequest"];
                 "application/x-www-form-urlencoded": components["schemas"]["ExperimentRequest"];
@@ -17757,21 +21539,41 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["ExperimentRequest"];
                 "application/x-www-form-urlencoded": components["schemas"]["ExperimentRequest"];
@@ -17789,21 +21591,92 @@ export interface operations {
             };
         };
     };
+    experiments_restore_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"];
+                };
+            };
+        };
+    };
     experiments_rocrate_retrieve: {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -17825,16 +21698,36 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -17851,21 +21744,146 @@ export interface operations {
             };
         };
     };
+    experiments_scheme_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scheme"];
+                };
+            };
+        };
+    };
+    "experiments_scheme.svg_retrieve": {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                format?: "pdf" | "png" | "rxn" | "svg";
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                height?: number;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+                width?: number;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": string;
+                };
+            };
+        };
+    };
     experiments_screen_create: {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -17887,16 +21905,36 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -17913,26 +21951,155 @@ export interface operations {
             };
         };
     };
-    experiments_send_pick_list_create: {
+    "experiments_screening_chart.xlsx_create": {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
         };
         requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChartRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ChartRequest"];
+                "multipart/form-data": components["schemas"]["ChartRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+        };
+    };
+    experiments_screening_export_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                format?: "docx" | "pdf" | "xlsx";
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+        };
+    };
+    experiments_send_pick_list_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["ExperimentRequest"];
                 "application/x-www-form-urlencoded": components["schemas"]["ExperimentRequest"];
@@ -17955,27 +22122,373 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Signature"];
+                };
+            };
+        };
+    };
+    experiments_solvents_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SolventCreateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["SolventCreateRequest"];
+                "multipart/form-data": components["schemas"]["SolventCreateRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Solvent"];
+                };
+            };
+        };
+    };
+    experiments_solvents_destroy: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+                sid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    experiments_solvents_partial_update: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+                sid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedSolventUpdateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedSolventUpdateRequest"];
+                "multipart/form-data": components["schemas"]["PatchedSolventUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Solvent"];
+                };
+            };
+        };
+    };
+    experiments_solvents_inventory_link_update: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+                sid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LinkRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["LinkRequest"];
+                "multipart/form-data": components["schemas"]["LinkRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Solvent"];
+                };
+            };
+        };
+    };
+    experiments_template_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ExperimentRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["ExperimentRequest"];
-                "multipart/form-data": components["schemas"]["ExperimentRequest"];
+                "application/json": components["schemas"]["TemplateNameRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["TemplateNameRequest"];
+                "multipart/form-data": components["schemas"]["TemplateNameRequest"];
             };
         };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Template"];
+                };
+            };
+        };
+    };
+    experiments_trash_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
@@ -17987,25 +22500,45 @@ export interface operations {
             };
         };
     };
-    experiments_variants_create: {
+    experiments_variant_series_create: {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
                 /** @description A page number within the paginated result set. */
                 page?: number;
                 /** @description Number of results to return per page. */
                 page_size?: number;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -18022,21 +22555,201 @@ export interface operations {
             };
         };
     };
+    experiments_variants_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningVariant"];
+                };
+            };
+        };
+    };
+    experiments_variants_destroy: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+                vid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    experiments_variants_partial_update: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this experiment. */
+                id: string;
+                vid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedVariantUpdateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedVariantUpdateRequest"];
+                "multipart/form-data": components["schemas"]["PatchedVariantUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningVariant"];
+                };
+            };
+        };
+    };
     experiments_verify_retrieve: {
         parameters: {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
@@ -18058,27 +22771,139 @@ export interface operations {
             query?: {
                 /** @description Experiments using this compound */
                 compound?: string;
+                /** @description The experiment's group */
                 group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
                 kind?: string;
                 mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
                 project?: string;
-                /** @description Code, title, tag or text */
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
                 q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
                 status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this experiment. */
                 id: string;
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExperimentRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["ExperimentRequest"];
-                "multipart/form-data": components["schemas"]["ExperimentRequest"];
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Signature"];
+                };
             };
         };
+    };
+    "experiments_export.xlsx_retrieve": {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                /** @description Comma-separated ids (≤200) */
+                ids?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+        };
+    };
+    experiments_pdf_create: {
+        parameters: {
+            query?: {
+                /** @description Experiments using this compound */
+                compound?: string;
+                /** @description The experiment's group */
+                group?: string;
+                /** @description Authors who are members of the group */
+                group_id?: string;
+                kind?: string;
+                mine?: boolean;
+                /** @description Lab book code or id */
+                notebook?: string;
+                /** @description worked | failed | none */
+                outcome?: string;
+                /** @description students | researchers | professors */
+                people?: string;
+                /** @description Project name contains (or project id) */
+                project?: string;
+                /** @description Exact project name ('' = none) */
+                project_is?: string;
+                /** @description Code, title, text, project, reagent name */
+                q?: string;
+                signed?: boolean;
+                /** @description date (default) | code | created */
+                sort?: string;
+                status?: string;
+                /** @description SMILES/SMARTS substructure */
+                structure?: string;
+                /** @description Exact experiment type ('' = none) */
+                type_is?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
@@ -20503,9 +25328,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NotebookRequest"];
-                "application/x-www-form-urlencoded": components["schemas"]["NotebookRequest"];
-                "multipart/form-data": components["schemas"]["NotebookRequest"];
+                "application/json": components["schemas"]["NotebookCreateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["NotebookCreateRequest"];
+                "multipart/form-data": components["schemas"]["NotebookCreateRequest"];
             };
         };
         responses: {
@@ -20524,6 +25349,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this notebook. */
                 id: string;
             };
             cookie?: never;
@@ -20545,6 +25371,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this notebook. */
                 id: string;
             };
             cookie?: never;
@@ -20572,6 +25399,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this notebook. */
                 id: string;
             };
             cookie?: never;
@@ -20592,6 +25420,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this notebook. */
                 id: string;
             };
             cookie?: never;
@@ -20619,6 +25448,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this notebook. */
                 id: string;
             };
             cookie?: never;
@@ -20631,6 +25461,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Notebook"];
+                };
+            };
+        };
+    };
+    notebooks_next_code_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this notebook. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NextCode"];
                 };
             };
         };
@@ -20693,6 +25545,25 @@ export interface operations {
                 "multipart/form-data": components["schemas"]["OnboardRequest"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notebook"];
+                };
+            };
+        };
+    };
+    notebooks_pdf_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
@@ -21321,6 +26192,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description A UUID string identifying this procedure approval. */
                 id: string;
             };
             cookie?: never;
@@ -25913,6 +30785,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this reaction component. */
                 id: string;
             };
             cookie?: never;
@@ -25934,6 +30807,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this reaction component. */
                 id: string;
             };
             cookie?: never;
@@ -25961,6 +30835,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this reaction component. */
                 id: string;
             };
             cookie?: never;
@@ -25981,6 +30856,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this reaction component. */
                 id: string;
             };
             cookie?: never;
@@ -26008,6 +30884,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description A UUID string identifying this reaction component. */
                 id: string;
             };
             cookie?: never;
@@ -26902,6 +31779,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Supplier"];
+                };
+            };
+        };
+    };
+    synthesis_codes_list: {
+        parameters: {
+            query: {
+                experiment: string;
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSynthesisCodeList"];
+                };
+            };
+        };
+    };
+    synthesis_codes_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SynthesisCodeCreateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["SynthesisCodeCreateRequest"];
+                "multipart/form-data": components["schemas"]["SynthesisCodeCreateRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SynthesisCode"];
+                };
+            };
+        };
+    };
+    synthesis_codes_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this synthesis code. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedSynthesisCodeUpdateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedSynthesisCodeUpdateRequest"];
+                "multipart/form-data": components["schemas"]["PatchedSynthesisCodeUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SynthesisCode"];
                 };
             };
         };

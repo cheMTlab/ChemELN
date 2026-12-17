@@ -89,7 +89,7 @@ without naming anyone is announced to the people who approve ideas there.
 - The people involved are notified at each step.
 
 **When an idea is approved**, CheMTlab creates what it stands for:
-- **synthesis**: a *planned* experiment in the lab book of whoever does it, with the structure,
+- **synthesis**: a *draft* experiment in the lab book of whoever does it, with the structure,
   the references and the template if one was chosen. The safety check runs on it.
 - **screening**: a screening campaign being designed, for whoever does it, from the reaction
   chosen in the idea.
@@ -112,7 +112,7 @@ Tasks are added in the project's **Tasks** tab.
   **Daily work → ⚙**: the PI sets the group's, and anyone can add their own.
 - A task can wait for others: **After**.
 - **A Synthesis, Screening or Computation task opens its own object**, as an approved idea does:
-  a planned experiment in the lab book, a screening campaign, or a calculation in the Studio,
+  a draft experiment in the lab book, a screening campaign, or a calculation in the Studio,
   from the **Structure** given with the task. Untick the box to add only the task; the task
   then offers to open it later.
 - ★ marks a task that must be done today.
@@ -198,7 +198,7 @@ It exports to **Word** (with the spectra drawn from their data files), **LaTeX**
   - The PI's milestones. A *manuscript* milestone shows how ready the SI data are.
   - Samples sent to collaborators (X-ray, biology, external measurements), with a reminder in
     your daily e-mail.
-- **Supervised students**: a student with a supervisor cannot start a planned experiment until
+- **Supervised students**: a student with a supervisor cannot start a draft experiment until
   the supervisor (or the PI) approves the procedure. Supervisors see *Procedures to approve*
   on their Home.
 - **Training & safety**: the PI's checklist for new people. Students tick what they have done,

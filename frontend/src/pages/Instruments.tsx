@@ -52,7 +52,7 @@ export default function Instruments() {
       <div>
         <Title order={2}>Instruments</Title>
         <Text c="dimmed">
-          Files reach CheMTlab from folders the server watches or from <Code>chemtlab-agent</Code> on instrument PCs. A notebook code in the file or folder name (e.g. <Code>AB-42_1H.jdx</Code> or <Code>AB-42/fid</Code>) attaches it to that experiment automatically. Files over 10 MB are linked where they are, not uploaded.
+          Files reach CheMTlab from folders the server watches or from <Code>chemtlab-agent</Code> on instrument PCs. An experiment code in the file or folder name (e.g. <Code>AB-42_1H.jdx</Code> or <Code>AB-42/fid</Code>) attaches it to that experiment automatically. Files over 10 MB are linked where they are, not uploaded.
         </Text>
       </div>
       <Grid gutter="xl">

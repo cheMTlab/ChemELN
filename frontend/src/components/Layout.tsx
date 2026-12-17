@@ -56,7 +56,8 @@ export default function Layout({ config }: { config: InstanceConfig }) {
   const [opened, { toggle, close }] = useDisclosure()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search: query } = useLocation()
+  const address = `${pathname}${query}` // with the query: Lab books is /eln?view=labbooks
   const [q, setQ] = useState('')
   const narrow = useMediaQuery('(max-width: 62em)')
   useEffect(() => { document.title = config.instance_name || 'CheMTlab' }, [config.instance_name])
@@ -68,7 +69,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
     refetchInterval: 120_000,
   })
   const sections = useMemo(() => visibleSections(config, me.data), [config, me.data])
-  const here = locate(pathname, sections)
+  const here = locate(address, sections)
   const messages = config.features?.messages !== false
   const toApprove = orders.data?.to_approve ?? 0
 
@@ -82,7 +83,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
     e.preventDefault()
     const s = q.trim()
     if (!s) return
-    // Notebook codes (NMT-1, AB-0001) go to the ELN, SMILES to a structure search, everything else to
+    // Experiment codes (NMT-1, AB-001) go to the lab book, SMILES to a structure search, everything else to
     // the inventory search.
     if (/^[A-Za-z][A-Za-z0-9]{0,7}-\d{1,6}$/.test(s)) navigate(`/eln?q=${encodeURIComponent(s)}`)
     else if (looksLikeSmiles(s)) navigate(`/inventory?substructure=${encodeURIComponent(s)}`)
@@ -207,7 +208,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
                   to={p.to}
                   label={p.label}
                   leftSection={<p.icon {...I} />}
-                  active={pageMatches(p, pathname)}
+                  active={pageMatches(p, address)}
                   color="gray"
                   variant="subtle"
                   rightSection={pageBadge(p.to)}
@@ -219,7 +220,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
       </Drawer>
 
       <AppShell.Main bg="white">
-        {here && <SubNav section={here.section} pathname={pathname} badge={pageBadge} />}
+        {here && <SubNav section={here.section} pathname={address} badge={pageBadge} />}
         <Box key={pathname.split('/').slice(0, 3).join('/')} className="ct-page" px={{ base: 'md', md: 40 }} py={{ base: 'md', md: 32 }} maw={1440} mx="auto">
           {config.announcement && (
             <Alert color={config.announcement_level === 'warning' ? 'orange' : 'blue'} variant="light" mb="md" icon={<IconSpeakerphone size={18} />}>
@@ -283,7 +284,7 @@ function SectionButton({ s, active, dot }: { s: Section; active: boolean; dot: b
 function SubNav({ section, pathname, badge }: { section: Section; pathname: string; badge: (to: string) => React.ReactNode }) {
   return (
     <Box component="nav" aria-label={`${section.label} pages`} className="ct-subnav ct-noprint">
-      <UnstyledButton component={RouterLink} to={sectionPath(section.id)} className="ct-subnav-title" data-active={pathname === sectionPath(section.id) || undefined}>
+      <UnstyledButton component={RouterLink} to={sectionPath(section.id)} className="ct-subnav-title" data-active={pathname.split('?')[0] === sectionPath(section.id) || undefined}>
         <section.icon size={16} stroke={1.8} />
         <span>{section.label}</span>
       </UnstyledButton>

@@ -16,9 +16,12 @@ describe('sections', () => {
     expect(locate('/section/lab')?.section.label).toBe('Lab Management')
     expect(locate('/section/lab')?.page).toBeUndefined()
     expect(locate('/settings')).toBeNull()
+    expect(locate('/eln/abc')?.page?.label).toBe('Experiments')
+    expect(locate('/eln?view=labbooks')?.page?.label).toBe('Lab books')
+    expect(locate('/labbooks/xyz')?.section.label).toBe('Lab book')
   })
   it('uses the new names', () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(['Projects', 'Notebooks', 'Chemistry', 'Biology', 'Inventory', 'Lab Management'])
+    expect(SECTIONS.map((s) => s.label)).toEqual(['Projects', 'Lab book', 'Chemistry', 'Biology', 'Inventory', 'Lab Management'])
   })
   it('hides research sections from technicians', () => {
     const ids = visibleSections(config, me('technician')).map((s) => s.id)

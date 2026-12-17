@@ -49,7 +49,7 @@ export default function Login({ config }: { config: InstanceConfig }) {
             </Box>
             <Title order={2} ta="center">{config.instance_name}</Title>
             <Text c="dimmed" size="sm" ta="center">
-              Lab notebook, chemical inventory &amp; screening
+              Lab book, chemical inventory &amp; screening
             </Text>
           </Stack>
 

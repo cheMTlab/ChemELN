@@ -66,7 +66,7 @@ def test_a_synthesis_task_made_by_hand_opens_a_planned_experiment(api, world):
     t = res.json()
     assert t["opens"] == "experiment" and t["experiment_code"]
     exp = Experiment.objects.get(pk=t["experiment"])
-    assert exp.status == "planned" and exp.owner == p["postdoc"] and exp.project == world["a"]
+    assert exp.status == "draft" and exp.owner == p["postdoc"] and exp.project == world["a"]
     assert exp.components.get(role="product").smiles == "c1ccc(-c2ccccc2)cc1"
     # the product is in the register already
     assert ProjectCompound.objects.filter(project=world["a"], components__experiment=exp).exists()

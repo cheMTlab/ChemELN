@@ -105,13 +105,13 @@ export const SECTIONS: Section[] = [
   },
   {
     id: 'notebooks',
-    label: 'Notebooks',
+    label: 'Lab book',
     icon: ic(IconNotebook),
     hint: 'Lab books, experiments, reaction screening and instrument files.',
     research: true,
     pages: [
-      { to: '/labbooks', label: 'Lab books', icon: ic(IconBook2), hint: 'Your lab books, page by page.' },
-      { to: '/eln', label: 'All experiments', icon: ic(IconNotebook), hint: 'Every experiment you can see: search, sign, witness.' },
+      { to: '/eln', label: 'Experiments', icon: ic(IconNotebook), hint: 'Every experiment you can see: search, sign, countersign.', match: ['/labbooks'] },
+      { to: '/eln?view=labbooks', label: 'Lab books', icon: ic(IconBook2), hint: 'Your lab book and the ones of your group.' },
       { to: '/screening', label: 'Reaction screening', icon: ic(IconChartDots3), hint: 'Screening campaigns and their plates of runs.' },
       { to: '/instruments', label: 'Instrument inbox', icon: ic(IconInbox), hint: 'Files from the instruments, waiting to be attached.' },
     ],
@@ -168,7 +168,7 @@ export const SECTIONS: Section[] = [
 ]
 
 /** Students get a simpler set of pages: their day, projects, lab book, chemicals. */
-const NOT_FOR_STUDENTS = new Set(['/eln', '/screening', '/instruments', '/studio', '/viewer', '/bio', '/plates', '/locations', '/import', '/people', '/network', '/safety/cmr', '/instance'])
+const NOT_FOR_STUDENTS = new Set(['/screening', '/instruments', '/studio', '/viewer', '/bio', '/plates', '/locations', '/import', '/people', '/network', '/safety/cmr', '/instance'])
 
 export function showPage(p: Page, s: Section, config: InstanceConfig, me: Me | undefined): boolean {
   if (p.feature && config.features?.[p.feature] === false) return false
@@ -182,7 +182,15 @@ export function visibleSections(config: InstanceConfig, me: Me | undefined): Sec
   return SECTIONS.map((s) => ({ ...s, pages: s.pages.filter((p) => showPage(p, s, config, me)) })).filter((s) => s.pages.length > 0)
 }
 
-export function pageMatches(p: Page, pathname: string): boolean {
+/** Pages with a query (Lab books: /eln?view=labbooks) */
+const QUERY_PAGES = SECTIONS.flatMap((s) => s.pages.map((p) => p.to)).filter((to) => to.includes('?'))
+
+/** Whether the address (a path, with or without its query) belongs to the page. A page with a query is active
+ * on that address only, and the plain page of the same path (/eln) is not active there. */
+export function pageMatches(p: Page, here: string): boolean {
+  if (p.to.includes('?')) return here.startsWith(p.to)
+  if (QUERY_PAGES.some((q) => q.startsWith(`${p.to}?`) && here.startsWith(q))) return false
+  const pathname = here.split('?')[0]
   if ((p.not ?? []).some((m) => pathname === m || pathname.startsWith(m + '/'))) return false
   return pathname === p.to || pathname.startsWith(p.to + '/') || (p.match ?? []).some((m) => pathname === m || pathname.startsWith(m + '/'))
 }
@@ -190,14 +198,15 @@ export function pageMatches(p: Page, pathname: string): boolean {
 export const sectionPath = (id: string) => `/section/${id}`
 
 /** Which section (and page) a path belongs to; the section landing pages count too. */
-export function locate(pathname: string, sections: Section[] = SECTIONS): { section: Section; page?: Page } | null {
+export function locate(here: string, sections: Section[] = SECTIONS): { section: Section; page?: Page } | null {
+  const pathname = here.split('?')[0]
   const landing = pathname.match(/^\/section\/([\w-]+)\/?$/)
   if (landing) {
     const section = sections.find((s) => s.id === landing[1])
     return section ? { section } : null
   }
   for (const section of sections) {
-    const page = section.pages.find((p) => pageMatches(p, pathname))
+    const page = section.pages.find((p) => pageMatches(p, here))
     if (page) return { section, page }
   }
   return null

@@ -12,14 +12,16 @@ import type { Compound, Container, Page } from '../api/types'
 import { looksLikeSmiles } from '../chem/smiles'
 import StructureEditorModal from './StructureEditorModal'
 import { TOOLS } from '../tools'
+import { statusLabel } from '../eln/labels'
 
 type Item = { key: string; label: string; hint?: string; kind: string; icon: ReactNode; to?: string }
 
 const PAGES: [string, string, string][] = [
   ['Home', '/', 'dashboard'],
-  ['Lab books', '/labbooks', 'notebooks students'],
-  ['All experiments', '/eln', 'eln experiments reactions'],
-  ['New experiment', '/eln?new=1', 'create reaction'],
+  ['Lab book', '/eln', 'eln experiments reactions dashboard notebook'],
+  ['Lab books', '/eln?view=labbooks', 'notebooks students codes archive'],
+  ['Search experiments', '/eln?view=list', 'eln find list filter'],
+  ['New experiment', '/eln?new=1', 'create reaction draft'],
   ['Reaction screening', '/screening', 'campaigns hte doe optimisation'],
   ['Comp-chem studio', '/studio', 'structure chemdraw smiles xyz orca gaussian xtb crest rotational barrier dihedral atropisomer'],
   ['Lab tools', '/tools', 'calculators dilution molarity'],
@@ -97,7 +99,7 @@ export default function CommandPalette({ editorKind }: { editorKind: string }) {
       out.push({ key: 'sexp', label: 'Experiments using this substructure', hint: 'any role in the reaction', kind: 'Structure', icon, to: `/eln?substructure=${enc}` })
       for (const c of structs.data?.results ?? []) out.push({ key: `s${c.id}`, label: c.name, hint: [c.cas, c.formula].filter(Boolean).join(' · '), kind: 'Compound', icon, to: `/inventory?q=${encodeURIComponent(c.cas || c.name)}` })
     }
-    for (const e of exps.data?.results ?? []) out.push({ key: `e${e.id}`, label: `${e.code} · ${e.title}`, hint: e.status.replace('_', ' '), kind: 'Experiment', icon: <IconNotebook size={16} />, to: `/eln/${e.id}` })
+    for (const e of exps.data?.results ?? []) out.push({ key: `e${e.id}`, label: `${e.code} · ${e.title}`, hint: statusLabel(e.status), kind: 'Experiment', icon: <IconNotebook size={16} />, to: `/eln/${e.id}` })
     for (const c of camps.data?.results.filter((x) => x.title.toLowerCase().includes(s)).slice(0, 4) ?? []) out.push({ key: `c${c.id}`, label: c.title, hint: `${c.done_count ?? 0}/${c.run_count ?? 0} runs`, kind: 'Screening', icon: <IconChartDots3 size={16} />, to: `/screening/${c.id}` })
     for (const b of bottles.data?.results ?? []) out.push({ key: `b${b.id}`, label: `${b.compound_detail.name}`, hint: `${b.barcode} · ${Number(b.amount)} ${b.unit}${b.location_path ? ` · ${b.location_path.split(' / ').slice(-1)[0]}` : ''}`, kind: 'Bottle', icon: <IconBox size={16} />, to: `/containers/${b.id}` })
     for (const t of TOOLS.filter((t) => `${t.name} ${t.keywords ?? ''}`.toLowerCase().includes(s)).slice(0, 5)) out.push({ key: `t${t.id}`, label: t.name, hint: t.category, kind: 'Tool', icon: <IconCalculator size={16} />, to: `/tools?tool=${t.id}` })

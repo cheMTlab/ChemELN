@@ -1,20 +1,27 @@
-/** Where an experiment stands, as a coloured dot and a word: planned grey, running blue,
- * completed green, failed red; signed is green with a tick (witnessed says so too). */
+/** Where an experiment stands, as a coloured dot and a word (the lab-book statuses): draft grey, in progress blue,
+ * completed green (orange when it did not work), discarded red; signed is green with a tick (countersigned says so
+ * too). */
 import { Group, Text, Tooltip } from '@mantine/core'
 import { IconCheck } from '@tabler/icons-react'
 
+import { STATUS_LABELS } from '../../eln/labels'
+
 export const STATUS_DOT: Record<string, { color: string; label: string }> = {
-  planned: { color: '#8e8e93', label: 'Planned' },
-  in_progress: { color: '#0a84ff', label: 'Running' },
-  completed: { color: '#30a14e', label: 'Completed' },
-  failed: { color: '#e5484d', label: 'Failed' },
+  draft: { color: '#8e8e93', label: STATUS_LABELS.draft },
+  in_progress: { color: '#0a84ff', label: STATUS_LABELS.in_progress },
+  completed: { color: '#30a14e', label: STATUS_LABELS.completed },
+  discarded: { color: '#e5484d', label: STATUS_LABELS.discarded },
 }
 const SIGNED = '#30a14e'
+const DID_NOT_WORK = '#f08c00'
 
-export function statusWord(e: { status: string; signed_at?: string | null; witnessed_at?: string | null }) {
-  if (e.witnessed_at) return 'Signed and witnessed'
+type Dotted = { status: string; outcome?: string | null; signed_at?: string | null; witnessed_at?: string | null }
+
+export function statusWord(e: Dotted) {
+  if (e.witnessed_at) return 'Signed and countersigned'
   if (e.signed_at) return 'Signed'
-  return STATUS_DOT[e.status]?.label ?? e.status.replace('_', ' ')
+  const word = STATUS_DOT[e.status]?.label ?? e.status.replace('_', ' ')
+  return e.outcome === 'failed' ? `${word}, did not work` : e.outcome === 'worked' ? `${word}, worked` : word
 }
 
 export function StatusDot({
@@ -22,12 +29,12 @@ export function StatusDot({
   size = 'sm',
   label = true,
 }: {
-  e: { status: string; signed_at?: string | null; witnessed_at?: string | null }
+  e: Dotted
   size?: 'xs' | 'sm' | 'md'
   label?: boolean
 }) {
   const signed = !!e.signed_at
-  const color = signed ? SIGNED : STATUS_DOT[e.status]?.color ?? '#8e8e93'
+  const color = signed ? SIGNED : e.outcome === 'failed' && e.status === 'completed' ? DID_NOT_WORK : STATUS_DOT[e.status]?.color ?? '#8e8e93'
   const px = size === 'xs' ? 10 : size === 'md' ? 16 : 12
   const word = statusWord(e)
   const dot = (

@@ -133,6 +133,7 @@ const STATUS_COLORS: Record<string, string> = {
   in_progress: 'blue',
   completed: 'green',
   failed: 'red',
+  discarded: 'red',
   running: 'blue',
   done: 'green',
   skipped: 'gray',

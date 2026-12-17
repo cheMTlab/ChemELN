@@ -13,6 +13,18 @@ export interface StructureEditor {
   getSmiles(): Promise<string>
   /** Reaction drawing as RXN, for the ELN (M3). */
   getRxn?(): Promise<string>
+  /** Ketcher only (the lab-book scheme): the drawing as KET JSON, with its coordinates, arrow and texts */
+  getKet?(): Promise<string>
+  /** Load a structure in any format Ketcher reads (KET, SMILES, molfile); replaces the drawing */
+  setStructure?(structure: string): Promise<void>
+  /** The KET of one structure (e.g. a SMILES), laid out by the structure service */
+  toKet?(structure: string): Promise<string>
+  /** InChIKey of a structure (KET or SMILES): the same molecule whoever wrote it */
+  toInchiKey?(structure: string): Promise<string>
+  containsReaction?(): boolean
+  isEmpty?(): boolean
+  /** Called at every change of the drawing; returns the unsubscribe function */
+  onChange?(listener: () => void): () => void
   destroy(): void
 }
 

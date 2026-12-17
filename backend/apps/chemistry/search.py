@@ -37,6 +37,16 @@ def text_filter(qs: QuerySet, q: str) -> QuerySet:
     return qs.filter(cond)
 
 
+def exact_filter(qs: QuerySet, query_text: str) -> QuerySet:
+    """The same molecule as the query: same InChIKey, or the same canonical SMILES (compounds
+    without an InChIKey). Raises rdkit_utils.InvalidStructure."""
+    info = rdkit_utils.analyse(query_text)
+    cond = Q(smiles=info.smiles)
+    if info.inchikey:
+        cond |= Q(inchikey=info.inchikey)
+    return qs.filter(cond)
+
+
 def substructure_filter(qs: QuerySet, query_text: str) -> QuerySet:
     """Compounds containing the query substructure. `qs` must be a Compound queryset."""
     query = rdkit_utils.query_mol(query_text)

@@ -67,8 +67,9 @@ def test_files_cannot_be_swapped_or_moved(api, book):
     assert res.status_code == 400
     res = api.patch(f"/api/attachments/{att}/", {"description": "crude, CDCl3"}, format="json")
     assert res.status_code == 200 and res.json()["description"] == "crude, CDCl3"
-    api.post(f"/api/experiments/{book['exp']['id']}/sign/")
-    assert api.patch(f"/api/attachments/{att}/", {"description": "y"}).status_code == 400
+    api.patch(f"/api/experiments/{book['exp']['id']}/", {"status": "completed"}, format="json")
+    assert api.post(f"/api/experiments/{book['exp']['id']}/sign/").status_code == 201
+    assert api.patch(f"/api/attachments/{att}/", {"description": "y"}).status_code == 409
 
 
 def test_rows_cannot_move_out_of_another_experiment(api, book, group):
@@ -88,11 +89,9 @@ def test_rows_cannot_move_out_of_another_experiment(api, book, group):
     assert [c["id"] for c in exp["components"]] == [book["row"]["id"]]
 
 
-def test_private_book_hides_rows_files_and_comments(api, book):
-    nb = book["nb"]
-    nb.visibility = "private"
-    nb.save()
-    api.force_authenticate(book["colleague"])
+def test_outsider_sees_no_rows_files_or_comments(api, book, make_user):
+    """abspace: visibility follows the author's research group (no private lab books)."""
+    api.force_authenticate(make_user("outsider@example.org"))
     exp = book["exp"]["id"]
     for url in ("reaction-components", "attachments", "comments"):
         assert api.get(f"/api/{url}/", {"experiment": exp}).json()["count"] == 0, url

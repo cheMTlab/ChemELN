@@ -29,8 +29,11 @@ def _exp(api, group, **extra):
 
 
 def test_codes_follow_initials(api, chemist, group):
-    assert _exp(api, group)["code"] == "AB-1"
-    assert _exp(api, group)["code"] == "AB-2"
+    # Ada Bloggs (ada@…, no dot in the email): initials from the name, ABL; three digits
+    assert _exp(api, group)["code"] == "ABL-001"
+    assert _exp(api, group)["code"] == "ABL-002"
+    chemist.refresh_from_db()
+    assert chemist.initials == "ABL"
 
 
 def test_reaction_import_and_stoichiometry(api, chemist, group):
@@ -118,30 +121,29 @@ def test_signing_locks_and_witness_rules(api, chemist, group, make_user, member_
         ).status_code
         == 201
     )
+    # only a finished experiment is signed
+    res = api.post(f"/api/experiments/{exp['id']}/sign/")
+    assert res.status_code == 409 and "Finish the experiment" in res.json()["detail"]
+    api.patch(f"/api/experiments/{exp['id']}/", {"status": "completed"}, format="json")
     res = api.post(f"/api/experiments/{exp['id']}/sign/")
     assert res.status_code == 201, res.json()
-    assert (
-        api.patch(
-            f"/api/experiments/{exp['id']}/", {"procedure": "changed"}, format="json"
-        ).status_code
-        == 400
-    )
-    assert (
-        api.patch(
-            f"/api/experiments/{exp['id']}/", {"status": "completed"}, format="json"
-        ).status_code
-        == 200
-    )
-    # Comments after signing become addenda
+    for body in ({"procedure": "changed"}, {"status": "in_progress"}):
+        res = api.patch(f"/api/experiments/{exp['id']}/", body, format="json")
+        assert res.status_code == 409 and "signed" in res.json()["detail"]
+    # Comments after signing become addenda (ChemELN)
     c = api.post(
         "/api/comments/", {"experiment": exp["id"], "text": "Typo in step 2"}, format="json"
     ).json()
     assert c["is_addendum"] is True
-    # Own witness refused; colleague accepted
-    assert api.post(f"/api/experiments/{exp['id']}/witness/").status_code == 400
+    # Own countersignature refused; a PhD colleague cannot; the group's PI can
+    assert api.post(f"/api/experiments/{exp['id']}/witness/").status_code == 403
     colleague = make_user("bob@example.org")
     member_of(colleague)
     api.force_authenticate(colleague)
+    assert api.post(f"/api/experiments/{exp['id']}/witness/").status_code == 403
+    pi = make_user("pi@example.org")
+    member_of(pi, "pi")
+    api.force_authenticate(pi)
     assert api.post(f"/api/experiments/{exp['id']}/witness/").status_code == 201
     v = api.get(f"/api/experiments/{exp['id']}/verify/").json()
     assert v["intact"] is True and len(v["signatures"]) == 2
@@ -149,8 +151,8 @@ def test_signing_locks_and_witness_rules(api, chemist, group, make_user, member_
 
 
 def test_tampering_is_detected(api, chemist, group):
-    exp = _exp(api, group, procedure="Original")
-    api.post(f"/api/experiments/{exp['id']}/sign/")
+    exp = _exp(api, group, procedure="Original", status="completed")
+    assert api.post(f"/api/experiments/{exp['id']}/sign/").status_code == 201
     from apps.eln.models import Experiment
 
     Experiment.objects.filter(pk=exp["id"]).update(procedure="Forged")  # bypasses the API
@@ -182,5 +184,6 @@ def test_duplicate_and_search(api, chemist, group):
         format="json",
     )
     dup = api.post(f"/api/experiments/{exp['id']}/duplicate/").json()
-    assert dup["title"].endswith("(repeat)") and len(dup["components"]) == 3
-    assert api.get("/api/experiments/", {"q": "repeat"}).json()["count"] == 1
+    assert dup["title"] == "Esterification (copy)" and len(dup["components"]) == 3
+    assert dup["status"] == "draft" and dup["code"] == "ABL-002"
+    assert api.get("/api/experiments/", {"q": "copy"}).json()["count"] == 1

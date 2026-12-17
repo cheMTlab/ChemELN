@@ -15,7 +15,6 @@ from apps.chemistry.common_names import common_name
 from apps.chemistry.models import Compound
 from apps.inventory.models import Container, ContainerEvent, EventKind
 from apps.orgs.models import Role
-from apps.orgs.permissions import can_read_research
 
 from .models import ComponentRole, Experiment, ReactionComponent, Signature, SignatureKind
 
@@ -144,7 +143,7 @@ def _recalculate_step(rows, typed, previous_products) -> None:
             _fill_from_amount(c)
     for c in rows:
         if c.role == ComponentRole.PRODUCT:
-            c.yield_percent = None
+            # computed from the isolated mass when it can be; otherwise a typed yield stays
             if c.actual_mass_mg and c.mass_mg:
                 purity = (c.product_purity or 100.0) / 100.0
                 c.yield_percent = _r(100.0 * c.actual_mass_mg * purity / c.mass_mg, 1)
@@ -551,7 +550,15 @@ def content_snapshot(experiment: Experiment) -> dict:
         "started_on",
     ]
     data = {f: str(getattr(experiment, f) or "") for f in fields}
-    for f in ("reaction_type", "rating"):  # only when set, so older hashes still match
+    # only when set, so older hashes still match
+    for f in (
+        "reaction_type",
+        "rating",
+        "reference",
+        "outcome",
+        "scheme_above_text",
+        "scheme_below_text",
+    ):
         if getattr(experiment, f):
             data[f] = str(getattr(experiment, f))
     if experiment.literature:
@@ -582,11 +589,68 @@ def content_snapshot(experiment: Experiment) -> dict:
                 "characterization": json.dumps(c.characterization, sort_keys=True)
                 if c.characterization
                 else None,
+                **(
+                    {"outcomes": json.dumps(c.outcomes, sort_keys=True, ensure_ascii=False)}
+                    if c.outcomes
+                    else {}
+                ),
                 "container": c.container.barcode if c.container else None,
             }.items()
         }
         for c in experiment.components.select_related("container").order_by("position", "id")
     ]
+    # abspace row texts, solvents and conditions: only when set, so older hashes still match
+    for i, c in enumerate(
+        experiment.components.select_related("container").order_by("position", "id")
+    ):
+        extra = {
+            f: getattr(c, f)
+            for f in ("alternate_name", "purity_or_concentration", "source_lot_number")
+            if getattr(c, f)
+        }
+        if extra:
+            data["components"][i].update(extra)
+    solvents = [
+        {
+            f: str(getattr(sv, f))
+            for f in (
+                "step",
+                "name",
+                "volume_text",
+                "volume_value",
+                "volume_unit",
+                "ratio",
+                "concentration",
+                "concentration_value",
+                "concentration_unit",
+            )
+            if getattr(sv, f) not in (None, "")
+        }
+        for sv in experiment.solvents.order_by("step", "created_at")
+    ]
+    if solvents:
+        data["solvents"] = solvents
+    conditions = [
+        {
+            f: str(getattr(cd, f))
+            for f in ("step", "event", "temperature", "duration", "heat_cooling_source", "info")
+            if getattr(cd, f) not in (None, "")
+        }
+        for cd in experiment.conditions.order_by("step", "created_at")
+    ]
+    if conditions:
+        data["conditions"] = conditions
+    # abspace analysis blocks: only when there are some, so older hashes still match
+    analyses = [
+        {
+            f: str(getattr(an, f))
+            for f in ("name", "document_type", "parameters", "result_type", "result_value")
+            if getattr(an, f) not in (None, "")
+        }
+        for an in experiment.analyses.order_by("created_at")
+    ]
+    if analyses:
+        data["analyses"] = analyses
     data["attachments"] = sorted(a.sha256 for a in experiment.attachments.all())
     return data
 
@@ -621,22 +685,24 @@ def _append_signature(experiment, kind, user, meaning) -> Signature:
 
 @transaction.atomic
 def sign(experiment: Experiment, user, meaning: str = "") -> Signature:
+    """Write the signature (the rules are checked by labbook.apply_update_rules): the ledger
+    record, signed_by / signed_at, a request to the group's PIs to countersign."""
     experiment = Experiment.objects.select_for_update().get(pk=experiment.pk)
     if experiment.is_locked:
         raise ElnError("Already signed.")
-    if experiment.owner_id != user.id:
-        raise ElnError("Only the author can sign the experiment.")
     sig = _append_signature(
-        experiment, SignatureKind.SIGN, user, meaning or "I am the author of this record."
+        experiment, SignatureKind.SIGN, user, meaning or "I am responsible for this record."
     )
     experiment.signed_by, experiment.signed_at = user, sig.created_at or timezone.now()
-    experiment.save(update_fields=["signed_by", "signed_at", "updated_at"])
+    Experiment.objects.filter(pk=experiment.pk).update(
+        signed_by=user, signed_at=experiment.signed_at, updated_at=timezone.now()
+    )
     from apps.notifications.services import group_people, notify
 
     notify(
         [u for u in group_people(experiment.group, Role.PI) if u.id != user.id],
         "witness_needed",
-        f"{experiment.code} signed: please witness",
+        f"{experiment.code} signed: please countersign",
         experiment.title,
         f"/eln/{experiment.id}",
     )
@@ -645,29 +711,28 @@ def sign(experiment: Experiment, user, meaning: str = "") -> Signature:
 
 @transaction.atomic
 def witness(experiment: Experiment, user, meaning: str = "") -> Signature:
+    """Write the countersignature (rules in labbook): ledger record, witnessed_by / _at."""
     experiment = Experiment.objects.select_for_update().get(pk=experiment.pk)
     if not experiment.is_locked:
-        raise ElnError("The author must sign first.")
+        raise ElnError("Only an already signed experiment can be countersigned")
     if experiment.witnessed_at:
-        raise ElnError("Already witnessed.")
-    if user.id == experiment.owner_id:
-        raise ElnError("You cannot witness your own experiment.")
-    if not can_read_research(user, experiment.group):
-        raise ElnError("Witnesses must be a PI, PostDoc or PhD of the experiment's group.")
+        raise ElnError("Already countersigned.")
     sig = _append_signature(
         experiment,
         SignatureKind.WITNESS,
         user,
-        meaning or "I have read and understood this record.",
+        meaning or "I have read and countersign this record.",
     )
-    experiment.witnessed_by, experiment.witnessed_at = user, timezone.now()
-    experiment.save(update_fields=["witnessed_by", "witnessed_at", "updated_at"])
+    now = timezone.now()
+    Experiment.objects.filter(pk=experiment.pk).update(
+        witnessed_by=user, witnessed_at=now, updated_at=now
+    )
     from apps.notifications.services import notify
 
     notify(
         experiment.owner,
         "witnessed",
-        f"{experiment.code} witnessed by {user.display_name}",
+        f"{experiment.code} countersigned by {user.display_name}",
         experiment.title,
         f"/eln/{experiment.id}",
     )
@@ -705,9 +770,9 @@ def verify_ledger() -> dict:
 
 
 def apply_template(exp: Experiment) -> None:
-    """Fill a new experiment from its template: aim, procedure and reaction rows."""
+    """Fill a new experiment from its (hand-made ChemELN) template: aim, procedure and rows."""
     tpl = exp.template
-    if not tpl:
+    if not tpl or tpl.content:
         return
     exp.aim = exp.aim or tpl.aim
     exp.procedure = exp.procedure or tpl.procedure

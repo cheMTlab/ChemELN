@@ -89,7 +89,11 @@ def test_the_crossing_of_methylene_with_xtb(monkeypatch, tmp_path):
     p = [[res["x"][3 * i + k] * mecp.BOHR for k in range(3)] for i in range(3)]
     u = [p[1][k] - p[0][k] for k in range(3)]
     v = [p[2][k] - p[0][k] for k in range(3)]
-    cos = sum(a * b for a, b in zip(u, v, strict=True)) / math.dist(p[1], p[0]) / math.dist(p[2], p[0])
+    cos = (
+        sum(a * b for a, b in zip(u, v, strict=True))
+        / math.dist(p[1], p[0])
+        / math.dist(p[2], p[0])
+    )
     assert 80 < math.degrees(math.acos(cos)) < 130
     # a higher electronic temperature on S0 gives (nearly) the same crossing here: no biradical
     hot = mecp.optimise(
@@ -124,13 +128,18 @@ def test_a_crossing_search_runs_t1_then_the_mecp_then_s0(api, make_user, monkeyp
     assert s0.options["multiplicity"] == 1 and s0.options["etemp"] == 1000
     assert not s0.options.get("spinpol")
     # only from a triplet
-    assert api.post("/api/chem/ts-finder/", {**body, "multiplicity": 1}, format="json").status_code == 400
+    assert (
+        api.post("/api/chem/ts-finder/", {**body, "multiplicity": 1}, format="json").status_code
+        == 400
+    )
     finish(t1, energy_eh=-13.00, result_xyz=t1.input_xyz)
     m = {"e_t1": -12.99, "e_s0": -12.99, "gap_kcal": 0.001, "converged": True, "etemp": 1000}
     finish(cross, energy_eh=-12.99, result_xyz=t1.input_xyz, results={"mecp": m})
     finish(s0, energy_eh=-13.05, result_xyz=t1.input_xyz)
     st = finder.status(fid, t1.user)
-    assert st["mecp_only"] and st["mecp"]["gap_kcal"] == 0.001 and st["mecp"]["s0"]["status"] == "done"
+    assert (
+        st["mecp_only"] and st["mecp"]["gap_kcal"] == 0.001 and st["mecp"]["s0"]["status"] == "done"
+    )
     mech = Mechanism.objects.get(id=st["mechanism"])
     assert [x["id"] for x in mech.data["species"]] == ["rc", "mecp", "s0"]
     assert mech.data["species"][0]["label"] == "T₁ minimum"
@@ -150,8 +159,8 @@ def test_the_crossing_from_a_triplet_product_joins_its_profile(api, make_user, m
     pc = ComputeJob.objects.get(options__finder=fid, options__role="pc_opt")
     assert cross.input_xyz == pc.result_xyz and cross.options["etemp"] == 750
     s0 = ComputeJob.objects.get(options__finder=fid, options__role="mecp_s0")
-    finish(cross, energy_eh=-9.995, result_xyz=pc.result_xyz,
-           results={"mecp": {"e_t1": -9.995, "e_s0": -9.995, "gap_kcal": 0.0, "converged": True}})  # fmt: skip
+    mecp = {"e_t1": -9.995, "e_s0": -9.995, "gap_kcal": 0.0, "converged": True}
+    finish(cross, energy_eh=-9.995, result_xyz=pc.result_xyz, results={"mecp": mecp})
     finish(s0, energy_eh=-10.2, result_xyz=pc.result_xyz)
     mech = Mechanism.objects.get(id=finder.status(fid, ts.user)["mechanism"])
     assert [x["id"] for x in mech.data["species"]][-2:] == ["mecp", "s0"]

@@ -126,7 +126,14 @@ export interface OrderEvent {
 }
 
 // --- ELN -----------------------------------------------------------------------------------
-export type ExperimentStatus = 'planned' | 'in_progress' | 'completed' | 'failed'
+/** abspace statuses (since the lab-book port): signing is not a status, see `signed` */
+export type ExperimentStatus = 'draft' | 'in_progress' | 'completed' | 'discarded'
+/** How a finished experiment went (null: not said) */
+export type ExperimentOutcome = 'worked' | 'failed' | null
+export interface ProductOutcome {
+  label: string
+  value: string
+}
 export interface Project {
   id: string
   group: string
@@ -151,25 +158,55 @@ export interface ExperimentSummary {
   title: string
   kind: string
   status: ExperimentStatus
+  outcome: ExperimentOutcome
   tags: string[]
   group: string
   group_name: string
   project: string | null
-  project_name: string
+  project_name: string | null
+  /** = reaction_type */
+  experiment_type: string | null
+  reaction_type: string
   notebook: string | null
+  notebook_code: string
   notebook_title: string
   parent: string | null
   parent_code: string
-  owner: string
+  owner: string | null
   owner_name: string
+  created_by_user_id?: string | null
+  created_by_name: string | null
   reaction_smiles: string
-  reaction_type?: string
+  scheme_above_text?: string
+  scheme_below_text?: string
+  started_on: string | null
+  finished_on: string | null
+  short_note: string | null
+  is_final: boolean
   rating?: number | null
   is_locked: boolean
   can_write?: boolean
+  signed: boolean
   signed_at: string | null
+  signed_by_name: string | null
+  signed_by_user_id?: string | null
+  counter_signed: boolean
+  counter_signed_by: string | null
+  counter_signed_by_user_id?: string | null
+  counter_signed_at: string | null
   witnessed_at: string | null
+  /** best product yield */
+  yield_percent: number | string | null
   best_yield: number | null
+  outcomes: ProductOutcome[]
+  /** screenings: "CODE" + letter of the best variant */
+  best_variant: string | null
+  reactants_count: number
+  products_count: number
+  attachments_count: number
+  deleted_at: string | null
+  deleted_by_name: string | null
+  previous_experiment: string | null
   created_at: string
   updated_at: string
 }
@@ -309,15 +346,44 @@ export interface Experiment extends ExperimentSummary {
   rating: number | null
   literature: { doi: string; citation: string; note: string }[]
   steps: ReactionStep[]
-  started_on: string | null
-  completed_on: string | null
+  goal: string
+  notes: string
+  reference: string
   inventory_deducted: boolean
+  can_edit?: boolean
+  can_sign?: boolean
+  can_countersign?: boolean
+  previous_step: { id: string; code: string } | null
+  next_steps: { id: string; code: string }[]
+  screening_columns: string[]
+  screening_result_label: string
+  screening_reagents: (string | { name: string })[]
+  screening_increments: Record<string, unknown> | unknown[] | null
+  variants: ScreeningVariant[]
   signed_by_name: string
   witnessed_by_name: string
   components: Component[]
   attachments: Attachment[]
   comments: Comment[]
   signatures: Signature[]
+}
+
+/** One variant (A, B, C…) of an abspace screening (kind "screening") */
+export interface ScreeningVariant {
+  id: string
+  letter: string
+  code: string
+  parameters: Record<string, string | number | null>
+  yield_percent: number | string | null
+  result: string | null
+  reagents: Record<string, { name?: string | null } | null>
+  product_results: unknown
+  is_best: boolean
+}
+/** GET /api/eln/trash/ */
+export interface ElnTrash {
+  items: ExperimentSummary[]
+  deleted: { code: string; title: string; user_name: string; deleted_at: string }[]
 }
 
 // --- screening -----------------------------------------------------------------------------
@@ -623,12 +689,18 @@ export interface PlateAnalysis {
 // --- lab books -----------------------------------------------------------------------------
 export interface Notebook {
   id: string
+  /** = prefix: the lab book code, in every experiment code */
+  code: string
+  /** = title */
+  name: string
   start_number?: number
-  group: string
+  group: string | null
   group_name: string
-  owner: string
-  owner_name: string
-  owner_email: string
+  /** null: a shared lab book without an owner */
+  owner: string | null
+  owner_user_id?: string | null
+  owner_name: string | null
+  owner_email: string | null
   title: string
   prefix: string
   description: string
@@ -638,6 +710,10 @@ export interface Notebook {
   campaign_count: number
   last_entry: string | null
   can_write?: boolean
+  can_manage?: boolean
+  can_archive?: boolean
+  archived: boolean
+  archived_at: string | null
   created_at: string
   temporary_password?: string | null
   created_user?: boolean

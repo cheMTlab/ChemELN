@@ -82,7 +82,7 @@ export function CloneDialog({ e, opened, onClose }: { e: Experiment; opened: boo
     onError: notifyError,
   })
   const series = useMutation({
-    mutationFn: () => post<ExperimentSummary[]>(`/api/experiments/${e.id}/variants/`, {
+    mutationFn: () => post<ExperimentSummary[]>(`/api/experiments/${e.id}/variant-series/`, {
       target: seriesTarget, notebook,
       values: seriesValues.map((x) => (isNaN(Number(x)) ? x : Number(x))),
     }),

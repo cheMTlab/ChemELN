@@ -46,7 +46,7 @@ def test_synthesis_idea_becomes_a_planned_experiment_and_follows_it(api, world):
     assert res.status_code == 200, res.json()
     task = Task.objects.get(idea_id=iid)
     exp = task.experiment
-    assert exp.status == "planned" and exp.notebook == book and exp.project == world["a"]
+    assert exp.status == "draft" and exp.notebook == book and exp.project == world["a"]
     assert exp.owner == p["student"] and exp.literature[0]["doi"] == "10.1021/ol0000001"
     assert exp.components.get(role="product").smiles == "c1ccccc1C(=O)OCC"
     assert task.kind.name == "Synthesis" and task.estimated_hours == 3
@@ -75,7 +75,7 @@ def test_failed_experiment_fails_the_idea(api, world):
     iid, res = _accepted(api, world, p["postdoc"])
     assert res.status_code == 200
     exp = Task.objects.get(idea_id=iid).experiment
-    exp.status = "failed"
+    exp.status, exp.outcome = "completed", "failed"  # abspace: "failed" is an outcome
     exp.save()
     assert Idea.objects.get(pk=iid).status == "failed"
 
