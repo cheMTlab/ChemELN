@@ -50,8 +50,10 @@ export function experimentGroups(by: string, { groupId = null, mine = false, peo
 
 export const createNotebook = (payload: { code: string; name: string | null; owner_name: string | null; group?: string | null }) =>
   post<Notebook>('/api/notebooks/', payload)
-export const updateNotebook = (code: string, changes: { name?: string; archived?: boolean }) =>
+export const updateNotebook = (code: string, changes: { name?: string; archived?: boolean; description?: string; visibility?: string }) =>
   patch<Notebook>(`/api/notebooks/${encodeURIComponent(code)}/`, changes)
+export const getNotebook = (code: string, options: Options = {}) =>
+  api<Notebook>(`/api/notebooks/${encodeURIComponent(code)}/`, options)
 export const deleteNotebook = (code: string) => del(`/api/notebooks/${encodeURIComponent(code)}/`)
 
 export interface SearchParams {

@@ -431,6 +431,8 @@
 
 /* --- print ------------------------------------------------------------------------------------------------------ */
 .experiment-record { margin-bottom: 32px; }
+.labbook-cover { padding: 40mm 0 24px; margin-bottom: 32px; border-bottom: 1px solid #d2d2d7; }
+.labbook-cover h1 { font-size: 30px; margin: 0 0 12px; }
 .experiment-record h2 { font-size: 20px; }
 .record-fields { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
 .record-fields dd { margin: 0; }
@@ -443,6 +445,7 @@
 @media print {
   .eln-sidebar, .eln-open-tabs, .no-print { display: none !important; }
   .experiment-record { break-after: page; }
+  .labbook-cover { break-after: page; border-bottom: none; }
   .record-short { max-height: 540mm; overflow: hidden; } /* two A4 pages */
 }
 
@@ -487,3 +490,19 @@
   gap: 4px;
   white-space: nowrap;
 }
+
+/* About this lab book (dashboard of one lab book) */
+.eln-about-toggle { margin-left: 12px; font-size: 14px; font-weight: 400; }
+.labbook-details { border: 1px solid var(--ct-line, #e5e5ea); border-radius: 12px; padding: 14px 16px; margin: 8px 0 16px; }
+.labbook-stats { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 0 0 12px; }
+.labbook-stats div { display: flex; flex-direction: column-reverse; }
+.labbook-stats dt { color: #6e6e73; font-size: 12px; }
+.labbook-stats dd { margin: 0; font-size: 24px; font-weight: 700; }
+.labbook-details-fields { display: grid; grid-template-columns: max-content minmax(200px, 560px); gap: 8px 14px; align-items: start; }
+.labbook-details-fields label { color: #6e6e73; padding-top: 6px; }
+.labbook-details-fields p { margin: 0; }
+.labbook-details-fields > p:last-child { grid-column: 2; }
+.labbook-details-fields textarea, .labbook-details-fields select { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 10px; border: 1px solid #d2d2d7; border-radius: 8px; }
+
+/* Lab books overview: tick books to print them or download them as one PDF */
+.labbook-select-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }

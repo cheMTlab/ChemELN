@@ -5,14 +5,16 @@
 // only while empty).
 // ChemELN keeps its own extras here: a new lab book for a person (onboarding), import and export (JSON).
 import { type FormEvent, useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import type { Notebook } from '../../../api/modules'
 import { can as hasCapability } from '../../../components/context'
 import { emptyToNull, formatDate } from '../../../eln/format'
 import { notebookViewUrl } from '../../../eln/views'
+import { downloadPdf } from '../print/pdf'
 import { createNotebook, deleteNotebook, listNotebooks, messageOf, updateNotebook } from './api'
 import { useElnAuth, useNotebooksChanged } from './context'
+import { booksPrintUrl } from './ExperimentsPrint'
 import { BlurField, matchesText, SearchBox } from './fields'
 import { ImportBook, Onboard } from './LabBookExtras'
 
@@ -24,12 +26,14 @@ const ARCHIVER_ROLES = ['admin', 'manager', 'researcher']
 const byCode = (a: Notebook, b: Notebook) => a.code.localeCompare(b.code)
 
 interface RowHandlers {
+  picked: Set<string>
+  onPick: (code: string, on: boolean) => void
   onSaved: (saved: Notebook) => void
   onDeleted: (code: string) => void
   onError: (message: string | null) => void
 }
 
-function LabBookRow({ nb, onSaved, onDeleted, onError }: { nb: Notebook } & RowHandlers) {
+function LabBookRow({ nb, picked, onPick, onSaved, onDeleted, onError }: { nb: Notebook } & RowHandlers) {
   const { role } = useElnAuth()
   const canArchive = nb.can_archive ?? (!!nb.can_manage && ARCHIVER_ROLES.includes(role ?? ''))
   const [busy, setBusy] = useState(false)
@@ -65,7 +69,11 @@ function LabBookRow({ nb, onSaved, onDeleted, onError }: { nb: Notebook } & RowH
   }
 
   return (
-    <tr>
+    <tr className={picked.has(nb.code) ? 'selected' : undefined}>
+      <td>
+        <input type="checkbox" checked={picked.has(nb.code)} aria-label={`Select lab book ${nb.code}`}
+          onChange={(e) => onPick(nb.code, e.target.checked)} />
+      </td>
       <td className="mono labbook-code">{nb.code}</td>
       <td>
         {nb.can_manage ? (
@@ -105,6 +113,7 @@ function LabBookTable({ label, rows, ...handlers }: { label: string; rows: Noteb
       <table className="table labbook-table" aria-label={label}>
         <thead>
           <tr>
+            <th style={{ width: '32px' }}><span className="visually-hidden">Select</span></th>
             <th style={{ width: '80px' }}>Code</th>
             <th>Name</th>
             <th>Owner</th>
@@ -153,7 +162,27 @@ export default function LabBooks() {
     return () => controller.abort()
   }, [reloadKey])
 
+  // Lab books ticked to print or download as one PDF
+  const [picked, setPicked] = useState<Set<string>>(() => new Set())
+  const [printOpen, setPrintOpen] = useState(false)
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const navigate = useNavigate()
+  const pickedBooks = (notebooks ?? []).filter((nb) => picked.has(nb.code)).sort(byCode)
+  function downloadBooks() {
+    setPdfBusy(true)
+    setError(null)
+    downloadPdf('notebooks', pickedBooks.map((nb) => String(nb.id)))
+      .catch((err) => setError(`PDF not made: ${messageOf(err)}`))
+      .finally(() => setPdfBusy(false))
+  }
   const handlers: RowHandlers = {
+    picked,
+    onPick: (code, on) => setPicked((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(code)
+      else next.delete(code)
+      return next
+    }),
     onSaved: (saved) => {
       setNotebooks((prev) => (prev ?? []).map((nb) => (nb.id === saved.id ? saved : nb)))
       notebooksChanged()
@@ -284,6 +313,38 @@ export default function LabBooks() {
       )}
       {!!notebooks?.length && found.length === 0 && <p className="muted">No lab book matches “{query.trim()}”.</p>}
 
+      {!!notebooks?.length && (
+        <div className="labbook-select-bar" role="toolbar" aria-label="Selected lab books">
+          <button type="button" className="btn-secondary" disabled={!found.length}
+            onClick={() => setPicked(picked.size === found.length ? new Set() : new Set(found.map((nb) => nb.code)))}>
+            {picked.size && picked.size === found.length ? 'Deselect All' : 'Select All'}
+          </button>
+          {picked.size > 0 ? <span className="muted">{picked.size} lab book{picked.size === 1 ? '' : 's'} selected</span>
+            : <span className="muted">Tick lab books to print them or download them as one PDF.</span>}
+          <div className="rich-menu-anchor">
+            <button type="button" className="btn-secondary" disabled={!picked.size} aria-haspopup="true" aria-expanded={printOpen}
+              onClick={() => setPrintOpen(!printOpen)}>
+              Print ▾
+            </button>
+            {printOpen && (
+              <div className="rich-menu" role="menu">
+                <button type="button" role="menuitem" className="rich-menu-item"
+                  onClick={() => { setPrintOpen(false); navigate(booksPrintUrl(pickedBooks.map((nb) => nb.code), 'short')) }}>
+                  Print, short (2 pages at most per entry)
+                </button>
+                <button type="button" role="menuitem" className="rich-menu-item"
+                  onClick={() => { setPrintOpen(false); navigate(booksPrintUrl(pickedBooks.map((nb) => nb.code), 'full')) }}>
+                  Print, full record
+                </button>
+              </div>
+            )}
+          </div>
+          <button type="button" className="btn-secondary" disabled={!picked.size || pdfBusy} onClick={downloadBooks}
+            title="The full record of every entry, each book after a cover page, as one PDF made by the server">
+            {pdfBusy ? 'Making the PDF…' : 'Download PDF'}
+          </button>
+        </div>
+      )}
       {active.length > 0 && <LabBookTable label="Lab books" rows={active} {...handlers} />}
       {archived.length > 0 && (
         <>

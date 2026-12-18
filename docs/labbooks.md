@@ -10,8 +10,10 @@ Each researcher writes in their own **lab book**. Entries are numbered with the 
 - **Who can write**: only the owner and the group's PI.
 - **Who can read**: the group's PIs, PostDocs and PhDs, or only the owner and PIs if the book is set to *private*. Students read their own book and the entries of the projects they are assigned to.
 - **Supervised students**: on a project where the student has a supervisor, a draft experiment can be started only after the supervisor (or the PI) approves the procedure ([Project Organizer](project-organizer.md)).
+- **About this lab book**: on a lab book's dashboard (also where an old `/labbooks/…` link lands), **About this lab book** shows its entries, how many are signed, its screening campaigns and the best yield. Who manages the book edits its description, who reads it (the group, or private) and archives it there.
+- **A PI of several groups** chooses the group of a new lab book.
 - **When a student leaves**: archive the book. It becomes read-only and stays in the institution's record.
-- **Printing lab books**: open the book, then **Generate PDF ▾ → Download the whole lab book as PDF** (the full record, with a cover page: title, prefix, owner, group, number of entries, then its entries oldest first, each on a new page), or tick entries and print them short or full. You only get the entries you are allowed to read. **Export (JSON)** is unchanged and is the file to move a book to another CheMTlab.
+- **Printing lab books**: on **Lab books**, tick one or more books (or **Select All**), then **Print ▾** (short, two pages at most per entry, or the full record) or **Download PDF** (always the full record). Each book starts with a cover page (title, prefix, owner, group, number of entries), then its entries oldest first, each on a new page. Inside a book, **Print / PDF ▾ → Download the whole lab book as PDF** does the same for that book. You only get the entries you are allowed to read. **Export (JSON)** is unchanged and is the file to move a book to another CheMTlab.
 
 ## Cloning a reaction
 On an entry, **Clone** offers:
