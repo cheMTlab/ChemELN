@@ -60,6 +60,8 @@ export default function PlotPage() {
   const [tables, setTables] = useState<Record<string, DataTable>>({})
   const [notes, setNotes] = useState<{ file: string; text: string }[]>([])
   const [view, setView] = useState<ViewId>('overlay')
+  // the view follows what is dropped until you pick one yourself
+  const [viewChosen, setViewChosen] = useState(false)
   const [opts, setOpts] = useState<ViewOpts>(DEFAULT_OPTS)
   const [style, setStyle] = useState<Style>(DEFAULT_STYLE)
   const [labels, setLabels] = useState<Labels>({ x: '', y: '', y2: '' })
@@ -86,7 +88,7 @@ export default function PlotPage() {
       for (const t of r.tables) for (const s of recognise(t)) { fresh.push(s); tmap[s.id] = t }
       setTables((m) => ({ ...m, ...tmap }))
       setNotes((n) => [...n, ...r.notes, ...r.tables.flatMap((t) => (t.warnings ?? []).map((w) => ({ file: t.name, text: w })))])
-      if (!series.length && fresh.length) setView(suggestView(fresh.map((s) => s.kind)))
+      if (!viewChosen && fresh.length) setView(suggestView([...series, ...fresh].map((s) => s.kind)))
       setSeries((old) => [...old, ...fresh])
       if (!sel && fresh[0]) setSel(fresh[0].id)
     } finally {
@@ -142,7 +144,7 @@ export default function PlotPage() {
     onSuccess: () => { setTplName(''); qc.invalidateQueries({ queryKey: ['plot-templates'] }) },
   })
   const applyTpl = (t: Template) => {
-    if (t.setup.view) setView(t.setup.view)
+    if (t.setup.view) { setView(t.setup.view); setViewChosen(true) }
     if (t.setup.style) setStyle({ ...DEFAULT_STYLE, ...t.setup.style })
     if (t.setup.opts) setOpts({ ...DEFAULT_OPTS, ...t.setup.opts })
     if (t.setup.labels) setLabels(t.setup.labels)
@@ -203,7 +205,7 @@ export default function PlotPage() {
                   <Group gap={4}>
                     <Tooltip label="New series: the mean of the shown ones"><Button size="compact-xs" variant="subtle" disabled={visible.length < 2} onClick={() => setSeries((a) => [...a, combine(visible, 'average', newId())])}>Mean</Button></Tooltip>
                     <Tooltip label="New series: the first shown minus the second"><Button size="compact-xs" variant="subtle" disabled={visible.length !== 2} onClick={() => setSeries((a) => [...a, combine(visible, 'subtract', newId())])}>A − B</Button></Tooltip>
-                    <Tooltip label="Remove all"><ActionIcon size="sm" variant="subtle" color="red" onClick={() => { setSeries([]); setTables({}); setSel(null); setNotes([]) }} aria-label="Remove all series"><IconTrash size={14} /></ActionIcon></Tooltip>
+                    <Tooltip label="Remove all"><ActionIcon size="sm" variant="subtle" color="red" onClick={() => { setSeries([]); setTables({}); setSel(null); setNotes([]); setViewChosen(false) }} aria-label="Remove all series"><IconTrash size={14} /></ActionIcon></Tooltip>
                   </Group>
                 </Group>
                 <ScrollArea.Autosize mah={340}>
@@ -251,7 +253,7 @@ export default function PlotPage() {
           <Grid.Col span={{ base: 12, md: 8, lg: 6 }}>
             <Stack gap="sm">
               <Group gap="xs" align="flex-end" wrap="wrap">
-                <Select label="View" w={260} value={view} onChange={(v) => v && setView(v as ViewId)} allowDeselect={false}
+                <Select label="View" w={260} value={view} onChange={(v) => { if (v) { setView(v as ViewId); setViewChosen(true) } }} allowDeselect={false}
                   data={['Spectra and traces', 'Fits and plots'].map((g) => ({ group: g, items: VIEWS.filter((v) => v.group === g).map((v) => ({ value: v.id, label: v.label })) }))} />
                 <Menu>
                   <Menu.Target><Button variant="light" leftSection={<IconDownload size={16} />}>Export</Button></Menu.Target>

@@ -11,7 +11,7 @@ import type { Kind, Processed, Series } from './types'
 export type ViewId = 'overlay' | 'absem' | 'cd' | 'decay' | 'sv' | 'mm' | 'kinetics' | 'eyring' | 'arrhenius' | 'binding' | 'calibration' | 'qy'
 
 export const VIEWS: { id: ViewId; label: string; hint: string; group: 'Spectra and traces' | 'Fits and plots' }[] = [
-  { id: 'overlay', label: 'Overlay', hint: 'Any number of spectra, traces or chromatograms; stacked or offset; peaks, integrals and areas.', group: 'Spectra and traces' },
+  { id: 'overlay', label: 'Overlay', hint: 'Any number of spectra, traces or chromatograms, overlaid or offset; peaks, NMR integrals and chromatogram peak areas.', group: 'Spectra and traces' },
   { id: 'absem', label: 'Absorption + emission', hint: 'Absorption on the left axis, emission, excitation or phosphorescence on the right, with the Stokes shift.', group: 'Spectra and traces' },
   { id: 'cd', label: 'CD / VCD + absorption', hint: 'CD (mdeg or Δε) with the absorption on a second axis, or the g-factor.', group: 'Spectra and traces' },
   { id: 'decay', label: 'Lifetime decay', hint: 'Log counts with the IRF; 1–3 exponential tail or reconvolution fits, χ²ᵣ and residuals.', group: 'Spectra and traces' },

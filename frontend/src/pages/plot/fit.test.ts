@@ -140,6 +140,8 @@ describe('peaks and spectra', () => {
     expect(st.shiftCm).toBeGreaterThan(3700)
     expect(st.cross).toBeGreaterThan(450)
     expect(st.cross).toBeLessThan(545)
+    // without a range: the lowest-energy band (450 nm), not the stronger UV band at 300 nm
+    expect(stokes(abs, em).absMax).toBe(450)
   })
   it('CD g-factor from mdeg and absorbance', async () => {
     const [cd, , abs] = await load('jasco_cd.txt')

@@ -73,10 +73,18 @@ export function nmrIntegrals(x: number[], y: number[], regions: [number, number]
 /** Absorption and emission maxima, the Stokes shift and the crossing of the normalised spectra
  * (between the two maxima): an estimate of the 0–0 energy. x in nm. */
 export function stokes(abs: { x: number[]; y: number[] }, em: { x: number[]; y: number[] }, absRange?: [number, number]) {
-  const inR = (v: number) => !absRange || (v >= Math.min(...absRange) && v <= Math.max(...absRange))
-  let ia = -1
-  for (let i = 0; i < abs.x.length; i++) if (inR(abs.x[i]) && (ia < 0 || abs.y[i] > abs.y[ia])) ia = i
   const ie = em.y.indexOf(Math.max(...em.y))
+  let ia = -1
+  if (absRange) {
+    const inR = (v: number) => v >= Math.min(...absRange) && v <= Math.max(...absRange)
+    for (let i = 0; i < abs.x.length; i++) if (inR(abs.x[i]) && (ia < 0 || abs.y[i] > abs.y[ia])) ia = i
+  } else {
+    // the emitting state is the lowest one: the longest-wavelength band below the emission
+    // maximum (at least 15 % of the tallest), not a stronger UV band
+    const bands = pickPeaks(abs.x, abs.y, 0.15).filter((p) => p.x < em.x[ie])
+    if (bands.length) ia = bands.reduce((b, p) => (p.x > b.x ? p : b)).i
+    else ia = abs.y.indexOf(Math.max(...abs.y))
+  }
   const la = abs.x[ia]
   const le = em.x[ie]
   const shiftCm = convertX(la, 'nm', 'cm⁻¹') - convertX(le, 'nm', 'cm⁻¹')
