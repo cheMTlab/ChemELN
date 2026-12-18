@@ -802,13 +802,13 @@ export default function ElnDashboard({ scope = MY_EXPERIMENTS, title = null, not
             {group.title}
             {notebook && subtitle && <span className="eln-board-subtitle">{subtitle}</span>}
             {notebook && notebookInfo?.archived && <span className="badge badge-archived">Archived</span>}
-            {notebook && notebookInfo && (
-              <button type="button" className="link-button eln-about-toggle no-print" aria-expanded={aboutOpen}
-                onClick={() => setAboutOpen(!aboutOpen)}>
-                {aboutOpen ? 'Hide details' : 'About this lab book'}
-              </button>
-            )}
           </h2>
+          {notebook && notebookInfo && (
+            <button type="button" className="link-button eln-about-toggle no-print" aria-expanded={aboutOpen}
+              onClick={() => setAboutOpen(!aboutOpen)}>
+              {aboutOpen ? 'Hide details' : 'About this lab book'}
+            </button>
+          )}
           {notebook && notebookInfo && aboutOpen && <LabBookDetails book={notebookInfo} />}
           {group.items.map((exp) => (
             <ExperimentCard key={exp.id} exp={exp} selected={selected.has(exp.id)} onSelect={select} busy={duplicating}

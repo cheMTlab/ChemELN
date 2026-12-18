@@ -182,7 +182,9 @@ function ExperimentList() {
   const [choosingGroup, setChoosingGroup] = useState<{ fromSection: boolean } | null>(null)
   async function createNow(fromSection = false, group: string | null = null) {
     if (creating) return
-    const inOthersBook = fromSection && 'notebook_code' in newExperimentFields()
+    // a lab book of someone else's (shown, writable): its group; their own lab book: they choose
+    const bookOwner = shownBook ? String(shownBook.owner_user_id ?? shownBook.owner ?? '') : ''
+    const inOthersBook = fromSection && 'notebook_code' in newExperimentFields() && bookOwner !== String(user?.id ?? '')
     if (!group && myGroups.length > 1 && !inOthersBook) {
       setChoosingGroup({ fromSection })
       return

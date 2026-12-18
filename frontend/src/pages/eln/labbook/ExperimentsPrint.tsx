@@ -8,7 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 
 import type { Experiment, Notebook } from '../../../api/modules'
 import { ReactionScheme } from '../../../components/SmilesImage'
-import { formatDate, formatNumber, isBlank, withUnit } from '../../../eln/format'
+import { formatDate, formatNumber, isBlank, todayLocalIso, withUnit } from '../../../eln/format'
 import { statusLabel } from '../../../eln/labels'
 import { isExperimentId } from '../../../eln/views'
 import { downloadPdf } from '../print/pdf'
@@ -201,7 +201,7 @@ function BookCover({ book, count }: { book: Notebook; count: number }) {
         {book.group_name ? <> · {book.group_name}</> : null}
         {book.archived ? ' · archived' : ''}
       </p>
-      <p className="muted">{count} {count === 1 ? 'entry' : 'entries'} · printed {formatDate(new Date().toISOString())}</p>
+      <p className="muted">{count} {count === 1 ? 'entry' : 'entries'} · printed {formatDate(todayLocalIso())}</p>
       {book.description && <p className="pre-wrap">{book.description}</p>}
     </section>
   )
