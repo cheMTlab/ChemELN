@@ -56,6 +56,7 @@ def test_carbene_cyclopropanation_starts_a_concerted_scan(api, make_user, monkey
         ],
         "scan_start": 3.2,
         "scan_end": 1.8,
+        "charge": -1,  # the SN2 test structure: 61 electrons + 1
     }
     r = api.post("/api/chem/ts-finder/", body, format="json")
     assert r.status_code == 201, r.json()
@@ -124,7 +125,8 @@ def test_a_finished_search_can_be_edited_and_rerun(api, make_user, monkeypatch):
         ],
         "scan_start": 3.2,
         "scan_end": 1.8,
-        "reactants": [{"xyz": xyz(-3.2), "label": "carbene", "charge": 0, "multiplicity": 1}],
+        "reactants": [{"xyz": xyz(-3.2), "label": "carbene", "charge": -1, "multiplicity": 1}],
+        "charge": -1,
         "solvent": "thf",
     }
     old = api.post("/api/chem/ts-finder/", body, format="json").json()["finder"]

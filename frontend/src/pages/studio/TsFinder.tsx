@@ -20,6 +20,7 @@ import Viewer3D, { ModeViewer } from './Viewer3D'
 import type { Locked } from './locked'
 import { type Approach, type FinderRequest, GridOption, type NextStep, RerunForm, ScanProfile, SearchSettings, SOLVENTS, useSearchPrefs } from './TsRerun'
 import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
+import { type SpinMode, spinChoices, totalMultiplicity } from './spin'
 import XyzImport from './XyzImport'
 import { jobLabel, useGeometryJobs } from './geometryJobs'
 import { dihedralDeg, type Direction, pointsFor, type Rotation, RotationOptions, RotationResult } from './RotationScan'
@@ -62,6 +63,15 @@ function BigChoice({ icon, title, text, active, onClick, disabled }: { icon: Rea
 
 const dist = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
+/** What the spin choice means, in words. */
+function spinNote(s: ReturnType<typeof spinChoices>, mode: SpinMode, n: number): string {
+  if (s.unpaired < 2) return ''
+  if (mode === 'parallel') return `: all ${s.unpaired} unpaired electrons parallel (e.g. triplet O₂ or a triplet carbene)`
+  if (mode === 'singlet') return ': the singlet after intersystem crossing, a biradical described with an electronic temperature of 1000 K (the search does not model the crossing itself)'
+  if (n > 1 && s.lowest === 1) return `: the ${s.unpaired} unpaired electrons pair up as the bond forms (two radicals coupling give a singlet)`
+  return n > 1 ? ': spin is conserved, so a triplet partner keeps the whole search on the triplet surface' : ': the multiplicity of the molecule as drawn, kept through every calculation'
+}
+
 export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const { config } = useApp()
   const qc = useQueryClient()
@@ -85,7 +95,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   // where the molecules were left in the full-page viewer (the buttons' moves come on top)
   const [hand, setHand] = useState<Vec[] | null>(null)
   const [frag, setFrag] = useState('0')
-  const [highSpin, setHighSpin] = useState(false)
+  const [spinMode, setSpinMode] = useState<SpinMode>('conserved')
   // the first excited singlet instead of the ground state (excited-state g-xTB, ΔSCF)
   const [excited, setExcited] = useState(false)
   const avail = useQuery({ queryKey: ['compute-availability'], queryFn: () => api<{ gxtb?: boolean }>('/api/chem/compute/availability/') })
@@ -195,9 +205,12 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const endOf = (k: number) => Number(ends[k] || changes[k]?.target)
   const partners = start === 'pair' ? [ga, gb, ...(C ? [gc] : []), ...(D ? [gd] : [])] : [ga]
   const charge = partners.reduce((q, g) => q + g.charge, 0)
-  // radicals that meet pair their electrons when the bond forms: low spin unless asked
-  const unpaired = partners.reduce((m, g) => m + g.mult - 1, 0)
-  const mult = highSpin ? unpaired + 1 : (unpaired % 2) + 1
+  // spin is conserved: the lowest total spin the molecules allow (two radicals couple as a
+  // singlet, a triplet partner stays a triplet), all parallel, or paired after a crossing
+  const spins = spinChoices(partners.map((g) => g.mult))
+  const unpaired = spins.unpaired
+  const mult = totalMultiplicity(partners.map((g) => g.mult), spinMode)
+  const iscSinglet = spinMode === 'singlet' && spins.paired < spins.lowest
   const s1Possible = mult === 1 && start !== 'pair'
   const s1 = excited && s1Possible
   // one molecule drawn as a triplet: its S0/T1 crossing can be found
@@ -242,6 +255,8 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
       steps: approach === 'dihedral' ? pointsFor(Number(rotStep)) : inversion ? 21 : 20,
       ...(approach === 'dihedral' ? { direction: rotDir } : {}),
       charge, multiplicity: mult, solvent: solvent ?? '', ...(s1 ? { state: 'S1' } : {}),
+      // a singlet biradical after intersystem crossing: smeared occupations keep it described
+      ...(iscSinglet ? { etemp: 1000 } : {}),
       ...(grid ? { grid } : {}),
       depth: prefs.depth, on_bonded: prefs.on_bonded,
       follow_atoms: follow,
@@ -419,7 +434,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                 </Alert>
               )}
               {gridOk && <GridOption on={useGrid} setOn={setUseGrid} n={gridN} setN={setGridN} />}
-              <Text size="sm" c="dimmed">Charge {charge}, multiplicity {mult}{mult > 1 ? ' (open shell, spin-polarised)' : ''}{unpaired >= 2 && !highSpin ? `: the ${unpaired} unpaired electrons pair up as the bond forms (two radicals coupling give a singlet)` : ''}</Text>
+              <Text size="sm" c="dimmed">Charge {charge}, multiplicity {mult}{mult > 1 ? ' (open shell, spin-polarised)' : ''}{spinNote(spins, spinMode, partners.length)}</Text>
               {s1Possible && (
                 <Switch size="sm" checked={s1} disabled={!avail.data?.gxtb} onChange={(e) => setExcited(e.currentTarget.checked)}
                   label="Search on the first excited singlet, S₁ (photochemistry from S₁, e.g. when the T₁ biradical is unstable)"
@@ -428,7 +443,14 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
                     : 'Needs excited-state g-xTB (xtb_ST-gxtb), which is not installed on this server.'} />
               )}
               {s1Possible && <Refs label="S₁ method" ids={GXTB_REFS} />}
-              {unpaired >= 2 && <Switch size="sm" checked={highSpin} onChange={(e) => setHighSpin(e.currentTarget.checked)} label={`Keep all ${unpaired} unpaired electrons parallel (multiplicity ${unpaired + 1}, e.g. triplet O₂ or a triplet carbene)`} />}
+              {unpaired >= 2 && (spins.highest > spins.lowest || spins.paired < spins.lowest) && (
+                <SegmentedControl size="xs" value={spinMode} onChange={(v) => setSpinMode(v as SpinMode)}
+                  data={[
+                    { value: 'conserved', label: `Spin kept (multiplicity ${spins.lowest})` },
+                    ...(spins.highest > spins.lowest ? [{ value: 'parallel', label: `All parallel (${spins.highest})` }] : []),
+                    ...(spins.paired < spins.lowest ? [{ value: 'singlet', label: 'Singlet after a crossing' }] : []),
+                  ]} />
+              )}
             </Stack>
           </SimpleGrid>
           <Group justify="space-between" mt="md">

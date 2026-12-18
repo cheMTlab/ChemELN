@@ -200,6 +200,46 @@ def _merge(*groups) -> list[list[int]]:
     return out
 
 
+def _start_fell_apart(job, o, bonds, broken, others, sym0, split: bool) -> None:
+    """The complex (or the molecule, for one molecule) came apart when optimised freely: optimised
+    again from the same start with the bonds that broke (and the picked ones) held at their
+    starting length, with a note that says what happened and what to check."""
+    mult = int(o.get("multiplicity", 1))
+    sym, pos = reactpath.parse_xyz(job.input_xyz)
+    centres = reactpath.radical_centres(sym, pos)
+    note = (
+        ("The starting molecule fell apart" if split else "The complex came apart")
+        + f" when optimised freely ({_names(sym0, broken)} broke): it is not a minimum at "
+        f"charge {int(o.get('charge', 0))} and multiplicity {mult}. It was optimised again with "
+        "those bonds held at their starting length; the held structure is not a minimum, so "
+        "read the barrier from it with care."
+    )
+    if len(centres) >= 2 and mult == 1 and not o.get("etemp"):
+        note += (
+            f" The start has radical centres on {', '.join(f'{sym[a]}{a + 1}' for a in centres)}: "
+            "as a closed-shell singlet a biradical cleaves or closes at once. If it comes from a "
+            "photochemical (triplet) step, search on the triplet (multiplicity 3); for the "
+            "singlet biradical, set a higher electronic temperature (1000 K)."
+        )
+    job.results = {**(job.results or {}), "finder_note": note, "fell_apart": _merge(broken)}
+    job.save(update_fields=["results"])
+    start_end(
+        job.user,
+        job.title,
+        _base(o),
+        "rc_held",
+        o.get("held_from") or job.input_xyz,
+        bonds,
+        o.get("end_of", ""),
+        extra={
+            "held_of": str(job.id),
+            "constraints": _held_at(
+                o.get("held_from") or job.input_xyz, _merge(bonds, broken, others)
+            ),
+        },
+    )
+
+
 def after_end(job: ComputeJob) -> None:
     o = job.options or {}
     role = o.get("role")
@@ -231,6 +271,21 @@ def after_end(job: ComputeJob) -> None:
                 + ". Check the drawn structure (or start from a conformer that keeps it).",
             }
             job.save(update_fields=["results"])
+    if role == "rc_opt" and not o.get("held_of") and not o.get("inversion"):
+        # the start fell apart: a picked bond that should break only later broke already, or one
+        # molecule came out as several. It is not a minimum at this charge and multiplicity
+        # (a singlet biradical cleaving, a weak bond letting go): held, and said so
+        broken = [p for p in bonds if _formed(sym0, pos0, *p) and not _formed(sym, pos, *p)]
+        split = one_molecule(job.input_xyz) and not one_molecule(job.result_xyz)
+        if split and not broken and not others:
+            broken = [
+                c["atoms"]
+                for c in reactpath.other_changes(job.input_xyz, job.result_xyz, [])
+                if not _formed(sym, pos, *c["atoms"])
+            ]
+        if broken:
+            _start_fell_apart(job, o, bonds, broken, others, sym0, split)
+            return
     if role == "rc_opt" and (bonds or others):
         # bonds the complex should not have yet: those the scan forms (apart at its start)
         formed = [p for p in bonds if _formed(sym, pos, *p) and not _formed(sym0, pos0, *p)]
@@ -383,12 +438,21 @@ def start_fragments(pc: ComputeJob, sym, pos) -> list[ComputeJob]:
     if len(parts) < 2 or int(o.get("charge", 0)) != 0:
         return []
     out = []
-    for part in parts:
+    from . import spin as spins
+
+    # the pieces share the complex's spin: a triplet that splits keeps a triplet piece
+    centres = (
+        set(reactpath.radical_centres(sym, pos)) if int(o.get("multiplicity", 1)) > 1 else set()
+    )
+    mults = spins.split_multiplicities(
+        int(o.get("multiplicity", 1)),
+        [electrons([sym[i] for i in part], 0) for part in parts],
+        [len(centres & set(part)) for part in parts],
+    )
+    for part, mult in zip(parts, mults, strict=True):
         xyz = f"{len(part)}\nfragment\n" + "".join(
             f"{sym[i]} {pos[i][0]:.6f} {pos[i][1]:.6f} {pos[i][2]:.6f}\n" for i in part
         )
-        odd = electrons([sym[i] for i in part], 0) % 2
-        mult = 2 if odd else 1
         spin = {"multiplicity": mult, "spinpol": True if mult > 1 else None, "charge": 0}
         out.append(
             start_end(
