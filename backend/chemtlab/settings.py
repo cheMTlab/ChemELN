@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     "apps.instruments",
     "apps.notifications",
     "apps.federation",
+    "apps.backups",
 ]
 
 MIDDLEWARE = [
@@ -218,7 +219,12 @@ CELERY_BEAT_SCHEDULE = {
     "backups": {"task": "core.backup_if_due", "schedule": 60 * 60},
     "calculations-autoclean": {"task": "chemistry.autoclean", "schedule": 60 * 60 * 6},
     "project-progress": {"task": "projects.snapshot_progress", "schedule": 60 * 60 * 24},
+    "group-backups": {"task": "backups.run_due", "schedule": 60 * 15},
 }
+# Group backups (Lab Management → Backups): no group keeps fewer than this many; network
+# shares they may write to (";"-separated folders, e.g. a mounted NAS)
+CHEMTLAB_GROUP_BACKUP_MIN_KEEP = env.int("CHEMTLAB_GROUP_BACKUP_MIN_KEEP", default=3)
+CHEMTLAB_BACKUP_SHARES = env("CHEMTLAB_BACKUP_SHARES", default="")
 # Lab-book and inventory backups (frequency chosen in Settings) and instrument folders
 CHEMTLAB_BACKUP_DIR = env.path("CHEMTLAB_BACKUP_DIR", default=BASE_DIR / "backups")
 CHEMTLAB_WATCH_ROOTS = env("CHEMTLAB_WATCH_ROOTS", default="")

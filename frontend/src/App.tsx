@@ -47,6 +47,7 @@ const Account = lazy(() => import('./pages/Account'))
 const Tools = lazy(() => import('./pages/Tools'))
 const MoleculeViewer = lazy(() => import('./pages/MoleculeViewer'))
 const Federation = lazy(() => import('./pages/Federation'))
+const Backups = lazy(() => import('./pages/Backups'))
 const CmrRecord = lazy(() => import('./pages/CmrRecord'))
 const Compare = lazy(() => import('./pages/eln/Compare'))
 const Campaigns = lazy(() => import('./pages/screening/Campaigns'))
@@ -126,6 +127,7 @@ export default function App() {
         <Route path="settings" element={<Settings />} />
         <Route path="account" element={<Account />} />
         <Route path="network" element={<Federation />} />
+        <Route path="backups" element={<Backups />} />
         <Route path="safety/cmr" element={<CmrRecord />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
