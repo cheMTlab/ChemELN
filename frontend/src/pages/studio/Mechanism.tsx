@@ -14,6 +14,7 @@ import { axisLabel, EnergyChooser, energyTable, pickEnergy, SYMBOL, useEnergyCho
 import { halfLife } from './RotationBarrier'
 import { KIND_LABEL } from './Workflows'
 import { Refs } from './Refs'
+import { useChartPalette } from '../../components/chartPalette'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 type Term = { job: string; coef: number }
@@ -53,6 +54,8 @@ type ProfileProps = {
 }
 
 export function Profile({ species, values, span, axis = 'ΔG (kcal/mol)', name, csv }: ProfileProps) {
+  const pal = useChartPalette()
+  const c0 = pal.style(0).colour, c1 = pal.style(1).colour
   const ref = useRef<HTMLDivElement>(null)
   const n = species.length
   const W = Math.max(520, n * 96), H = 280, L = 48, T = 26, B = 40
@@ -81,13 +84,13 @@ export function Profile({ species, values, span, axis = 'ΔG (kcal/mol)', name, 
               {v != null && prev != null && <line x1={cx(i - 1) + 22} y1={y(prev)} x2={cx(i) - 22} y2={y(v)} stroke="#c7c7cc" strokeDasharray="4 3" />}
               {v != null && (
                 <>
-                  <line x1={cx(i) - 22} x2={cx(i) + 22} y1={y(v)} y2={y(v)} stroke={s.kind === 'ts' ? '#ff3b30' : '#1d1d1f'} strokeWidth={span && (span.tdi === i || span.tdts === i) ? 5 : 3} />
-                  <text x={cx(i)} y={y(v) - 7} fontSize="11" fontWeight={700} textAnchor="middle" fill={s.kind === 'ts' ? '#ff3b30' : '#1d1d1f'}>{v.toFixed(1)}</text>
+                  <line x1={cx(i) - 22} x2={cx(i) + 22} y1={y(v)} y2={y(v)} stroke={s.kind === 'ts' ? c1 : '#1d1d1f'} strokeWidth={span && (span.tdi === i || span.tdts === i) ? 5 : 3} />
+                  <text x={cx(i)} y={y(v) - 7} fontSize="11" fontWeight={700} textAnchor="middle" fill={s.kind === 'ts' ? c1 : '#1d1d1f'}>{v.toFixed(1)}</text>
                 </>
               )}
               <text x={cx(i)} y={H - 22} fontSize="10" textAnchor="middle" fill="#3a3a3c">{s.label.slice(0, 16)}</text>
-              {span && span.tdi === i && <text x={cx(i)} y={H - 9} fontSize="9" textAnchor="middle" fill="#0071e3" fontWeight={700}>TDI</text>}
-              {span && span.tdts === i && <text x={cx(i)} y={H - 9} fontSize="9" textAnchor="middle" fill="#ff3b30" fontWeight={700}>TDTS</text>}
+              {span && span.tdi === i && <text x={cx(i)} y={H - 9} fontSize="9" textAnchor="middle" fill={c0} fontWeight={700}>TDI</text>}
+              {span && span.tdts === i && <text x={cx(i)} y={H - 9} fontSize="9" textAnchor="middle" fill={c1} fontWeight={700}>TDTS</text>}
             </g>
           )
         })}

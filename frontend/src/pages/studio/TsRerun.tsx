@@ -17,6 +17,7 @@ import { type Direction, pointsFor, RotationOptions, stepOf } from './RotationSc
 import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
 import { Refs } from './Refs'
 import { TS_REFS, xtbRefs } from './refsFor'
+import { useChartPalette } from '../../components/chartPalette'
 
 export type Approach = 'bond' | 'concerted' | 'dihedral' | 'inversion' | 'direct' | 'mecp'
 export type ScanPair = { atoms: number[]; start?: number | null; end?: number | null }
@@ -74,6 +75,8 @@ type Point = { i: number; x: number; e: number; xyz: string }
 
 /** Energy along the scan, every point clickable. */
 function ScanCurve({ points, unit, selected, onSelect, tried, from, axis = 'scan, start → end (first bond)' }: { points: Point[]; unit: string; selected: number; onSelect: (i: number) => void; tried: number[]; from?: number; axis?: string }) {
+  const pal = useChartPalette()
+  const c0 = pal.style(0).colour, c1 = pal.style(1).colour
   const W = 560, H = 230, L = 46, B = 34, T = 14, R = 14
   // points in scan order, left to right (a forming bond's distance gets shorter as you go)
   const n = points.length
@@ -95,13 +98,13 @@ function ScanCurve({ points, unit, selected, onSelect, tried, from, axis = 'scan
       {[0, Math.floor((n - 1) / 2), n - 1].map((k) => <text key={k} x={X(k)} y={H - 16} fontSize="10" textAnchor={k === 0 ? 'start' : k === n - 1 ? 'end' : 'middle'} fill="#86868b">{points[k].x.toFixed(unit === '°' ? 0 : 2)}{unit}</text>)}
       <text x={W / 2} y={H - 3} fontSize="10" textAnchor="middle" fill="#86868b">{axis}</text>
       <text x={12} y={T + (H - T - B) / 2} fontSize="10" fill="#86868b" transform={`rotate(-90 12 ${T + (H - T - B) / 2})`} textAnchor="middle">kcal/mol</text>
-      {sel && <line x1={X(selected)} x2={X(selected)} y1={T} y2={H - B} stroke="#ff9500" strokeDasharray="4 3" />}
-      <path d={d} fill="none" stroke="var(--mantine-color-apple-6, #0071e3)" strokeWidth={2.2} strokeLinejoin="round" />
+      {sel && <line x1={X(selected)} x2={X(selected)} y1={T} y2={H - B} stroke={c1} strokeDasharray="4 3" />}
+      <path d={d} fill="none" stroke={c0} strokeWidth={2.2} strokeLinejoin="round" />
       {points.map((p, k) => (
         <g key={p.i} onClick={() => onSelect(k)} style={{ cursor: 'pointer' }}>
           <circle cx={X(k)} cy={Y(p.e)} r={11} fill="transparent" />
           <circle cx={X(k)} cy={Y(p.e)} r={k === selected ? 6 : tried.includes(p.i) ? 4.5 : 3}
-            fill={k === selected ? '#ff9500' : tried.includes(p.i) ? '#fff' : 'var(--mantine-color-apple-6, #0071e3)'}
+            fill={k === selected ? c1 : tried.includes(p.i) ? '#fff' : c0}
             stroke={k === selected ? '#fff' : tried.includes(p.i) ? '#86868b' : 'none'} strokeWidth={1.6} />
           {p.i === from && <text x={X(k) + 9} y={Y(p.e) + 14} fontSize="9" fill="#86868b">TS search started here</text>}
           <title>{`point ${p.i + 1}: ${p.x.toFixed(unit === '°' ? 0 : 3)}${unit}, ${p.e.toFixed(2)} kcal/mol`}</title>

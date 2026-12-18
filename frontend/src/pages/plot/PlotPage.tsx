@@ -10,7 +10,9 @@ import { type DragEvent, useMemo, useRef, useState } from 'react'
 
 import { api } from '../../api/client'
 import { AppFilesModal, type AttachPart, AttachModal } from './AppFiles'
-import { Chart, chartSvg, DEFAULT_STYLE, PALETTES, type Style } from './Chart'
+import { useChartPalette } from '../../components/chartPalette'
+import ChartPaletteSelect from '../../components/ChartPaletteSelect'
+import { Chart, chartSvg, DEFAULT_STYLE, type Style } from './Chart'
 import { fileName, paramsCsv, pdfWithJpeg, rasterise, saveBlob, seriesCsv, svgBlob } from './exports'
 import { type InFile, readFiles } from './formats'
 import { combine } from './process'
@@ -63,7 +65,10 @@ export default function PlotPage() {
   // the view follows what is dropped until you pick one yourself
   const [viewChosen, setViewChosen] = useState(false)
   const [opts, setOpts] = useState<ViewOpts>(DEFAULT_OPTS)
-  const [style, setStyle] = useState<Style>(DEFAULT_STYLE)
+  const [ownStyle, setStyle] = useState<Style>(DEFAULT_STYLE)
+  // the colours are the person's own setting, shared with every chart
+  const chart = useChartPalette()
+  const style: Style = useMemo(() => ({ ...ownStyle, palette: chart.palette, shapes: chart.shapes }), [ownStyle, chart.palette, chart.shapes])
   const [labels, setLabels] = useState<Labels>({ x: '', y: '', y2: '' })
   const [sel, setSel] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -378,7 +383,7 @@ export default function PlotPage() {
                     </Group>
                     <Select size="xs" label="Font" value={style.fontFamily} allowDeselect={false} onChange={(v) => st({ fontFamily: v ?? DEFAULT_STYLE.fontFamily })}
                       data={[{ value: 'Arial, Helvetica, sans-serif', label: 'Arial / Helvetica' }, { value: '"Times New Roman", Times, serif', label: 'Times' }, { value: 'Calibri, Carlito, sans-serif', label: 'Calibri' }]} />
-                    <Select size="xs" label="Colours" value={style.palette} allowDeselect={false} onChange={(v) => st({ palette: v ?? 'colourblind' })} data={Object.entries(PALETTES).map(([k, p]) => ({ value: k, label: p.label }))} />
+                    <ChartPaletteSelect />
                     <Select size="xs" label="Legend" value={style.legend} allowDeselect={false} onChange={(v) => st({ legend: (v ?? 'tr') as Style['legend'] })}
                       data={[{ value: 'tr', label: 'Top right' }, { value: 'tl', label: 'Top left' }, { value: 'br', label: 'Bottom right' }, { value: 'bl', label: 'Bottom left' }, { value: 'off', label: 'None' }]} />
                     <SegmentedControl size="xs" value={style.frame} onChange={(v) => st({ frame: v as 'box' | 'axes' })} data={[{ value: 'box', label: 'Box' }, { value: 'axes', label: 'Axes only' }]} />

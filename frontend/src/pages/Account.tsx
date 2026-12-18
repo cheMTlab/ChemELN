@@ -9,6 +9,7 @@ import { useApp } from '../components/context'
 import { SECTIONS } from '../components/nav'
 import { notifyError } from '../components/pickers'
 import { DEFAULT_COLORS, PALETTES, alpha, isHex, sectionColors, type SectionColors } from '../components/sectionColors'
+import ChartPaletteSelect from '../components/ChartPaletteSelect'
 
 const same = (a: SectionColors, b: SectionColors) => Object.keys(DEFAULT_COLORS).every((k) => a[k]?.toLowerCase() === b[k]?.toLowerCase())
 
@@ -21,6 +22,11 @@ export default function Account() {
         <Text c="dimmed">{me?.display_name ? `${me.display_name}: how` : 'How'} CheMTlab looks for you. Only you see these choices.</Text>
       </div>
       <SectionColoursCard />
+      <Card>
+        <Title order={4} mb={4}>Chart colours</Title>
+        <Text size="sm" c="dimmed" mb="sm">For every chart: Plot, energy profiles, scans, rotation curves and spectra. The colour-blind safe palettes keep series apart for the common colour-vision deficiencies; line styles and markers keep them apart in greyscale too.</Text>
+        <Box maw={420}><ChartPaletteSelect size="sm" /></Box>
+      </Card>
     </Stack>
   )
 }

@@ -14,6 +14,7 @@ import { NoResultYet, untilComplete } from './resultState'
 import { Refs } from './Refs'
 import { QH_REFS } from './refsFor'
 import RefineDft from './RefineDft'
+import { useChartPalette } from '../../components/chartPalette'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const KCAL = 627.5095
@@ -25,6 +26,8 @@ export function ScanCurve({ points, selected, labels, onSelect, unit, xLabel }: 
   points: { x: number; energy: number }[]; selected: number | null; labels: Record<number, Label>
   onSelect: (i: number) => void; unit: string; xLabel: string
 }) {
+  const pal = useChartPalette()
+  const c0 = pal.style(0).colour, c1 = pal.style(1).colour
   const W = 560, H = 230, L = 46, B = 34, T = 12, Rr = 14
   const xs = points.map((p) => p.x)
   const xmin = Math.min(...xs), xmax = Math.max(...xs)
@@ -44,10 +47,10 @@ export function ScanCurve({ points, selected, labels, onSelect, unit, xLabel }: 
       ))}
       <text x={(W + L) / 2} y={H - 3} fontSize="10" textAnchor="middle" fill="#86868b">{xLabel}</text>
       <text x={12} y={T + (H - T - B) / 2} fontSize="10" fill="#86868b" transform={`rotate(-90 12 ${T + (H - T - B) / 2})`} textAnchor="middle">ΔE (kcal/mol)</text>
-      <path d={d} fill="none" stroke="#0071e3" strokeWidth={2} strokeLinejoin="round" />
+      <path d={d} fill="none" stroke={c0} strokeWidth={2} strokeLinejoin="round" />
       {points.map((p, i) => {
         const lab = labels[i]
-        const fill = lab === 'gs' ? '#34c759' : lab === 'ts' ? '#ff3b30' : '#0071e3'
+        const fill = lab === 'gs' ? pal.style(2).colour : lab === 'ts' ? c1 : c0
         return (
           <g key={i} onClick={() => onSelect(i)}>
             <circle cx={x(p.x)} cy={y(p.energy)} r={10} fill="transparent" />

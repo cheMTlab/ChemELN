@@ -21,6 +21,8 @@
 
 The tabs that need a structure say so. They also work from a geometry taken from any finished calculation (**Use → Start a new workflow from here**).
 
+The charts (energy profiles, scan and rotation curves, spectra, 2D scan maps) use your **chart colours**: a colour-blind safe palette by default, with line styles and markers if you want them. Change them under **Account settings → Chart colours** or in Plot's Style panel; see [Plot](plot.md#chart-colours-for-colour-blind-readers-too).
+
 ## Conformer search without CREST
 **Conformer search (xtb)** is the default template in *Find conformations*. It works where CREST is not available, for example on Windows:
 1. Sampling uses two rounds of RDKit ETKDGv3. The second round runs without ETKDG's torsion preferences, so amide, ester and enone rotamers are sampled too. The configuration is kept throughout.

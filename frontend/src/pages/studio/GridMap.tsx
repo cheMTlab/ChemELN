@@ -1,6 +1,8 @@
 /** A 2D relaxed scan (two bonds on a grid) as an energy map: the lowest path across it, its
  * saddle points (TS guesses) and intermediates. Every cell can be tapped. */
 
+import { PALETTES, ramp, useChartPalette } from '../../components/chartPalette'
+
 export type Grid = { n: number; d1: number[]; d2: number[]; energy: number[][]; bonds: number[][] }
 type Spot = { i: number; j: number; frame: number; energy: number; d1: number; d2: number; bond?: number; step?: number }
 export type GridAnalysis = { kind: 'concerted' | 'asynchronous' | 'stepwise' | 'barrierless'; path: number[][]; saddles: Spot[]; intermediates: Spot[]; barrier: number }
@@ -12,21 +14,14 @@ export const KIND_TEXT: Record<GridAnalysis['kind'], string> = {
   barrierless: 'No barrier along the lowest path at this level.',
 }
 
-// viridis-like ramp, low energy dark → high energy light
-const STOPS = ['#440154', '#3b528b', '#21908d', '#5dc963', '#fde725']
-function ramp(t: number) {
-  const x = Math.min(1, Math.max(0, t)) * (STOPS.length - 1)
-  const k = Math.min(STOPS.length - 2, Math.floor(x))
-  const f = x - k
-  const a = STOPS[k].match(/\w\w/g)!.map((h) => parseInt(h, 16))
-  const b = STOPS[k + 1].match(/\w\w/g)!.map((h) => parseInt(h, 16))
-  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * f)).join(',')})`
-}
 
 export default function GridMap({ grid, analysis, selected, onSelect, tried = [], labels }: {
   grid: Grid; analysis?: GridAnalysis | null; selected: number; onSelect: (frame: number) => void; tried?: number[]; labels: [string, string]
 }) {
   const { n, energy, d1, d2 } = grid
+  // low energy dark → high energy light: the chosen sequential palette (viridis otherwise)
+  const { palette } = useChartPalette()
+  const rampId = PALETTES[palette].kind === 'qualitative' ? 'viridis' : palette
   const S = Math.max(22, Math.min(40, Math.floor(360 / n)))
   const L = 58, T = 10, B = 44, R = 70
   const W = L + n * S + R, H = T + n * S + B
@@ -45,7 +40,7 @@ export default function GridMap({ grid, analysis, selected, onSelect, tried = []
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: W, display: 'block', touchAction: 'manipulation' }} role="img" aria-label="Energy map of the 2D scan">
       {energy.map((row, i) => row.map((e, j) => (
-        <rect key={`${i}-${j}`} x={L + j * S} y={T + (n - 1 - i) * S} width={S} height={S} fill={ramp(t(e))} onClick={() => onSelect(i * n + j)} style={{ cursor: 'pointer' }}>
+        <rect key={`${i}-${j}`} x={L + j * S} y={T + (n - 1 - i) * S} width={S} height={S} fill={ramp(rampId, t(e))} onClick={() => onSelect(i * n + j)} style={{ cursor: 'pointer' }}>
           <title>{`${labels[0]} ${fmt(d1[i])} Å, ${labels[1]} ${fmt(d2[j])} Å: ${e.toFixed(1)} kcal/mol`}</title>
         </rect>
       )))}
@@ -81,7 +76,7 @@ export default function GridMap({ grid, analysis, selected, onSelect, tried = []
       <text x={14} y={T + (n * S) / 2} fontSize="11" textAnchor="middle" fill="#1d1d1f" transform={`rotate(-90 14 ${T + (n * S) / 2})`}>{labels[0]} (Å) →</text>
       {/* colour key */}
       {Array.from({ length: 24 }, (_, k) => (
-        <rect key={`k${k}`} x={L + n * S + 18} y={T + ((23 - k) / 24) * n * S} width={12} height={(n * S) / 24 + 0.5} fill={ramp(k / 23)} />
+        <rect key={`k${k}`} x={L + n * S + 18} y={T + ((23 - k) / 24) * n * S} width={12} height={(n * S) / 24 + 0.5} fill={ramp(rampId, k / 23)} />
       ))}
       <text x={L + n * S + 34} y={T + 9} fontSize="10" fill="#86868b">{hi.toFixed(0)}</text>
       <text x={L + n * S + 34} y={T + n * S} fontSize="10" fill="#86868b">{lo.toFixed(0)}</text>

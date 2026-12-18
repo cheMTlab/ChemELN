@@ -18,6 +18,7 @@ import { GXTB_REFS, xtbRefs } from './refsFor'
 import RefineDft from './RefineDft'
 import { BDE_ENERGY } from './energy'
 import { ExcitedOptPanel } from './ExcitedOpt'
+import { useChartPalette } from '../../components/chartPalette'
 
 const MONO = 'ui-monospace, Menlo, monospace'
 const SOLVENTS = ['acetonitrile', 'water', 'methanol', 'dmso', 'dmf', 'ch2cl2', 'thf', 'toluene', 'benzene', 'hexane']
@@ -200,6 +201,8 @@ function OmniCard({ o, stdaS1 }: { o: NonNullable<Excited['omnip3x']>; stdaS1?: 
 
 /** Gaussian-broadened spectrum (σ in eV) on a wavelength axis. */
 export function Spectrum({ lines, sigma = 0.25, emission }: { lines: { ev: number; f: number }[]; sigma?: number; emission?: number | null }) {
+  const pal = useChartPalette()
+  const c0 = pal.style(0).colour, c1 = pal.style(1).colour
   const W = 520, H = 200, L = 40, B = 28
   const nmMin = 200, nmMax = 800
   const pts = Array.from({ length: 300 }, (_, i) => {
@@ -215,9 +218,9 @@ export function Spectrum({ lines, sigma = 0.25, emission }: { lines: { ev: numbe
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: W }} role="img" aria-label="Simulated UV-Vis spectrum">
       {[200, 300, 400, 500, 600, 700, 800].map((nm) => <g key={nm}><line x1={x(nm)} x2={x(nm)} y1={H - B} y2={H - B + 4} stroke="#86868b" /><text x={x(nm)} y={H - 10} fontSize="10" textAnchor="middle" fill="#86868b">{nm}</text></g>)}
       <text x={W / 2} y={H - 0} fontSize="10" textAnchor="middle" fill="#86868b">nm</text>
-      <path d={`M${x(nmMin)},${y(0)} ` + pts.map((p) => `L${x(p.nm).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ') + ` L${x(nmMax)},${y(0)} Z`} fill="rgba(0,113,227,0.15)" stroke="#0071e3" strokeWidth={1.5} />
+      <path d={`M${x(nmMin)},${y(0)} ` + pts.map((p) => `L${x(p.nm).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ') + ` L${x(nmMax)},${y(0)} Z`} fill={c0} fillOpacity={0.15} stroke={c0} strokeWidth={1.5} />
       {lines.filter((l) => 1239.84 / l.ev >= nmMin && 1239.84 / l.ev <= nmMax).map((l, i) => <line key={i} x1={x(1239.84 / l.ev)} x2={x(1239.84 / l.ev)} y1={y(0)} y2={y(Math.min(ymax, l.f / (Math.max(...lines.map((z) => z.f)) || 1) * ymax))} stroke="#1d1d1f" strokeWidth={1} />)}
-      {emission && emission > nmMin && emission < nmMax && <g><line x1={x(emission)} x2={x(emission)} y1={10} y2={H - B} stroke="#ff9500" strokeDasharray="4 3" /><text x={x(emission) + 3} y={20} fontSize="10" fill="#ff9500">emission</text></g>}
+      {emission && emission > nmMin && emission < nmMax && <g><line x1={x(emission)} x2={x(emission)} y1={10} y2={H - B} stroke={c1} strokeDasharray="4 3" /><text x={x(emission) + 3} y={20} fontSize="10" fill={c1}>emission</text></g>}
     </svg>
   )
 }
