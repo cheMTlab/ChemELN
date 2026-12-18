@@ -1,7 +1,7 @@
 /** The views of Plot: for each, which series it draws, how, and what it computes. Pure: series
  * and options in, a chart spec and tables of results out. */
 import { chromPeaks, gFactor, nmrIntegrals, pickPeaks, stokes } from './analysis'
-import { seriesStyle, type PaletteId } from '../../components/chartPalette'
+import { seriesStyle } from '../../components/chartPalette'
 import { type ChartSpec, type Marker, type Region, type Style, type Trace } from './Chart'
 import type { ParamRow } from './exports'
 import { arrhenius, binding11, calibration, eyring, firstOrder, fitReconvolution, fitTail, michaelisMenten, quantumYield, secondOrder, sternVolmer } from './fit'
@@ -96,12 +96,12 @@ const SPECTRAL = new Set<Kind>(['emission', 'excitation', 'phosphorescence'])
 
 /** Colour, line pattern and marker of a series: from the chosen palette, in the order of the
  * list (a colour set by hand wins). */
-export function styleOf(all: Series[], s: Series, palette: string, shapes = false) {
-  const st = seriesStyle(palette as PaletteId, Math.max(0, all.indexOf(s)), all.length, shapes)
+export function styleOf(all: Series[], s: Series, palette: string, shapes = false, sequence: Style['sequence'] = 'palette') {
+  const st = seriesStyle(palette, Math.max(0, all.indexOf(s)), all.length, shapes, sequence)
   return { ...st, colour: s.colour || st.colour }
 }
 
-export const colourOf = (all: Series[], s: Series, palette: string) => styleOf(all, s, palette).colour
+export const colourOf = (all: Series[], s: Series, style: Pick<Style, 'palette' | 'sequence'>) => styleOf(all, s, style.palette, false, style.sequence).colour
 
 /** Numbers in free text: "0.1, 0.2; 0.5" → [0.1, 0.2, 0.5]. */
 export const numbers = (s: string) => (s.match(/[-+]?\d*[.,]?\d+(?:[eE][-+]?\d+)?/g) ?? []).map((v) => Number(v.replace(',', '.')))
@@ -122,7 +122,7 @@ function curve(xs: number[], f: (x: number) => number, n = 300, log = false): { 
 export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style): Built {
   const b = buildInner(view, all, o, style)
   // each series' line pattern and marker go with its colour (fits and helper lines keep theirs)
-  const byId = new Map(all.map((s) => [s.id, styleOf(all, s, style.palette, style.shapes)]))
+  const byId = new Map(all.map((s) => [s.id, styleOf(all, s, style.palette, style.shapes, style.sequence)]))
   const traces = b.spec.traces.map((t) => {
     const st = byId.get(t.id)
     return st && !t.dash ? { ...t, pattern: st.dash, marker: st.marker } : t
@@ -133,8 +133,8 @@ export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style
 function buildInner(view: ViewId, all: Series[], o: ViewOpts, style: Style): Built {
   const vis = all.filter((s) => !s.hidden)
   // the palette's first two colours: data and fit in the fit views
-  const pc = (i: number) => seriesStyle(style.palette as PaletteId, i).colour
-  const P = vis.map((s) => ({ s, d: processed(s), colour: colourOf(all, s, style.palette) }))
+  const pc = (i: number) => seriesStyle(style.palette, i).colour
+  const P = vis.map((s) => ({ s, d: processed(s), colour: colourOf(all, s, style) }))
   const params: ParamRow[] = []
   const tables: Table[] = []
   const notes: string[] = []

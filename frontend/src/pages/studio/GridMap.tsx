@@ -1,7 +1,7 @@
 /** A 2D relaxed scan (two bonds on a grid) as an energy map: the lowest path across it, its
  * saddle points (TS guesses) and intermediates. Every cell can be tapped. */
 
-import { PALETTES, ramp, useChartPalette } from '../../components/chartPalette'
+import { ramp, useChartPalette } from '../../components/chartPalette'
 
 export type Grid = { n: number; d1: number[]; d2: number[]; energy: number[][]; bonds: number[][] }
 type Spot = { i: number; j: number; frame: number; energy: number; d1: number; d2: number; bond?: number; step?: number }
@@ -20,8 +20,7 @@ export default function GridMap({ grid, analysis, selected, onSelect, tried = []
 }) {
   const { n, energy, d1, d2 } = grid
   // low energy dark → high energy light: the chosen sequential palette (viridis otherwise)
-  const { palette } = useChartPalette()
-  const rampId = PALETTES[palette].kind === 'qualitative' ? 'viridis' : palette
+  const rampId = useChartPalette().palette.sequential
   const S = Math.max(22, Math.min(40, Math.floor(360 / n)))
   const L = 58, T = 10, B = 44, R = 70
   const W = L + n * S + R, H = T + n * S + B

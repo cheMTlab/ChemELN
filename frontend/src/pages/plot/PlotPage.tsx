@@ -1,17 +1,18 @@
 /** Plot: drop instrument files (or pick them from the app), let CheMTlab recognise what they
  * hold, overlay, process and fit them, and export publication figures, data and fit tables. */
 import {
-  Accordion, ActionIcon, Alert, Badge, Box, Button, Checkbox, ColorInput, FileButton, Grid, Group, Menu, Modal, NumberInput,
+  Accordion, ActionIcon, Alert, Anchor, Badge, Box, Button, Checkbox, ColorInput, FileButton, Grid, Group, Menu, Modal, NumberInput,
   Paper, ScrollArea, SegmentedControl, Select, Stack, Switch, Table, Text, TextInput, Title, Tooltip,
 } from '@mantine/core'
 import { IconChartLine, IconDownload, IconFileImport, IconFolder, IconPaperclip, IconTemplate, IconTrash, IconUpload } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type DragEvent, useMemo, useRef, useState } from 'react'
 
+import { Link } from 'react-router-dom'
+
 import { api } from '../../api/client'
 import { AppFilesModal, type AttachPart, AttachModal } from './AppFiles'
 import { useChartPalette } from '../../components/chartPalette'
-import ChartPaletteSelect from '../../components/ChartPaletteSelect'
 import { Chart, chartSvg, DEFAULT_STYLE, type Style } from './Chart'
 import { fileName, paramsCsv, pdfWithJpeg, rasterise, saveBlob, seriesCsv, svgBlob } from './exports'
 import { type InFile, readFiles } from './formats'
@@ -68,7 +69,7 @@ export default function PlotPage() {
   const [ownStyle, setStyle] = useState<Style>(DEFAULT_STYLE)
   // the colours are the person's own setting, shared with every chart
   const chart = useChartPalette()
-  const style: Style = useMemo(() => ({ ...ownStyle, palette: chart.palette, shapes: chart.shapes }), [ownStyle, chart.palette, chart.shapes])
+  const style: Style = useMemo(() => ({ ...ownStyle, palette: chart.palette.id, shapes: chart.shapes }), [ownStyle, chart.palette.id, chart.shapes])
   const [labels, setLabels] = useState<Labels>({ x: '', y: '', y2: '' })
   const [sel, setSel] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -218,7 +219,7 @@ export default function PlotPage() {
                     {series.map((s) => (
                       <Group key={s.id} gap={6} wrap="nowrap" p={4} style={{ borderRadius: 6, background: s.id === sel ? 'var(--mantine-color-blue-light)' : undefined, cursor: 'pointer' }} onClick={() => setSel(s.id)}>
                         <Checkbox size="xs" checked={!s.hidden} onClick={(e) => e.stopPropagation()} onChange={(e) => update(s.id, (x) => ({ ...x, hidden: !e.currentTarget.checked }))} aria-label={`Show ${s.name}`} />
-                        <Box w={12} h={12} style={{ borderRadius: 3, background: colourOf(series, s, style.palette), flex: 'none' }} />
+                        <Box w={12} h={12} style={{ borderRadius: 3, background: colourOf(series, s, style), flex: 'none' }} />
                         <Text size="xs" style={{ flex: 1, minWidth: 0 }} truncate>{s.name}</Text>
                         <Badge size="xs" variant="light">{s.kind}</Badge>
                       </Group>
@@ -383,7 +384,14 @@ export default function PlotPage() {
                     </Group>
                     <Select size="xs" label="Font" value={style.fontFamily} allowDeselect={false} onChange={(v) => st({ fontFamily: v ?? DEFAULT_STYLE.fontFamily })}
                       data={[{ value: 'Arial, Helvetica, sans-serif', label: 'Arial / Helvetica' }, { value: '"Times New Roman", Times, serif', label: 'Times' }, { value: 'Calibri, Carlito, sans-serif', label: 'Calibri' }]} />
-                    <ChartPaletteSelect />
+                    <Stack gap={4}>
+                      <Text size="xs" fw={500}>Colours</Text>
+                      <Text size="xs" c="dimmed">Your palette, <b>{chart.palette.label}</b>{chart.palette.safe ? ` (${chart.palette.safe.split(':')[0].toLowerCase()})` : ''}, for every chart. Change it under <Anchor size="xs" component={Link} to="/account">Account settings</Anchor>.</Text>
+                      <SegmentedControl size="xs" value={style.sequence} onChange={(v) => st({ sequence: v as Style['sequence'] })}
+                        data={[{ value: 'palette', label: 'Palette' }, { value: 'viridis', label: 'Viridis' }, { value: 'cividis', label: 'Cividis' }]} />
+                      <Text size="xs" c="dimmed">Viridis and cividis run from dark to light: for series in order (a titration, a temperature series).</Text>
+                      <Switch size="xs" label="Line styles and markers, so series differ without colour" checked={chart.shapes} disabled={!!chart.palette.shapes} onChange={(e) => chart.setShapes(e.currentTarget.checked)} />
+                    </Stack>
                     <Select size="xs" label="Legend" value={style.legend} allowDeselect={false} onChange={(v) => st({ legend: (v ?? 'tr') as Style['legend'] })}
                       data={[{ value: 'tr', label: 'Top right' }, { value: 'tl', label: 'Top left' }, { value: 'br', label: 'Bottom right' }, { value: 'bl', label: 'Bottom left' }, { value: 'off', label: 'None' }]} />
                     <SegmentedControl size="xs" value={style.frame} onChange={(v) => st({ frame: v as 'box' | 'axes' })} data={[{ value: 'box', label: 'Box' }, { value: 'axes', label: 'Axes only' }]} />

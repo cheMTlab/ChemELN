@@ -20,6 +20,7 @@ import Viewer3D, { ModeViewer } from './Viewer3D'
 import type { Locked } from './locked'
 import { type Approach, type FinderRequest, GridOption, type NextStep, RerunForm, ScanProfile, SearchSettings, SOLVENTS, useSearchPrefs } from './TsRerun'
 import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
+import { useChartPalette } from '../../components/chartPalette'
 import { type SpinMode, spinChoices, totalMultiplicity } from './spin'
 import XyzImport from './XyzImport'
 import { jobLabel, useGeometryJobs } from './geometryJobs'
@@ -73,6 +74,8 @@ function spinNote(s: ReturnType<typeof spinChoices>, mode: SpinMode, n: number):
 }
 
 export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
+  // bonds that break and form, in the palette's first two colours (the badges say which, too)
+  const hl = useChartPalette()
   const { config } = useApp()
   const qc = useQueryClient()
   const jobsQ = useQuery({ queryKey: ['compute-jobs'], queryFn: () => api<Page<ComputeJob>>('/api/compute-jobs/?page_size=100'), refetchInterval: whileBusy(6000) })
@@ -200,7 +203,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
   const changes = useMemo(() => (structure ? withSwitches(pairChanges(structure.sym, structure.pos, pairs, RADII), structure.sym, pairs, switched, RADII) : []), [structure, pairs, switched])
   const switchBond = (k: number) => { setSwitched((sw) => toggleSwitch(sw, pairs[k])); setEnds((e) => ({ ...e, [k]: '' })) }
   // the picked bonds in the 3D view: blue forms, orange breaks
-  const bondColours = pairs.flatMap((pr, k) => pr.map((index) => ({ index, colour: changes[k]?.breaking ? '#ff9500' : '#0071e3', radius: 0.4 })))
+  const bondColours = pairs.flatMap((pr, k) => pr.map((index) => ({ index, colour: changes[k]?.breaking ? hl.colour(1) : hl.colour(0), radius: 0.4 })))
   const coord = changes[0] ?? null
   const endOf = (k: number) => Number(ends[k] || changes[k]?.target)
   const partners = start === 'pair' ? [ga, gb, ...(C ? [gc] : []), ...(D ? [gd] : [])] : [ga]
@@ -345,7 +348,7 @@ export default function TsFinder({ locked }: { locked?: Locked | null } = {}) {
               <Group gap={6}>
                 {isPairs
                   ? [...pairs.map((pr, k) => (
-                    <Badge key={k} size="lg" variant="filled" color={changes[k]?.breaking ? 'orange' : 'blue'} style={{ textTransform: 'none', cursor: 'pointer' }}
+                    <Badge key={k} size="lg" variant="filled" color={changes[k]?.breaking ? hl.colour(1) : hl.colour(0)} style={{ textTransform: 'none', cursor: 'pointer' }}
                       component="button" type="button" onClick={() => switchBond(k)} title="Tap to switch between forms and breaks">
                       {label(pr[0])}···{label(pr[1])} {changes[k]?.breaking ? 'breaks' : 'forms'}{changes[k]?.switched ? ' (switched)' : ''} ⇄
                     </Badge>

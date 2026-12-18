@@ -3,7 +3,7 @@
  * peak labels and shaded regions. Long traces are thinned to a min/max pair per pixel. */
 import { forwardRef } from 'react'
 
-import { dashArray, DEFAULT_PALETTE, type Marker as Shape, markerSvg } from '../../components/chartPalette'
+import { dashArray, type Marker as Shape, markerSvg, type RampId } from '../../components/chartPalette'
 
 export type Trace = {
   id: string
@@ -35,14 +35,16 @@ export type Style = {
   ticksIn: boolean
   hideYValues: boolean
   title: string
+  /** the site palette's id (the account's choice), and how series take its colours */
   palette: string
+  sequence: RampId | 'palette'
   /** vary line patterns and markers from series to series */
   shapes: boolean
 }
 
 export const DEFAULT_STYLE: Style = {
   width: 900, height: 560, font: 15, fontFamily: 'Arial, Helvetica, sans-serif', line: 1.6,
-  legend: 'tr', grid: false, frame: 'box', ticksIn: false, hideYValues: false, title: '', palette: DEFAULT_PALETTE, shapes: false,
+  legend: 'tr', grid: false, frame: 'box', ticksIn: false, hideYValues: false, title: '', palette: 'default', sequence: 'palette', shapes: false,
 }
 
 

@@ -78,13 +78,14 @@ def test_section_colours_are_saved_per_person(api, make_user):
         assert r.status_code == 400
 
 
-def test_chart_colours_are_saved_per_person_and_kept_with_the_rest(api, make_user):
+def test_the_palette_is_saved_with_the_section_colours_and_kept_with_the_rest(api, make_user):
     api.force_authenticate(make_user())
     api.patch("/api/me/", {"preferences": {"compute_autoclean": False}}, format="json")
-    body = {"preferences": {"chart_palette": "tol-muted", "chart_shapes": True}}
+    colors = {"projects": "#9b4f8c", "notebooks": "#0072b2"}
+    body = {"preferences": {"section_colors": colors, "palette": "okabe-ito", "chart_shapes": True}}
     r = api.patch("/api/me/", body, format="json")
     prefs = r.json()["preferences"]
-    assert r.status_code == 200 and prefs["chart_palette"] == "tol-muted" and prefs["chart_shapes"]
-    assert prefs["compute_autoclean"] is False  # one setting at a time, the others kept
-    for bad in ({"chart_palette": "rainbow"}, {"chart_shapes": "yes"}):
+    assert r.status_code == 200 and prefs["palette"] == "okabe-ito" and prefs["chart_shapes"]
+    assert prefs["section_colors"] == colors and prefs["compute_autoclean"] is False
+    for bad in ({"palette": "rainbow"}, {"palette": 3}, {"chart_shapes": "yes"}):
         assert api.patch("/api/me/", {"preferences": bad}, format="json").status_code == 400

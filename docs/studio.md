@@ -21,7 +21,7 @@
 
 The tabs that need a structure say so. They also work from a geometry taken from any finished calculation (**Use → Start a new workflow from here**).
 
-The charts (energy profiles, scan and rotation curves, spectra, 2D scan maps) use your **chart colours**: a colour-blind safe palette by default, with line styles and markers if you want them. Change them under **Account settings → Chart colours** or in Plot's Style panel; see [Plot](plot.md#chart-colours-for-colour-blind-readers-too).
+The charts (energy profiles, scan and rotation curves, spectra, 2D scan maps, the bonds highlighted in Find a TS) use your **palette**, picked with the section colours under **Account settings**. Colour-blind safe and high-contrast palettes are there, with line styles and markers if you want them; see [Plot](plot.md#colours-for-colour-blind-readers-too).
 
 ## Conformer search without CREST
 **Conformer search (xtb)** is the default template in *Find conformations*. It works where CREST is not available, for example on Windows:

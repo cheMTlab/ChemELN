@@ -80,17 +80,19 @@ class MeSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("section_colors: a section -> colour map.")
             if not all(_section_colour(k, v) for k, v in colors.items()):
                 raise serializers.ValidationError("section_colors: each colour like #0071e3.")
-        if "chart_palette" in value and value["chart_palette"] not in CHART_PALETTES:
-            # the chart colours for every chart (frontend components/chartPalette.ts)
-            raise serializers.ValidationError("chart_palette: one of " + ", ".join(CHART_PALETTES))
+        if "palette" in value and value["palette"] not in PALETTES:
+            # the palette chosen with the section colours: its chart series, status tones and map
+            # scale colour the whole site (frontend components/sectionColors.ts)
+            raise serializers.ValidationError("palette: one of " + ", ".join(PALETTES))
         if "chart_shapes" in value and not isinstance(value["chart_shapes"], bool):
             raise serializers.ValidationError("chart_shapes: true or false.")
         # merged into what is stored: one setting at a time, others kept
         return {**(getattr(self.instance, "preferences", None) or {}), **value}
 
 
-CHART_PALETTES = (
-    "okabe-ito", "tol-bright", "tol-muted", "tol-vibrant", "viridis", "cividis", "greys", "classic",
+PALETTES = (
+    "default", "vivid", "soft", "earth", "ocean", "classic",
+    "okabe-ito", "tol-bright", "tol-muted", "red-green", "blue-yellow", "contrast",
 )  # fmt: skip
 
 

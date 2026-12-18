@@ -286,6 +286,7 @@ export function SearchSettings({ prefs, setPrefs, nAtoms, grid, direct }: { pref
  * piece by hand, bring two pieces to a distance. Finished reactants are reused when nothing that
  * changes them was touched. */
 export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecule, onStarted }: { finder: string; req: FinderRequest; geometries: Geometries; scanPoint?: { xyz: string; label: string } | null; next?: NextStep | null; oneMolecule?: boolean; onStarted: (finder: string) => void }) {
+  const pal = useChartPalette()
   const qc = useQueryClient()
   const [title, setTitle] = useState(next ? `${req.title} (next step)` : `${req.title} (re-run)`)
   const [method, setMethod] = useState<'gfn2' | 'gfn1'>(req.method)
@@ -435,7 +436,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
             <Box>
               <Viewer3D xyz={xyz} labels highlight={mode === 'move' ? frags[piece] ?? [] : four ? taps : taps.length % 2 ? [taps[taps.length - 1]] : []}
-                colours={[...(mode !== 'move' && !four ? pairs.flatMap((pr, k) => pr.map((index) => ({ index, colour: changes[k]?.breaking ? '#ff9500' : '#0071e3', radius: 0.4 }))) : []), ...followColours(follow)]} onPick={onTap} height={380} name={title}
+                colours={[...(mode !== 'move' && !four ? pairs.flatMap((pr, k) => pr.map((index) => ({ index, colour: changes[k]?.breaking ? pal.colour(1) : pal.colour(0), radius: 0.4 }))) : []), ...followColours(follow)]} onPick={onTap} height={380} name={title}
                 onEdit={(x) => { setHand(parseXyzMol(x).pos); setMoves(frags.map(() => NO_MOVE)) }} />
               <Text size="xs" c="dimmed" mt={4}>{mode === 'move' ? 'Tap an atom to choose the piece to move.' : mode === 'follow' ? 'Tap the atoms the imaginary mode should move (violet).' : inversion ? 'Tap the three atoms at the base of the pyramid, then the top (the atom that inverts).' : dihedral ? 'Tap the four atoms of the dihedral.' : 'Tap two atoms for each bond that forms or breaks (up to four bonds).'}</Text>
             </Box>
@@ -448,7 +449,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
                   {four
                     ? taps.map((t, k) => <Badge key={k} size="lg" style={{ textTransform: 'none' }}>{label(t)}{inversion ? (k === 3 ? ' · top' : ' · base') : ''}</Badge>)
                     : [...pairs.map((pr, k) => (
-                      <Badge key={k} size="lg" color={changes[k]?.breaking ? 'orange' : 'blue'} style={{ textTransform: 'none', cursor: 'pointer' }}
+                      <Badge key={k} size="lg" color={changes[k]?.breaking ? pal.colour(1) : pal.colour(0)} style={{ textTransform: 'none', cursor: 'pointer' }}
                         component="button" type="button" onClick={() => switchBond(k)} title="Tap to switch between forms and breaks">
                         {label(pr[0])}···{label(pr[1])} {changes[k]?.breaking ? 'breaks' : 'forms'}{changes[k]?.switched ? ' (switched)' : ''} ⇄
                       </Badge>
