@@ -164,7 +164,7 @@ def preview_own_next_code(user) -> dict:
     initials = (
         user.initials or identity.pick_initials(user.email, user.get_full_name(), user.id)
     ).upper()
-    return {"code": f"{initials}-001", "notebook_code": initials}
+    return {"code": f"{initials}-1", "notebook_code": initials}
 
 
 def preview_next_code(user, code: str) -> dict:
@@ -452,18 +452,18 @@ def save_with_next_code(nb: Notebook, build: Callable[[str], Experiment]) -> Exp
 
 
 def check_manual_code(user, nb: Notebook, code: str) -> str:
-    """abspace create_experiment: a code chosen by hand (PIs and staff), CODE-NNN."""
+    """abspace create_experiment: a code chosen by hand (PIs and staff), CODE-N (no padding)."""
     if not permissions.is_manager(user):
         raise LabBookError(
             403,
             "Only professors and administrators can choose the code by hand: leave it empty and "
             "it is assigned automatically",
         )
-    if not re.fullmatch(rf"{re.escape(nb.prefix)}-\d{{3,}}", code):
+    if not re.fullmatch(rf"{re.escape(nb.prefix)}-[1-9]\d*", code):
         raise LabBookError(
             400,
-            f"The code must be {nb.prefix}- followed by at least three digits "
-            f"(e.g. {nb.prefix}-001)",
+            f"The code must be {nb.prefix}- followed by a number without leading zeros "
+            f"(e.g. {nb.prefix}-12)",
         )
     existing = Experiment.objects.filter(code=code).values_list("deleted_at", flat=True).first()
     if existing is not None or Experiment.objects.filter(code=code).exists():
@@ -533,7 +533,7 @@ def start_code(exp: Experiment) -> None:
     for e in moving:  # out of the way first: codes are unique
         Experiment.objects.filter(pk=e.pk).update(code=f"{nb.prefix}-tmp{e.pk}")
     for e, number in zip(moving, slots, strict=False):
-        e.code = f"{nb.prefix}-{number:03d}"
+        e.code = f"{nb.prefix}-{number}"
         Experiment.objects.filter(pk=e.pk).update(code=e.code)
 
 
@@ -566,7 +566,7 @@ def renumber_drafts(nb: Notebook, freed: int) -> None:
             number += 1
         if number >= old:
             continue
-        Experiment.objects.filter(pk=e.pk).update(code=f"{prefix}-{number:03d}")
+        Experiment.objects.filter(pk=e.pk).update(code=f"{prefix}-{number}")
         taken.discard(old)
         taken.add(number)
 

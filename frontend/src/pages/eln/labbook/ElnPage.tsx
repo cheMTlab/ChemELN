@@ -34,7 +34,13 @@ function parsePage(value: string | null): number {
 }
 
 // Any of these in the address means the list (links and bookmarks made before the dashboard existed)
-const LIST_PARAMS = ['q', 'notebook', 'status', 'signed', 'structure', 'page', 'project']
+const LIST_PARAMS = ['q', 'notebook', 'status', 'signed', 'structure', 'substructure', 'sub_role', 'waiting', 'page', 'project']
+
+const SUB_ROLES: Record<string, string> = { '': 'anywhere in the reaction', product: 'in a product', starting: 'in a starting material or reagent' }
+const WAITING: Record<string, string> = {
+  sign: 'Your finished experiments waiting for your signature',
+  witness: "Colleagues' signed experiments waiting for your countersignature",
+}
 
 export default function ElnPage() {
   const [params, setParams] = useSearchParams()
@@ -81,8 +87,13 @@ function ExperimentList() {
   const signed = signedParam === 'true' || signedParam === 'false' ? signedParam : ''
   const page = parsePage(params.get('page'))
   const project = params.get('project') ?? ''
-  // Structure search (substructure): the SMILES of the drawing
-  const structure = params.get('structure') ?? ''
+  // Structure search (substructure): the SMILES of the drawing; ?substructure= is the older name (command palette)
+  const structure = params.get('structure') ?? params.get('substructure') ?? ''
+  const subRoleParam = params.get('sub_role') ?? ''
+  const subRole = subRoleParam in SUB_ROLES ? subRoleParam : ''
+  // Home "To sign" / "To witness": only what waits for this user
+  const waitingParam = params.get('waiting') ?? ''
+  const waiting = waitingParam in WAITING ? waitingParam : ''
 
   const [text, setText] = useState(q)
   const [drawing, setDrawing] = useState(false)
@@ -123,6 +134,12 @@ function ExperimentList() {
 
   useEffect(() => setText(q), [q])
 
+  // ?substructure= (older links) becomes ?structure=, so the usual controls change and remove it
+  const legacyStructure = params.get('substructure')
+  useEffect(() => {
+    if (legacyStructure && !params.get('structure')) update({ structure: legacyStructure, substructure: null })
+  }, [legacyStructure]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Search 300 ms after the last letter; a filter chosen while typing is not lost
   useEffect(() => {
     if (text === q) return undefined
@@ -136,7 +153,7 @@ function ExperimentList() {
     const controller = new AbortController()
     setError(null)
     setLoading(true)
-    searchExperiments({ q, notebook, project, status, signed, structure, page, pageSize: PAGE_SIZE }, { signal: controller.signal })
+    searchExperiments({ q, notebook, project, status, signed, structure, subRole, waiting, page, pageSize: PAGE_SIZE }, { signal: controller.signal })
       .then((result) => {
         setData(result)
         setLoading(false)
@@ -148,7 +165,7 @@ function ExperimentList() {
         setError(err?.status ? `Could not load experiments: ${messageOf(err)}` : 'Could not load experiments. Is the backend running?')
       })
     return () => controller.abort()
-  }, [listView, q, notebook, project, status, signed, structure, page])
+  }, [listView, q, notebook, project, status, signed, structure, subRole, waiting, page])
 
   // New Experiment from the centre: in the lab book shown if the user writes in it (else their own), in the project
   // shown, exploratory when only the exploratory ones are shown
@@ -285,6 +302,12 @@ function ExperimentList() {
                 {structure ? 'Edit structure' : 'Structure search'}
               </button>
             </div>
+            {waiting && (
+              <p className="muted eln-waiting-filter">
+                <strong>{WAITING[waiting]}</strong>{' '}
+                <button type="button" className="link-button" onClick={() => update({ waiting: null, page: null })}>Show all</button>
+              </p>
+            )}
             {project && (
               <p className="muted">
                 Project: <strong>{project}</strong>{' '}
@@ -298,12 +321,19 @@ function ExperimentList() {
                 </div>
                 <div className="structure-filter-options">
                   <p><strong>Searched structure</strong>: experiments that contain it (substructure)</p>
+                  <label className="structure-role">
+                    Where{' '}
+                    <select className="select-filter" value={subRole} aria-label="Where the structure must be"
+                      onChange={(e) => update({ sub_role: e.target.value || null, page: null })}>
+                      {Object.entries(SUB_ROLES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </label>
                   <p className="muted">
                     In the reaction scheme molecules, in the stoichiometry SMILES and in the inventory compounds
                     linked to the rows. An "A" atom in the drawing matches any atom.
                   </p>
                   <p className="mono muted structure-filter-smiles">{structure}</p>
-                  <button type="button" className="link-button" onClick={() => update({ structure: null, page: null })}>
+                  <button type="button" className="link-button" onClick={() => update({ structure: null, sub_role: null, page: null })}>
                     Remove the structure from the search
                   </button>
                 </div>
@@ -318,7 +348,7 @@ function ExperimentList() {
           {data && !loading && (
             <p className="status">
               {data.total} {data.total === 1 ? 'experiment' : 'experiments'} found
-              {structure && ' containing this structure'}
+              {structure && ` containing this structure${subRole ? ` ${SUB_ROLES[subRole]}` : ''}`}
             </p>
           )}
 

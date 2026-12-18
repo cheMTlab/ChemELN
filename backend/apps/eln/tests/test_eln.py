@@ -30,8 +30,8 @@ def _exp(api, group, **extra):
 
 def test_codes_follow_initials(api, chemist, group):
     # Ada Bloggs (ada@…, no dot in the email): initials from the name, ABL; three digits
-    assert _exp(api, group)["code"] == "ABL-001"
-    assert _exp(api, group)["code"] == "ABL-002"
+    assert _exp(api, group)["code"] == "ABL-1"
+    assert _exp(api, group)["code"] == "ABL-2"
     chemist.refresh_from_db()
     assert chemist.initials == "ABL"
 
@@ -185,5 +185,5 @@ def test_duplicate_and_search(api, chemist, group):
     )
     dup = api.post(f"/api/experiments/{exp['id']}/duplicate/").json()
     assert dup["title"] == "Esterification (copy)" and len(dup["components"]) == 3
-    assert dup["status"] == "draft" and dup["code"] == "ABL-002"
+    assert dup["status"] == "draft" and dup["code"] == "ABL-2"
     assert api.get("/api/experiments/", {"q": "copy"}).json()["count"] == 1

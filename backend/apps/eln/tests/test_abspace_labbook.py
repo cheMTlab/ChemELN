@@ -72,10 +72,10 @@ def test_initials_algorithm():
 def test_new_experiment_goes_in_the_personal_lab_book(api, people, make_user, member_of):
     anna = _as(api, people["anna"])
     preview = api.get("/api/eln/next-code/").json()
-    assert preview == {"code": "ARO-001", "notebook_code": "ARO"}
+    assert preview == {"code": "ARO-1", "notebook_code": "ARO"}
     assert not Notebook.objects.filter(prefix="ARO").exists()  # nothing created by a preview
     exp = _new(anna, title="")  # the title is optional
-    assert exp["code"] == "ARO-001" and exp["notebook_code"] == "ARO"
+    assert exp["code"] == "ARO-1" and exp["notebook_code"] == "ARO"
     assert exp["status"] == "draft" and exp["title"] == ""
     nb = Notebook.objects.get(prefix="ARO")
     assert nb.owner == people["anna"] and nb.title == "Lab book ARO"
@@ -84,8 +84,8 @@ def test_new_experiment_goes_in_the_personal_lab_book(api, people, make_user, me
     member_of(a)
     b = make_user("alberto.busi@example.org")
     member_of(b)
-    assert _new(_as(api, a))["code"] == "ABU-001"
-    assert _new(_as(api, b))["code"] == "ABS-001"
+    assert _new(_as(api, a))["code"] == "ABU-1"
+    assert _new(_as(api, b))["code"] == "ABS-1"
 
 
 def test_a_lab_book_of_others_with_the_initials_gives_a_clear_error(api, people, group):
@@ -116,8 +116,8 @@ def test_next_code_rules(api, people, group):
             deleted_at=timezone.now() if deleted else None,
         )
 
-    assert labbook.next_experiment_code(nb) == "TST-001"
-    for c in ("TST-007", "TST-099", "TST-184b", "TST-2-1", "TSTX-500"):
+    assert labbook.next_experiment_code(nb) == "TST-1"
+    for c in ("TST-007", "TST-99", "TST-184b", "TST-2-1", "TSTX-500"):
         make(c)
     assert labbook.next_experiment_code(nb) == "TST-100"  # gaps are not refilled
     make("TST-999")
@@ -128,39 +128,39 @@ def test_trashed_codes_stay_reserved(api, people, group):
     nb = Notebook.objects.create(group=group, prefix="TRS", title="T")
     for n, deleted in ((1, False), (2, False), (3, True), (5, True)):
         Experiment.objects.create(
-            code=f"TRS-{n:03d}",
+            code=f"TRS-{n}",
             group=group,
             notebook=nb,
             owner=people["anna"],
             deleted_at=timezone.now() if deleted else None,
         )
-    assert labbook.next_experiment_code(nb) == "TRS-004"
-    Experiment.objects.create(code="TRS-004", group=group, notebook=nb, owner=people["anna"])
-    assert labbook.next_experiment_code(nb) == "TRS-006"
-    Experiment.objects.filter(code="TRS-005").delete()
-    assert labbook.next_experiment_code(nb) == "TRS-005"
+    assert labbook.next_experiment_code(nb) == "TRS-4"
+    Experiment.objects.create(code="TRS-4", group=group, notebook=nb, owner=people["anna"])
+    assert labbook.next_experiment_code(nb) == "TRS-6"
+    Experiment.objects.filter(code="TRS-5").delete()
+    assert labbook.next_experiment_code(nb) == "TRS-5"
 
 
 def test_manual_code_rules(api, people, group):
     nb = Notebook.objects.create(group=group, prefix="TST", title="T")
     anna = _as(api, people["anna"])
-    r = anna.post(E, {"notebook_code": "tst", "code": "TST-012"}, format="json")
+    r = anna.post(E, {"notebook_code": "tst", "code": "TST-12"}, format="json")
     assert r.status_code == 403  # not her lab book
     pi = _as(api, people["pi"])
-    r = pi.post(E, {"notebook_code": "TST", "code": "TST-012"}, format="json")
-    assert r.status_code == 201 and r.json()["code"] == "TST-012"
-    for bad in ("tst-013", "TST-13", "TST-013b", "ABS-013"):
+    r = pi.post(E, {"notebook_code": "TST", "code": "TST-12"}, format="json")
+    assert r.status_code == 201 and r.json()["code"] == "TST-12"
+    for bad in ("tst-13", "TST-013", "TST-13b", "ABS-13"):
         r = pi.post(E, {"notebook_code": "TST", "code": bad}, format="json")
-        assert r.status_code == 400 and "at least three digits" in r.json()["detail"], bad
-    r = pi.post(E, {"notebook_code": "TST", "code": "TST-012"}, format="json")
+        assert r.status_code == 400 and "without leading zeros" in r.json()["detail"], bad
+    r = pi.post(E, {"notebook_code": "TST", "code": "TST-12"}, format="json")
     assert r.status_code == 409
-    assert pi.post(E, {"notebook_code": "TST"}, format="json").json()["code"] == "TST-013"
+    assert pi.post(E, {"notebook_code": "TST"}, format="json").json()["code"] == "TST-13"
     r = pi.post(E, {"notebook_code": "NOPE"}, format="json")
     assert r.status_code == 400 and "create it first" in r.json()["detail"]
     # researchers cannot choose codes by hand, even in their own lab book
     anna = _as(api, people["anna"])
     _new(anna)
-    r = anna.post(E, {"code": "ARO-050"}, format="json")
+    r = anna.post(E, {"code": "ARO-50"}, format="json")
     assert r.status_code == 403
     assert nb.prefix == "TST"
 
@@ -239,15 +239,15 @@ def test_a_draft_leaving_draft_takes_the_next_number(api, people):
 def test_deleting_a_draft_moves_the_later_drafts_down(api, people):
     anna = _as(api, people["anna"])
     first, second, third, fourth = (_new(anna, title=f"Exp {n}") for n in range(1, 5))
-    assert [first["code"], fourth["code"]] == ["ARO-001", "ARO-004"]
+    assert [first["code"], fourth["code"]] == ["ARO-1", "ARO-4"]
     assert _patch(anna, second, status="in_progress").status_code == 200
-    assert _code(anna, second) == "ARO-001" and _code(anna, first) == "ARO-002"
+    assert _code(anna, second) == "ARO-1" and _code(anna, first) == "ARO-2"
     assert api.delete(f"{E}{first['id']}/draft/").status_code == 204
     assert api.get(f"{E}{first['id']}/").status_code == 404
-    assert [_code(anna, e) for e in (second, third, fourth)] == ["ARO-001", "ARO-002", "ARO-003"]
-    assert _new(anna)["code"] == "ARO-004"
+    assert [_code(anna, e) for e in (second, third, fourth)] == ["ARO-1", "ARO-2", "ARO-3"]
+    assert _new(anna)["code"] == "ARO-4"
     trace = ElnEvent.objects.get(action="deleted")
-    assert trace.changes["codice"] == "ARO-002" and trace.changes["quaderno"] == "ARO"
+    assert trace.changes["codice"] == "ARO-2" and trace.changes["quaderno"] == "ARO"
     # only drafts, and only by who may edit them
     r = api.delete(f"{E}{second['id']}/draft/")
     assert r.status_code == 409 and "only a draft can be deleted" in r.json()["detail"]
@@ -333,7 +333,7 @@ def test_visibility_and_edit_rights(api, people):
     assert anna_view["can_edit"] is False and anna_view["can_sign"] is False
     # anyone who sees it may duplicate it: the copy is theirs, in their lab book
     dup = _as(api, people["anna"]).post(f"{E}{sara_exp['id']}/duplicate/").json()
-    assert dup["created_by_name"] == "Anna Rossi" and dup["code"] == "ARO-001"
+    assert dup["created_by_name"] == "Anna Rossi" and dup["code"] == "ARO-1"
     assert _as(api, people["out"]).post(f"{E}{sara_exp['id']}/duplicate/").status_code == 404
 
 
@@ -351,7 +351,7 @@ def test_writing_in_other_peoples_lab_books(api, people):
         _as(api, people["pi"])
         .get(f"/api/notebooks/{code}/next-code/")
         .json()["code"]
-        .endswith("-003")
+        .endswith("-3")
     )
     r = _as(api, people["out"]).get(f"/api/notebooks/{code}/next-code/")
     assert r.status_code == 403

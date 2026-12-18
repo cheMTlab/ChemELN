@@ -21,7 +21,7 @@ def test_nothing_is_needed(api, chemist, group):
     assert res.status_code == 201, res.json()
     e = res.json()
     assert e["title"] == "" and e["kind"] == "synthesis" and e["status"] == "draft"
-    assert e["code"] == "CH-001" and e["notebook_code"] == "CH"  # the personal lab book
+    assert e["code"] == "CH-1" and e["notebook_code"] == "CH"  # the personal lab book
     res = api.patch(f"/api/experiments/{e['id']}/", {"title": "Ester"}, format="json")
     assert res.json()["title"] == "Ester"
 
@@ -82,9 +82,9 @@ def test_only_drafts_of_your_own_are_deleted(api, chemist, group, make_user):
         return api.get(f"/api/experiments/{e['id']}/").json()["code"]
 
     # started first, it took the first number; the drafts moved up
-    assert (code(done), code(a), code(b)) == ("CH-001", "CH-002", "CH-003")
+    assert (code(done), code(a), code(b)) == ("CH-1", "CH-2", "CH-3")
     assert api.delete(f"/api/experiments/{a['id']}/draft/").status_code == 204
     assert api.get(f"/api/experiments/{a['id']}/").status_code == 404
-    assert (code(done), code(b)) == ("CH-001", "CH-002")
+    assert (code(done), code(b)) == ("CH-1", "CH-2")
     api.force_authenticate(make_user("other@example.org"))
     assert api.delete(f"/api/experiments/{b['id']}/draft/").status_code in (403, 404)
