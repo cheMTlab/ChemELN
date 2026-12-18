@@ -20,6 +20,7 @@ import {
 } from './api'
 import { useDraftDeleted, useElnAuth } from './context'
 import { downloadPdf } from '../print/pdf'
+import { SELECTIONS, selectionIds } from '../SelectMenu'
 import { PRINT_MAX, printUrl } from './ExperimentsPrint'
 import Modal from './Modal'
 
@@ -32,6 +33,21 @@ export function resultsText(exp: Pick<ExperimentSummary, 'yield_percent' | 'outc
 }
 
 const signedTitle = (exp: ExperimentSummary) => (exp.signed_by_name ? `Signed by ${exp.signed_by_name}` : 'Signed')
+const SHOW_ALL_KEY = 'ct-eln-show-all'
+
+/** Every experiment of a scope, a page of 1000 at a time (Show all) */
+async function loadAll(filters: Parameters<typeof searchExperiments>[0], signal: AbortSignal) {
+  const items: ExperimentSummary[] = []
+  let total = 0
+  for (let p = 1; p <= 50; p += 1) {
+    const result = await searchExperiments({ ...filters, page: p, pageSize: 1000, board: true, sort: 'code' }, { signal })
+    total = result.total
+    items.push(...result.items)
+    if (result.items.length < 1000 || items.length >= total) break
+  }
+  return { items, total }
+}
+
 const isDraft = (exp: ExperimentSummary) => exp.status === 'draft' && !exp.signed
 
 // One experiment as a card: reaction scheme on the left, code, status and fields on the right; under the fields
@@ -69,7 +85,7 @@ function ExperimentCard({ exp, selected, onSelect, busy, onDuplicate, onTrash, o
           {exp.exploratory && (
             <span className="badge badge-exploratory" title="Test reactions for an idea, not in a project yet">Exploratory</span>
           )}
-          {exp.signed && <span className="badge badge-signed" title={signedTitle(exp)}>✓ Signed</span>}
+          {exp.signed && <span className="badge badge-signed" title={signedTitle(exp)}>Signed</span>}
           {exp.is_final && <span className="badge badge-final">Final</span>}
         </div>
         {exp.title && <p className="eln-card-title">{exp.title}</p>}
@@ -491,6 +507,25 @@ export default function ElnDashboard({ scope = MY_EXPERIMENTS, title = null, not
   const [printOpen, setPrintOpen] = useState(false)
   const printRef = useClosingMenu(printOpen, setPrintOpen)
   const [pdfBusy, setPdfBusy] = useState(false)
+  const [selectOpen, setSelectOpen] = useState(false)
+  const selectRef = useClosingMenu(selectOpen, setSelectOpen)
+  // Show all: every experiment of the scope at once (so the selections reach all of them), remembered
+  const [showAll, setShowAll] = useState(() => {
+    try {
+      return localStorage.getItem(SHOW_ALL_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  function toggleShowAll(on: boolean) {
+    setShowAll(on)
+    setPage(1)
+    try {
+      localStorage.setItem(SHOW_ALL_KEY, on ? '1' : '0')
+    } catch {
+      // private mode: the choice lasts for this page only
+    }
+  }
   const { can, user, role } = useElnAuth()
   const size = elnSettingsOf({ eln_settings: user?.preferences?.eln_settings as Record<string, number> | undefined }).dashboard_size
   const navigate = useNavigate()
@@ -500,9 +535,10 @@ export default function ElnDashboard({ scope = MY_EXPERIMENTS, title = null, not
     const controller = new AbortController()
     setLoading(true)
     setError(null)
-    searchExperiments({ ...filters, page, pageSize: size, board: true, sort: 'code' }, { signal: controller.signal })
+    const load = showAll ? loadAll(filters, controller.signal) : searchExperiments({ ...filters, page, pageSize: size, board: true, sort: 'code' }, { signal: controller.signal })
+    load
       .then((result) => {
-        setItems((prev) => (page === 1 ? result.items : [...prev, ...result.items.filter((exp) => !prev.some((p) => p.id === exp.id))]))
+        setItems((prev) => (showAll || page === 1 ? result.items : [...prev, ...result.items.filter((exp) => !prev.some((p) => p.id === exp.id))]))
         setTotal(result.total)
         setLoading(false)
       })
@@ -512,7 +548,7 @@ export default function ElnDashboard({ scope = MY_EXPERIMENTS, title = null, not
         setError(err?.status ? `Could not load experiments: ${messageOf(err)}` : 'Could not load experiments. Is the backend running?')
       })
     return () => controller.abort()
-  }, [page, filterKey, size, reloadKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [page, filterKey, size, reloadKey, showAll]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const heading = title ?? (notebook || 'My experiments')
   const groups = notebook || items.length > 0 ? [{ key: heading, title: heading, items }] : []
@@ -529,6 +565,8 @@ export default function ElnDashboard({ scope = MY_EXPERIMENTS, title = null, not
       .finally(() => setPdfBusy(false))
   }
   const allChosen = items.length > 0 && chosen.length === items.length
+  const isMine = (exp: ExperimentSummary) => !!user?.id && exp.owner === String(user.id)
+  const compareIds = oldestFirst(chosen)
   const exportList = chosen.length ? chosen : items // Export: the selection, else everything shown
 
   function select(id: string, on: boolean) {
@@ -637,7 +675,38 @@ export default function ElnDashboard({ scope = MY_EXPERIMENTS, title = null, not
                 onClick={() => setSelected(new Set())}>
                 Deselect All
               </button>
+              <div className="rich-menu-anchor" ref={selectRef}>
+                <button type="button" className="btn-secondary" aria-haspopup="true" aria-expanded={selectOpen}
+                  onClick={() => setSelectOpen(!selectOpen)}
+                  title={showAll || items.length >= total ? 'Tick the experiments that are…' : `Acts on the ${items.length} shown: switch on Show all to reach all ${total}`}>
+                  Select ▾
+                </button>
+                {selectOpen && (
+                  <div className="rich-menu" role="menu" aria-label="Tick the experiments shown that are">
+                    {SELECTIONS.map((sel) => {
+                      const ids = selectionIds(items, sel.id, isMine)
+                      return (
+                        <button key={sel.id} type="button" role="menuitem" className="rich-menu-item eln-select-item" disabled={!ids.length}
+                          onClick={() => { setSelectOpen(false); setSelected(new Set(ids)) }}>
+                          {sel.dot ? <span className={`badge badge-status-${sel.dot} eln-select-dot`} aria-hidden="true" /> : null}
+                          <span>{sel.label}</span>
+                          <span className="muted eln-select-count">{ids.length}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+              <label className="checkbox-row eln-show-all" title="Load every experiment here at once, so Select reaches all of them">
+                <input type="checkbox" checked={showAll} onChange={(e) => toggleShowAll(e.target.checked)} />
+                Show all
+              </label>
               {chosen.length > 0 && <span className="muted">{chosen.length} selected</span>}
+              <button type="button" className="btn-secondary" disabled={chosen.length < 2 || chosen.length > 6}
+                title={chosen.length < 2 || chosen.length > 6 ? 'Select 2 to 6 experiments to compare them side by side' : 'Compare the selected side by side'}
+                onClick={() => navigate(`/eln/compare?ids=${compareIds.join(',')}`)}>
+                Compare
+              </button>
               {can('edit_eln') && (
                 <div className="rich-menu-anchor" ref={assignRef}>
                   <button type="button" className="btn-secondary" disabled={!chosen.length} aria-haspopup="true"
@@ -747,7 +816,7 @@ export default function ElnDashboard({ scope = MY_EXPERIMENTS, title = null, not
         </p>
       )}
       {loading && <p className="status">Loading…</p>}
-      {!loading && items.length < total && (
+      {!loading && !showAll && items.length < total && (
         <button type="button" className="btn-secondary" onClick={() => setPage(page + 1)}>
           Show more ({total - items.length} left)
         </button>

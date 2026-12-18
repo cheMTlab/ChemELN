@@ -5,6 +5,7 @@ import type { ExperimentSummary } from '../../api/modules'
 type Row = Pick<ExperimentSummary, 'id' | 'status' | 'outcome' | 'signed' | 'signed_at' | 'is_locked'> & { rating?: number | null }
 
 export const SELECTIONS: { id: string; label: string; test: (e: Row, mine: boolean) => boolean; dot?: string }[] = [
+  { id: 'all', label: 'Everything shown', test: () => true },
   { id: 'draft', label: 'Drafts', test: (e) => e.status === 'draft', dot: 'draft' },
   { id: 'in_progress', label: 'In progress', test: (e) => e.status === 'in_progress', dot: 'in_progress' },
   { id: 'finished', label: 'Finished (completed or discarded)', test: (e) => e.status === 'completed' || e.status === 'discarded' },
@@ -12,8 +13,10 @@ export const SELECTIONS: { id: string; label: string; test: (e: Row, mine: boole
   { id: 'discarded', label: 'Discarded', test: (e) => e.status === 'discarded', dot: 'discarded' },
   { id: 'failed', label: 'Did not work', test: (e) => e.outcome === 'failed' },
   { id: 'signed', label: 'Signed', test: (e) => !!(e.signed || e.signed_at) },
+  { id: 'not-signed', label: 'Not signed', test: (e) => !(e.signed || e.signed_at) },
   { id: 'to-sign', label: 'To sign (finished, not signed)', test: (e) => (e.status === 'completed' || e.status === 'discarded') && !(e.signed || e.signed_at) },
-  { id: 'starred', label: 'Rated (any outcome rating)', test: (e) => !!e.rating },
+  { id: 'starred', label: 'Starred (any outcome rating)', test: (e) => !!e.rating },
+  { id: 'rated-4', label: 'Rated ★★★★ or better', test: (e) => (e.rating ?? 0) >= 4 },
   { id: 'mine', label: 'Mine', test: (_e, mine) => mine },
   { id: 'my-drafts', label: 'My drafts (can be deleted)', test: (e, mine) => mine && e.status === 'draft' && !e.is_locked },
 ]

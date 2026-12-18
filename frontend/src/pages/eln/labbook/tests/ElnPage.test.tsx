@@ -96,7 +96,7 @@ test('shows the experiments with their status label and the signature apart', as
   expect(screen.getByText('ABS', { selector: '.badge' })).toBeInTheDocument()
   expect(screen.getByText('1 experiment found')).toBeInTheDocument()
   expect(screen.getByText('Completed', { selector: '.badge' })).toBeInTheDocument()
-  expect(screen.getByText('✓ Signed')).toHaveAttribute('title', 'Signed by Michele Mancinelli')
+  expect(screen.getByText('Signed')).toHaveAttribute('title', 'Signed by Michele Mancinelli')
   expect(screen.getByText('18 Nov 2024')).toBeInTheDocument()
   expect(screen.getByTitle('4 attachments')).toBeInTheDocument()
   expect(screen.queryByText('completed')).toBeNull()
@@ -346,7 +346,7 @@ test("the dashboard shows the user's own latest experiments as cards, each with 
   expect(within(mine).getByText('Oxidation')).toBeInTheDocument()
   expect(within(mine).getByText('Draft', { selector: '.badge' })).toBeInTheDocument()
   expect(within(mine).getByText('Completed', { selector: '.badge' })).toBeInTheDocument()
-  expect(within(mine).getByText('✓ Signed')).toBeInTheDocument()
+  expect(within(mine).getByText('Signed')).toBeInTheDocument()
   expect(within(mine).getByText('No scheme')).toBeInTheDocument()
   expect(within(mine).getByText('86.5 % · 92 % ee')).toBeInTheDocument()
   expect(within(mine).getByText('27 Nov 2026')).toBeInTheDocument()
@@ -426,8 +426,7 @@ test('dashboard: Search, Export and the selection controls share one action bar,
   mockBackend()
   renderPage('/eln')
   const bar = await screen.findByRole('toolbar', { name: 'Experiment actions' })
-  expect(within(bar).queryByRole('button', { name: /Select ▾/ })).toBeNull()
-  for (const name of ['Select All', 'Deselect All', 'Print / PDF ▾']) {
+  for (const name of ['Select All', 'Deselect All', 'Select ▾', 'Compare', 'Print / PDF ▾']) {
     expect(await within(bar).findByRole('button', { name })).toHaveClass('btn-secondary')
   }
   expect(within(bar).getByRole('button', { name: 'Delete ▾' })).toHaveClass('btn-danger')
@@ -439,6 +438,12 @@ test('dashboard: Search, Export and the selection controls share one action bar,
   fireEvent.click(within(bar).getByRole('button', { name: 'Select All' }))
   expect(within(bar).getByRole('button', { name: 'Select All' })).toBeDisabled()
   expect(within(bar).getByRole('button', { name: 'Export' })).not.toBeDisabled()
+  expect(within(bar).getByText('1 selected')).toBeInTheDocument()
+  expect(within(bar).getByRole('button', { name: 'Compare' })).toBeDisabled() // 2 to 6
+  // Select ▾ ticks by what the experiments are, with how many each choice ticks
+  fireEvent.click(within(bar).getByRole('button', { name: 'Deselect All' }))
+  fireEvent.click(within(bar).getByRole('button', { name: 'Select ▾' }))
+  fireEvent.click(within(bar).getByRole('menuitem', { name: /Everything shown/ }))
   expect(within(bar).getByText('1 selected')).toBeInTheDocument()
 })
 

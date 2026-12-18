@@ -395,7 +395,7 @@ function ExperimentList() {
                             <span className={`badge badge-status-${exp.status}`}>{statusLabel(exp.status)}</span>
                             {exp.signed && (
                               <span className="badge badge-signed" title={exp.signed_by_name ? `Signed by ${exp.signed_by_name}` : 'Signed'}>
-                                ✓ Signed
+                                Signed
                               </span>
                             )}
                           </td>

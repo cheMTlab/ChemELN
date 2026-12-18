@@ -125,7 +125,7 @@ export default function PathwayPage() {
                 <article key={exp.id} className={String(exp.id) === String(id) ? 'pathway-card current' : 'pathway-card'} aria-label={exp.code}>
                   <Link to={`/eln/${exp.id}`} className="pathway-card-code">{exp.code}</Link>
                   <span className={`badge badge-status-${exp.status}`}>{statusLabel(exp.status)}</span>
-                  {exp.signed && <span className="badge badge-signed">✓ Signed</span>}
+                  {exp.signed && <span className="badge badge-signed">Signed</span>}
                   {exp.title && <p className="pathway-card-title">{exp.title}</p>}
                   <div className="pathway-card-scheme">
                     {scheme ? <img src={scheme} alt={`Scheme of ${exp.code}`} loading="lazy" /> : <span className="muted">No scheme</span>}

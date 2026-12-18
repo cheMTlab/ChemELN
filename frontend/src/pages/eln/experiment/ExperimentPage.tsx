@@ -838,7 +838,7 @@ export default function ExperimentPage() {
                   </select>
                 </label>
               )}
-              {exp.signed && <span className="badge badge-signed">✓ Signed</span>}
+              {exp.signed && <span className="badge badge-signed">Signed</span>}
               {trashed && <span className="badge badge-trash">In trash</span>}
             </div>
             {!touchView && (

@@ -87,6 +87,44 @@
 .badge-status-completed { background: #e6f7ec !important; color: #1b7a3a !important; }
 .badge-status-discarded { background: #fdecec !important; color: #b42318 !important; }
 .badge-signed { background: #e3f6f3 !important; color: #0b7a6c !important; }
+/* Status dots: draft grey, in progress blue, completed green, discarded red; signed green with a tick */
+.badge-status-draft,
+.badge-status-in_progress,
+.badge-status-completed,
+.badge-status-discarded,
+.badge-signed {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.badge-status-draft::before,
+.badge-status-in_progress::before,
+.badge-status-completed::before,
+.badge-status-discarded::before,
+.badge-signed::before {
+  content: '';
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8e8e93;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.badge-status-in_progress::before { background: #0a84ff; }
+.badge-status-completed::before { background: #30a14e; }
+.badge-status-discarded::before { background: #e5484d; }
+.badge-signed::before {
+  content: '✓';
+  width: 11px;
+  height: 11px;
+  background: #30a14e;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 11px;
+  text-align: center;
+}
 .badge-final { background: #fff4d6 !important; color: #8a5a00 !important; }
 .badge-info { background: #eef2ff !important; color: #4338ca !important; }
 .badge-archived { background: #ececf0 !important; color: #6e6e73 !important; }
@@ -427,3 +465,25 @@
 .project-field select { font: inherit; padding: 2px 6px; border-radius: 6px; border: 1px solid #d2d2d7; background: #fff; max-width: 260px; }
 .project-field .checkbox-inline { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #6e6e73; white-space: nowrap; }
 .project-field .checkbox-inline input { width: auto; margin: 0; }
+
+/* Select ▾ of the dashboard: a dot, the label and how many it ticks */
+.eln-select-item {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+}
+.eln-select-item .eln-select-count {
+  margin-left: auto;
+  padding-left: 16px;
+}
+.badge.eln-select-dot {
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+}
+.eln-show-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
