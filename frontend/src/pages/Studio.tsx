@@ -28,7 +28,8 @@ import './studio/studio.css'
 import { api, errorText, post } from '../api/client'
 import type { ScanResult, StudioResult } from '../api/modules'
 import { createEditor, registerDefaultEditors, type StructureEditor } from '../chem/editor'
-import { attachChemPaste, PICTURE_HINT, readClipboard } from '../chem/paste'
+import MetalPanel from '../components/MetalPanel'
+import { addToDrawing, attachChemPaste, PICTURE_HINT, readClipboard } from '../chem/paste'
 import { useApp } from '../components/context'
 import { fmt, notifyError, notifyOk } from '../components/pickers'
 import RotationBarrier from './studio/RotationBarrier'
@@ -147,7 +148,21 @@ export default function Studio() {
   // Ctrl/Cmd+V from ChemDraw (CDXML, molfile, SMILES, CAS…) straight into the editor
   useEffect(() => {
     if (!host || !editorReady) return
-    return attachChemPaste(host, (text) => { setInput(''); analyseNew(text) }, () => notifyError(new Error(PICTURE_HINT)))
+    // the pasted structure joins the drawing (never replaces it), then the whole drawing is analysed
+    return attachChemPaste(
+      host,
+      async (text) => {
+        setInput('')
+        try {
+          const r = await post<StudioResult>('/api/chem/studio/', { structure: text, outputs: ['ids'] })
+          if (editor.current && r.molecules[0]) analyseNew(await addToDrawing(editor.current, r.molecules[0].molfile))
+          else analyseNew(text)
+        } catch (e) {
+          notifyError(e)
+        }
+      },
+      () => notifyError(new Error(PICTURE_HINT)),
+    )
   }, [host, editorReady]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function fromEditor() {
@@ -283,6 +298,8 @@ export default function Studio() {
                     <Badge color={result!.multiplicity > 1 ? 'grape' : 'gray'}>mult. {result!.multiplicity}</Badge>
                   </Group>
                 </Group>
+                {m.species && <Text size="sm" mb={4}>{m.species.display}{m.species.is_salt ? ' (one species)' : ''}</Text>}
+                {m.species?.warning && <Alert color="orange" p="xs" mb={6}>{m.species.warning}</Alert>}
                 {result?.resolved && <Text size="xs" mb={6}>From <b>{result.resolved.cas || result.resolved.name}</b>: {result.resolved.name} ({result.resolved.source})</Text>}
                 <Copyable label="SMILES" value={m.smiles} />
                 <Copyable label="Isomeric SMILES" value={m.isomeric_smiles} />
@@ -297,6 +314,14 @@ export default function Studio() {
                     </Box>
                   ))}
                 </SimpleGrid>
+                <MetalPanel
+                  molecule={m}
+                  onChange={async (molfile) => {
+                    try { await editor.current?.setMolfile(molfile) } catch { /* the analysis still updates */ }
+                    analyseNew(molfile)
+                  }}
+                />
+                {result?.geometry?.metal_check && result.geometry.metal_check !== 'ok' && <Alert color="orange" p="xs" mt="xs">3D check: {result.geometry.metal_check}</Alert>}
                 {result!.molecules.length > 1 && <Text size="xs" c="dimmed" mt="xs">{result!.molecules.length} molecules found; outputs use the first.</Text>}
                 {result?.geometry && <Text size="xs" c="dimmed" mt="xs">{result.imported_xyz ? `3D: your XYZ coordinates, as given (${result.geometry.atoms} atoms). Bonds were worked out from the distances; check the drawing.` : `3D: ${result.geometry.method}, lowest of ${result.geometry.conformers} conformers (${result.geometry.atoms} atoms). A starting point: optimise before production runs.`}</Text>}
               </Card>

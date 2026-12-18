@@ -10,6 +10,8 @@ export interface StructureEditor {
   /** MDL Molfile (V2000/V3000) of the current drawing. */
   getMolfile(): Promise<string>
   setMolfile(molfile: string): Promise<void>
+  /** Add a structure (molfile) to the drawing, next to what is there (a paste) */
+  addMolfile?(molfile: string): Promise<void>
   getSmiles(): Promise<string>
   /** Reaction drawing as RXN, for the ELN (M3). */
   getRxn?(): Promise<string>

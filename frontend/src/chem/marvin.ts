@@ -10,6 +10,7 @@ import type { EditorFactory } from './editor'
 interface MarvinSketcher {
   exportStructure(format: string): Promise<string>
   importStructure(format: string, data: string): Promise<void>
+  pasteStructure(format: string, data: string): Promise<void>
 }
 
 interface MarvinWindow extends Window {
@@ -45,6 +46,7 @@ export const createMarvin: EditorFactory = (container) =>
         resolve({
           getMolfile: () => sketcher.exportStructure('mol'),
           setMolfile: (molfile) => sketcher.importStructure('mol', molfile),
+          addMolfile: (molfile) => sketcher.pasteStructure('mol', molfile),
           getSmiles: () => sketcher.exportStructure('smiles'),
           getRxn: () => sketcher.exportStructure('rxn'),
           destroy: () => iframe.remove(),

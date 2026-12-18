@@ -68,6 +68,7 @@ export const createKetcher: EditorFactory = async (container) => {
           resolve({
             getMolfile: () => ketcher.getMolfile().then(unquote),
             setMolfile: (molfile) => ketcher.setMolecule(unquote(molfile)),
+            addMolfile: (molfile) => ketcher.addFragment(unquote(molfile)),
             getSmiles: () => ketcher.getSmiles().then(unquote),
             getRxn: () => ketcher.getRxn().then(unquote),
             getKet: () => ketcher.getKet().then(unquote),

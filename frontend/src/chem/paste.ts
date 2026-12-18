@@ -12,9 +12,16 @@ const TEXT_TYPES = ['chemical/x-cdxml', 'text/xml', 'chemical/x-mdl-molfile', 'c
 
 export type PasteResult = { kind: 'text'; text: string } | { kind: 'picture'; types: string[] } | null
 
+/** Ketcher's own copy (KET JSON): Ketcher pastes it itself, next to what is drawn. */
+export function isKetcherCopy(dt: DataTransfer): boolean {
+  if (dt.getData('chemical/x-indigo-ket')) return true
+  const plain = dt.getData('text/plain').trim()
+  return plain.startsWith('{') && plain.includes('"root"')
+}
+
 /** What a paste carries, best structure format first. */
 export function readClipboard(dt: DataTransfer | null): PasteResult {
-  if (!dt) return null
+  if (!dt || isKetcherCopy(dt)) return null
   for (const t of TEXT_TYPES) {
     const v = dt.getData(t)
     if (v && v.trim()) return { kind: 'text', text: v }
@@ -30,6 +37,30 @@ export function readClipboard(dt: DataTransfer | null): PasteResult {
 
 export const PICTURE_HINT =
   'ChemDraw put only a picture on the clipboard. In ChemDraw use Edit → Copy As → MOL Text (or CDXML Text, or SMILES), then paste again.'
+
+/** Number of atoms in a molfile (V2000 or V3000); 0 for an empty or unreadable one. */
+export function molfileAtoms(molfile: string): number {
+  const v3 = molfile.match(/M {2}V30 COUNTS (\d+)/)
+  if (v3) return Number(v3[1])
+  const counts = molfile.replace(/\r/g, '').split('\n')[3] ?? ''
+  const n = Number(counts.slice(0, 3))
+  return Number.isFinite(n) ? n : 0
+}
+
+/** Minimal editor surface for pasting (see StructureEditor). */
+type PasteTarget = { getMolfile(): Promise<string>; setMolfile(m: string): Promise<void>; addMolfile?(m: string): Promise<void> }
+
+/**
+ * Put a pasted structure (already converted to a molfile) into the editor *next to* what is
+ * drawn, never in place of it; an empty drawing simply gets it. Returns the whole drawing.
+ */
+export async function addToDrawing(editor: PasteTarget, molfile: string): Promise<string> {
+  const before = await editor.getMolfile().catch(() => '')
+  const empty = molfileAtoms(before) === 0
+  if (editor.addMolfile && !empty) await editor.addMolfile(molfile)
+  else await editor.setMolfile(molfile)
+  return editor.getMolfile()
+}
 
 /**
  * Take over pastes while `host` (the editor's container) is active.
