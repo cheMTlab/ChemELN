@@ -136,7 +136,7 @@ def test_the_product_of_a_squeezed_scan_is_the_bond_minimum(api, make_user, monk
     r = api.post(
         "/api/chem/ts-finder/",
         {"complex_xyz": xyz(-3.7), "approach": "bond", "atoms": [5, 0], "scan_start": 3.7,
-         "scan_end": 1.4, "steps": 20, "multiplicity": 1},
+         "scan_end": 1.4, "steps": 20, "multiplicity": 1, "charge": -1},
         format="json",
     )  # fmt: skip
     fid = r.json()["finder"]

@@ -147,7 +147,7 @@ def test_a_crossing_search_runs_t1_then_the_mecp_then_s0(api, make_user, monkeyp
 
 def test_the_crossing_from_a_triplet_product_joins_its_profile(api, make_user, monkeypatch):
     api.force_authenticate(make_user())
-    fid, scan = start(api, monkeypatch, depth="quick", multiplicity=3, charge=0)
+    fid, scan = start(api, monkeypatch, depth="quick", multiplicity=3)
     finish_scan(scan)
     finish_ends(fid)
     ts = ComputeJob.objects.get(options__finder=fid, options__role="ts")

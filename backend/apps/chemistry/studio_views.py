@@ -440,7 +440,8 @@ def start_reaction_profile(request):
     if any(not 0 <= i < n for i in d["bond"] + d["bond2"]):
         raise ValidationError({"bond": "Atoms outside the complex."})
     q = d["a_charge"] + d["b_charge"]
-    unpaired = (d["a_multiplicity"] - 1) + (d["b_multiplicity"] - 1)
+    from . import spin
+
     base = {
         "method": d["method"],
         "solvent": d["solvent"] or None,
@@ -453,7 +454,9 @@ def start_reaction_profile(request):
         "scan_end": d["d_end"],
         "scan_steps": d["steps"],
         "charge": q,
-        "multiplicity": (unpaired % 2) + 1,  # radicals pair up as the bond forms
+        # the lowest total spin the two allow: two radicals pair up as the bond forms, a
+        # triplet meeting a closed-shell molecule stays a triplet
+        "multiplicity": spin.lowest_multiplicity([d["a_multiplicity"], d["b_multiplicity"]]),
         "independent": True,
     }
     if len(d["bond2"]) == 2:
@@ -2158,6 +2161,18 @@ def start_finder(request):
             raise ValidationError(
                 {"state": "S1 searches start from one molecule or complex, not two reactants."}
             )
+    # spin is conserved: molecules that meet keep at least the lowest total spin they allow (a
+    # triplet partner keeps the search on the triplet surface); the electron count fits too
+    from . import spin
+
+    partner_mults = [
+        int(r.get("multiplicity", 1)) for r in d["reactants"] if str(r.get("xyz", "")).strip()
+    ]
+    # (a singlet after an intersystem crossing comes with smeared occupations, etemp: deliberate)
+    why = spin.below_conserved(partner_mults, d["multiplicity"]) if len(partner_mults) > 1 else ""
+    if why and not (d.get("etemp") or 0) > 300:
+        raise ValidationError({"multiplicity": why})
+    _check_parity(xyz, d["charge"], d["multiplicity"])
     held_atoms = [i for p in d["hold_bonds"] + d["keep_bonds"] for i in p]
     if approach == "mecp":
         return _start_mecp_search(request, d, xyz, n, held_atoms)
