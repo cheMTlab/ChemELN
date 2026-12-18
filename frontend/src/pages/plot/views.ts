@@ -60,6 +60,7 @@ export type ViewOpts = {
   fitFrom?: number | ''
   fitTo?: number | ''
   irf?: string
+  decayLinear?: boolean
   // the analyses
   source?: string
   svMode?: 'ratio' | 'intensity' | 'lifetime' | 'spectra'
@@ -267,7 +268,7 @@ export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style
         if (fit.chi2red > 1.3) notes.push(`${p.s.name}: χ²ᵣ = ${fit.chi2red.toFixed(2)}: the model misses part of the decay; try one more exponential or a reconvolution fit.`)
       }
       const d0 = decays[0].d
-      return { spec: { ...base, traces, residuals, residualLabel: 'Res.', logY: o.logY !== false, xLabel: ax(d0.xLabel, d0.xUnit), yLabel: ax(d0.yLabel || 'Counts', d0.yUnit) }, params, tables, notes, data }
+      return { spec: { ...base, traces, residuals, residualLabel: 'Res.', logY: !o.decayLinear, xLabel: ax(d0.xLabel, d0.xUnit), yLabel: ax(d0.yLabel || 'Counts', d0.yUnit) }, params, tables, notes, data }
     }
 
     case 'sv': {

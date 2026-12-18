@@ -71,7 +71,7 @@ const axis = (label: string, unit: string) => (unit ? `${label} (${unit})` : lab
 export function seriesCsv(list: { name: string; d: Processed }[]): string {
   const rows: unknown[][] = [list.flatMap((s) => [s.name, '']), list.flatMap((s) => [axis(s.d.xLabel, s.d.xUnit), axis(s.d.yLabel, s.d.yUnit)])]
   const n = Math.max(0, ...list.map((s) => s.d.x.length))
-  for (let i = 0; i < n; i++) rows.push(list.flatMap((s) => (i < s.d.x.length ? [s.d.x[i], s.d.y[i]] : ['', ''])))
+  for (let i = 0; i < n; i++) rows.push(list.flatMap((s): (number | string)[] => (i < s.d.x.length ? [s.d.x[i], s.d.y[i]] : ['', ''])))
   return toCsv(rows)
 }
 

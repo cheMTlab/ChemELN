@@ -30,6 +30,7 @@ import {
   IconTool,
   IconUsers,
   IconWorld,
+  IconChartLine,
 } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
@@ -126,6 +127,7 @@ export const SECTIONS: Section[] = [
     home: '/studio',
     pages: [
       { to: '/studio', label: 'Comp-chem studio', icon: ic(IconAtom2), hint: 'xtb, CREST and ORCA calculations, spectra and transition states.', show: 'research' },
+      { to: '/plot', label: 'Plot', icon: ic(IconChartLine), hint: 'Spectra, chromatograms, decays and titrations: overlay, process, fit and export figures.' },
       { to: '/search', label: 'Structure search', icon: ic(IconHexagons), hint: 'Draw a structure and find it in the stock and the lab books.' },
       { to: '/viewer', label: '3D viewer', icon: ic(IconCube), hint: 'Look at a structure in 3D.' },
       { to: '/tools', label: 'Lab tools', icon: ic(IconTool), hint: 'Molar amounts, dilutions, unit conversions and more.' },

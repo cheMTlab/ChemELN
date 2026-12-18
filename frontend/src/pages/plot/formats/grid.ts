@@ -13,7 +13,7 @@ export function decodeText(buf: ArrayBuffer): string {
   for (let i = 1; i < sample.length; i += 2) if (sample[i] === 0) zeros++
   if (sample.length > 10 && zeros > sample.length / 4) return new TextDecoder('utf-16le').decode(b)
   const utf8 = new TextDecoder('utf-8').decode(b)
-  return utf8.includes('�') ? new TextDecoder('windows-1252').decode(b) : utf8.replace(/^﻿/, '')
+  return utf8.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(b) : utf8.replace(/^\uFEFF/, '')
 }
 
 const NUM = /^[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?$/
