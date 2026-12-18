@@ -1,14 +1,14 @@
 /** What each role sees first (docs/project-organizer.md §1): the PI an overview of every open
- * project; PostDocs and PhDs their day, projects, ideas and characterisation queue; students
- * a simple view of their day, tasks and training. */
-import { Anchor, Badge, Box, Button, Card, Checkbox, Group, Modal, Progress, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+ * project; PostDocs and PhDs their day, projects and ideas; students a simple view of their
+ * day and tasks. */
+import { Anchor, Badge, Box, Button, Card, Group, Modal, Progress, SimpleGrid, Stack, Text } from '@mantine/core'
 import { LineChart } from '@mantine/charts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, post } from '../../api/client'
-import type { CharRequest, Idea, OrganizerProject, Schemas, Task } from '../../api/generated'
+import type { Idea, OrganizerProject, Schemas, Task } from '../../api/generated'
 import type { Page } from '../../api/types'
 import { isStudentOnly, useApp } from '../../components/context'
 import { copyRich } from '../eln/Characterisation'
@@ -17,7 +17,6 @@ import { TodayWidget } from './DailyWork'
 import { HEALTH_COLOR } from './progress'
 
 type Pending = { id: string; code: string; title: string; owner: string; project: string; project_name: string }
-type TrainingStatus = Schemas['TrainingStatus']
 
 /** The kind of home: 'pi' if PI anywhere, 'student' if only a student, else 'researcher'. */
 export function homeKind(me: ReturnType<typeof useApp>['me']): 'pi' | 'student' | 'researcher' | null {
@@ -103,7 +102,6 @@ function PiHome() {
 function ResearcherHome() {
   const list = useQuery({ queryKey: ['organizer-projects', 'mine'], queryFn: () => api<Page<OrganizerProject>>('/api/organizer/projects/?mine=1&status=active&page_size=50') })
   const ideas = useQuery({ queryKey: ['ideas', 'to_me', 'open'], queryFn: () => api<Page<Idea>>('/api/organizer/ideas/?box=to_me&status=proposed,discussing&page_size=1') })
-  const queue = useQuery({ queryKey: ['char-requests', 'me', 'count'], queryFn: () => api<Page<CharRequest>>('/api/organizer/char-requests/?assignee=me&status=open,in_progress,file_received&page_size=1') })
   return (
     <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
       <TodayWidget />
@@ -113,7 +111,6 @@ function ResearcherHome() {
             <Text fw={600}>My projects</Text>
             <Group gap="md">
               <Anchor component={Link} to="/projects/ideas" size="sm">Ideas{ideas.data?.count ? ` (${ideas.data.count} for me)` : ''}</Anchor>
-              <Anchor component={Link} to="/projects/characterisation" size="sm">Characterisation{queue.data?.count ? ` (${queue.data.count})` : ''}</Anchor>
             </Group>
           </Group>
           <Stack gap={6}>
@@ -149,52 +146,10 @@ function StudentHome() {
           </Stack>
         </Card>
       </Stack>
-      <TrainingCard />
     </SimpleGrid>
   )
 }
 
-/** My training and safety checklist (students; others where the PI asked for it). */
-export function TrainingCard() {
-  const qc = useQueryClient()
-  const list = useQuery({ queryKey: ['training', 'mine'], queryFn: () => api<TrainingStatus[]>('/api/organizer/training/mine/') })
-  const tick = useMutation({
-    mutationFn: ({ id, done }: { id: string; done: boolean }) => post(`/api/organizer/training/${id}/done/`, { done }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['training'] }),
-    onError: notifyError,
-  })
-  const rows = list.data ?? []
-  if (!rows.length) return null
-  const done = rows.filter((r) => r.done_on).length
-  return (
-    <Card withBorder radius="lg" padding="md">
-      <Group justify="space-between" mb={6}>
-        <Text fw={600}>Training and safety</Text>
-        <Text size="sm" c="dimmed">{done} of {rows.length}</Text>
-      </Group>
-      <Progress value={(100 * done) / rows.length} size="sm" mb="sm" color="teal" />
-      <Stack gap={6}>
-        {rows.map((r) => (
-          <Group key={r.item.id} justify="space-between" wrap="nowrap" align="start">
-            <Checkbox
-              checked={!!r.done_on}
-              onChange={() => tick.mutate({ id: r.item.id, done: !r.done_on })}
-              label={
-                <Box>
-                  <Text size="sm">{r.item.title} {r.item.kind === 'safety' && <Badge size="xs" color="red" variant="light">safety</Badge>}</Text>
-                  {r.item.link && <Anchor href={r.item.link} target="_blank" rel="noreferrer" size="xs">open</Anchor>}
-                </Box>
-              }
-            />
-            <Text size="xs" c="dimmed">{r.done_on ? `${fmtDate(r.done_on)}${r.signed_off_by ? ` · signed ${r.signed_off_by}` : ''}` : ''}</Text>
-          </Group>
-        ))}
-      </Stack>
-    </Card>
-  )
-}
-
-/** Project overview extras: trend, health signals, screening, weekly report. */
 export function OverviewExtras({ project }: { project: OrganizerProject }) {
   const hist = useQuery({ queryKey: ['history', project.id], queryFn: () => api<{ date: string; percent: number }[]>(`/api/organizer/projects/${project.id}/history/`) })
   const screens = useQuery({ queryKey: ['screens', project.id], queryFn: () => api<Schemas['ScreenSummary'][]>(`/api/organizer/projects/${project.id}/screens/`) })
@@ -243,15 +198,5 @@ export function OverviewExtras({ project }: { project: OrganizerProject }) {
         </Stack>
       </Modal>
     </SimpleGrid>
-  )
-}
-
-export function TrainingPage() {
-  return (
-    <Stack gap="lg" maw={760}>
-      <Title order={1} fz={32}>Training and safety</Title>
-      <TrainingCard />
-      <Text size="sm" c="dimmed">Your PI keeps this checklist; your supervisor signs off what you have done.</Text>
-    </Stack>
   )
 }

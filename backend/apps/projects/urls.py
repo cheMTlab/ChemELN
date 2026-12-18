@@ -23,6 +23,15 @@ router.register(
 router.register("organizer/blocks", views.FixedBlockViewSet, basename="organizer-block")
 router.register("organizer/route", views.RouteNodeViewSet, basename="organizer-route")
 router.register("organizer/scope", views.ScopeEntryViewSet, basename="organizer-scope")
+router.register(
+    "organizer/submission-rounds", views.SubmissionRoundViewSet, basename="organizer-round"
+)
+router.register(
+    "organizer/submission-documents",
+    views.SubmissionDocumentViewSet,
+    basename="organizer-submission-document",
+)
+router.register("organizer/scope-sets", views.ScopeSetViewSet, basename="organizer-scope-set")
 router.register("organizer/papers", views.PaperViewSet, basename="organizer-paper")
 router.register("organizer/milestones", views.MilestoneViewSet, basename="organizer-milestone")
 router.register("organizer/samples", views.ExternalSampleViewSet, basename="organizer-sample")

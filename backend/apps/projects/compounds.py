@@ -131,6 +131,30 @@ def _compound_for(row: ReactionComponent) -> Compound | None:
     return c
 
 
+def compound_from_structure(text: str, name: str = "") -> Compound:
+    """The compound for a SMILES or molfile: the one already known (same InChIKey), or a new
+    one. Raises ValueError when the structure cannot be read."""
+    from apps.chemistry.rdkit_utils import analyse
+
+    try:
+        info = analyse(text)
+    except Exception as e:  # noqa: BLE001 - a structure RDKit cannot read
+        raise ValueError("Cannot read this structure.") from e
+    found = Compound.objects.filter(inchikey=info.inchikey).first() if info.inchikey else None
+    if found:
+        return found
+    c = Compound(name=(name or info.formula or info.smiles)[:255])
+    c.set_structure(text)
+    c.save()
+    return c
+
+
+def next_sort_key(project: Project) -> int:
+    from django.db.models import Max
+
+    return (project.compounds.aggregate(m=Max("sort_key"))["m"] or 0) + 10
+
+
 def _next_number(project: Project) -> int:
     numbers = [_num(n) for n in project.compounds.values_list("number", flat=True)]
     return int(max([n for n in numbers if n is not None], default=0)) + 1

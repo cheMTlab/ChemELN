@@ -10,13 +10,14 @@ export const HEALTH_COLOR: Record<ProjectHealth['level'], string> = {
 export const STATUS_LABEL: Record<string, string> = {
   active: 'Active',
   on_hold: 'On hold',
-  archived: 'Completed',
+  completed: 'Closed',
+  archived: 'Signed & archived',
 }
 
 /** Order of the project list: active first, then on hold, then completed; inside a status,
  * projects in trouble first (bad, warn, ok), then by name. */
 export function sortProjects(list: OrganizerProject[]): OrganizerProject[] {
-  const status = ['active', 'on_hold', 'archived']
+  const status = ['active', 'on_hold', 'completed', 'archived']
   const level = ['bad', 'warn', 'ok', 'muted']
   const rank = (p: OrganizerProject) => [
     status.indexOf(p.status ?? 'active'),

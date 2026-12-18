@@ -696,6 +696,17 @@ paths:
       responses:
         '200':
           description: No response body
+  /api/bio/enzymes/:
+    get:
+      operationId: bio_enzymes_retrieve
+      description: Every restriction enzyme CheMTlab knows, and the default selection.
+      tags:
+      - bio
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/bio/oligo-tools/:
     post:
       operationId: bio_oligo_tools_create
@@ -713,6 +724,34 @@ paths:
       description: Counts and distributions for the biology dashboard.
       tags:
       - bio
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/bio/sequence-tools/:
+    post:
+      operationId: bio_sequence_tools_create
+      description: |-
+        Read a DNA or protein sequence and return everything the bench page shows.
+
+        DNA: length, GC, Tm, reverse complement, the six reading frames, open reading frames,
+        restriction sites and the fragments a digest would give, and where a primer pair binds.
+        Protein: mass, ε280, pI, charge and composition. Nothing is saved.
+      tags:
+      - bio
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SequenceToolsRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SequenceToolsRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SequenceToolsRequest'
+        required: true
       security:
       - cookieAuth: []
       responses:
@@ -12751,6 +12790,167 @@ paths:
       responses:
         '200':
           description: No response body
+  /api/group-backups/:
+    get:
+      operationId: group_backups_retrieve
+      description: The groups whose backups this person may see, with a one-line state
+        each.
+      tags:
+      - group-backups
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/group-backups/{group_id}/:
+    get:
+      operationId: group_backups_retrieve_2
+      parameters:
+      - in: path
+        name: group_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - group-backups
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    patch:
+      operationId: group_backups_partial_update
+      parameters:
+      - in: path
+        name: group_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - group-backups
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/group-backups/{group_id}/restore/:
+    post:
+      operationId: group_backups_restore_create
+      description: |-
+        Restore from a backup: {"source": run id, "notebooks": "all" | [ids], "inventory": bool,
+        "confirm": the group's name}. A fresh backup is always taken first.
+      parameters:
+      - in: path
+        name: group_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - group-backups
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/group-backups/{group_id}/run/:
+    post:
+      operationId: group_backups_run_create
+      description: 'Back up now ({"kind": "backup"}) or test a backup ({"kind": "test",
+        "source": id}).'
+      parameters:
+      - in: path
+        name: group_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - group-backups
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/group-backups/{group_id}/runs/:
+    get:
+      operationId: group_backups_runs_retrieve
+      parameters:
+      - in: path
+        name: group_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - group-backups
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/group-backups/{group_id}/runs/{run_id}/contents/:
+    get:
+      operationId: group_backups_runs_contents_retrieve
+      description: What a backup holds (for choosing what to restore).
+      parameters:
+      - in: path
+        name: group_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: run_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - group-backups
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/group-backups/{group_id}/runs/{run_id}/download/:
+    get:
+      operationId: group_backups_runs_download_retrieve
+      description: The backup file itself (encrypted ones stay encrypted).
+      parameters:
+      - in: path
+        name: group_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: run_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - group-backups
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/group-backups/options/:
+    get:
+      operationId: group_backups_options_retrieve
+      description: 'What this server offers: destinations, the instance minimum, where
+        local backups go.'
+      tags:
+      - group-backups
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/groups/:
     get:
       operationId: groups_list
@@ -16967,6 +17167,15 @@ paths:
         of each compound. `sync` adds the products of the project's experiments.
       parameters:
       - in: query
+        name: data
+        schema:
+          type: string
+        description: complete or incomplete (journal checklist)
+      - in: query
+        name: is_new
+        schema:
+          type: boolean
+      - in: query
         name: project
         schema:
           type: string
@@ -16979,6 +17188,12 @@ paths:
         name: role
         schema:
           type: string
+        description: One role, or several separated by commas
+      - in: query
+        name: scope_set
+        schema:
+          type: string
+        description: A scope set id, or 'none'
       - in: query
         name: substructure
         schema:
@@ -16997,20 +17212,21 @@ paths:
                 items:
                   $ref: '#/components/schemas/ProjectCompound'
           description: ''
-  /api/organizer/compounds/{id}/:
-    get:
-      operationId: organizer_compounds_retrieve
+    post:
+      operationId: organizer_compounds_create
       description: |-
-        The project's compound register: numbers for the paper, roles, the journal checklist
-        of each compound. `sync` adds the products of the project's experiments.
+        Add a compound drawn or typed by hand. Its number is the next free one unless given;
+        numbers stay editable.
       parameters:
-      - in: path
-        name: id
+      - in: query
+        name: data
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this project compound.
-        required: true
+        description: complete or incomplete (journal checklist)
+      - in: query
+        name: is_new
+        schema:
+          type: boolean
       - in: query
         name: project
         schema:
@@ -17024,6 +17240,82 @@ paths:
         name: role
         schema:
           type: string
+        description: One role, or several separated by commas
+      - in: query
+        name: scope_set
+        schema:
+          type: string
+        description: A scope set id, or 'none'
+      - in: query
+        name: substructure
+        schema:
+          type: string
+        description: SMILES or SMARTS
+      tags:
+      - organizer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCompoundCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProjectCompoundCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProjectCompoundCreateRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectCompound'
+          description: ''
+  /api/organizer/compounds/{id}/:
+    get:
+      operationId: organizer_compounds_retrieve
+      description: |-
+        The project's compound register: numbers for the paper, roles, the journal checklist
+        of each compound. `sync` adds the products of the project's experiments.
+      parameters:
+      - in: query
+        name: data
+        schema:
+          type: string
+        description: complete or incomplete (journal checklist)
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this project compound.
+        required: true
+      - in: query
+        name: is_new
+        schema:
+          type: boolean
+      - in: query
+        name: project
+        schema:
+          type: string
+      - in: query
+        name: q
+        schema:
+          type: string
+        description: Name, number or formula
+      - in: query
+        name: role
+        schema:
+          type: string
+        description: One role, or several separated by commas
+      - in: query
+        name: scope_set
+        schema:
+          type: string
+        description: A scope set id, or 'none'
       - in: query
         name: substructure
         schema:
@@ -17046,6 +17338,11 @@ paths:
         The project's compound register: numbers for the paper, roles, the journal checklist
         of each compound. `sync` adds the products of the project's experiments.
       parameters:
+      - in: query
+        name: data
+        schema:
+          type: string
+        description: complete or incomplete (journal checklist)
       - in: path
         name: id
         schema:
@@ -17053,6 +17350,10 @@ paths:
           format: uuid
         description: A UUID string identifying this project compound.
         required: true
+      - in: query
+        name: is_new
+        schema:
+          type: boolean
       - in: query
         name: project
         schema:
@@ -17066,6 +17367,12 @@ paths:
         name: role
         schema:
           type: string
+        description: One role, or several separated by commas
+      - in: query
+        name: scope_set
+        schema:
+          type: string
+        description: A scope set id, or 'none'
       - in: query
         name: substructure
         schema:
@@ -17099,6 +17406,11 @@ paths:
         The project's compound register: numbers for the paper, roles, the journal checklist
         of each compound. `sync` adds the products of the project's experiments.
       parameters:
+      - in: query
+        name: data
+        schema:
+          type: string
+        description: complete or incomplete (journal checklist)
       - in: path
         name: id
         schema:
@@ -17106,6 +17418,10 @@ paths:
           format: uuid
         description: A UUID string identifying this project compound.
         required: true
+      - in: query
+        name: is_new
+        schema:
+          type: boolean
       - in: query
         name: project
         schema:
@@ -17119,6 +17435,12 @@ paths:
         name: role
         schema:
           type: string
+        description: One role, or several separated by commas
+      - in: query
+        name: scope_set
+        schema:
+          type: string
+        description: A scope set id, or 'none'
       - in: query
         name: substructure
         schema:
@@ -17152,6 +17474,11 @@ paths:
         The project's compound register: numbers for the paper, roles, the journal checklist
         of each compound. `sync` adds the products of the project's experiments.
       parameters:
+      - in: query
+        name: data
+        schema:
+          type: string
+        description: complete or incomplete (journal checklist)
       - in: path
         name: id
         schema:
@@ -17159,6 +17486,10 @@ paths:
           format: uuid
         description: A UUID string identifying this project compound.
         required: true
+      - in: query
+        name: is_new
+        schema:
+          type: boolean
       - in: query
         name: project
         schema:
@@ -17172,6 +17503,12 @@ paths:
         name: role
         schema:
           type: string
+        description: One role, or several separated by commas
+      - in: query
+        name: scope_set
+        schema:
+          type: string
+        description: A scope set id, or 'none'
       - in: query
         name: substructure
         schema:
@@ -17191,6 +17528,15 @@ paths:
         them 1, 2, 3…
       parameters:
       - in: query
+        name: data
+        schema:
+          type: string
+        description: complete or incomplete (journal checklist)
+      - in: query
+        name: is_new
+        schema:
+          type: boolean
+      - in: query
         name: project
         schema:
           type: string
@@ -17203,6 +17549,12 @@ paths:
         name: role
         schema:
           type: string
+        description: One role, or several separated by commas
+      - in: query
+        name: scope_set
+        schema:
+          type: string
+        description: A scope set id, or 'none'
       - in: query
         name: substructure
         schema:
@@ -17241,6 +17593,15 @@ paths:
         of each compound. `sync` adds the products of the project's experiments.
       parameters:
       - in: query
+        name: data
+        schema:
+          type: string
+        description: complete or incomplete (journal checklist)
+      - in: query
+        name: is_new
+        schema:
+          type: boolean
+      - in: query
         name: project
         schema:
           type: string
@@ -17253,6 +17614,12 @@ paths:
         name: role
         schema:
           type: string
+        description: One role, or several separated by commas
+      - in: query
+        name: scope_set
+        schema:
+          type: string
+        description: A scope set id, or 'none'
       - in: query
         name: substructure
         schema:
@@ -18713,6 +19080,35 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/organizer/papers/{id}/refresh/:
+    post:
+      operationId: organizer_papers_refresh_create
+      description: |-
+        Fill in the details again from the DOI or the link (after lookups were turned on,
+        or when the first try failed). Nothing already written is replaced.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this paper.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Paper'
+          description: ''
   /api/organizer/papers/lookup/:
     get:
       operationId: organizer_papers_lookup_retrieve
@@ -19006,6 +19402,56 @@ paths:
               schema:
                 $ref: '#/components/schemas/OrganizerProject'
           description: ''
+  /api/organizer/projects/{id}/close/:
+    post:
+      operationId: organizer_projects_close_create
+      description: |-
+        Close the project: the end date (today unless given) and the percentage reached are
+        kept. It stays editable until it is signed and archived.
+      parameters:
+      - in: query
+        name: group
+        schema:
+          type: string
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this project.
+        required: true
+      - in: query
+        name: mine
+        schema:
+          type: boolean
+        description: Only projects I am a member of
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: active, on_hold, archived
+      tags:
+      - organizer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCloseRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProjectCloseRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProjectCloseRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizerProject'
+          description: ''
   /api/organizer/projects/{id}/history/:
     get:
       operationId: organizer_projects_history_list
@@ -19159,6 +19605,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/OrganizerProject'
           description: ''
+  /api/organizer/projects/{id}/reopen/:
+    post:
+      operationId: organizer_projects_reopen_create
+      description: Undo closing (only before the project is signed).
+      parameters:
+      - in: query
+        name: group
+        schema:
+          type: string
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this project.
+        required: true
+      - in: query
+        name: mine
+        schema:
+          type: boolean
+        description: Only projects I am a member of
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: active, on_hold, archived
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizerProject'
+          description: ''
   /api/organizer/projects/{id}/report/:
     get:
       operationId: organizer_projects_report_retrieve
@@ -19290,6 +19773,81 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SiData'
+          description: ''
+  /api/organizer/projects/{id}/sign/:
+    post:
+      operationId: organizer_projects_sign_create
+      description: 'Sign and archive a closed project: from now on nothing in it changes.'
+      parameters:
+      - in: query
+        name: group
+        schema:
+          type: string
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this project.
+        required: true
+      - in: query
+        name: mine
+        schema:
+          type: boolean
+        description: Only projects I am a member of
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: active, on_hold, archived
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizerProject'
+          description: ''
+  /api/organizer/projects/{id}/unseal/:
+    post:
+      operationId: organizer_projects_unseal_create
+      description: 'Administrators only: take the signature off, the project is closed
+        again.'
+      parameters:
+      - in: query
+        name: group
+        schema:
+          type: string
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this project.
+        required: true
+      - in: query
+        name: mine
+        schema:
+          type: boolean
+        description: Only projects I am a member of
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: active, on_hold, archived
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizerProject'
           description: ''
   /api/organizer/route/:
     get:
@@ -19712,6 +20270,189 @@ paths:
               schema:
                 $ref: '#/components/schemas/ScopeEntry'
           description: ''
+  /api/organizer/scope-sets/:
+    get:
+      operationId: organizer_scope_sets_list
+      description: Named sets of compounds shown together as a scope; a project may
+        have several.
+      parameters:
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ScopeSet'
+          description: ''
+    post:
+      operationId: organizer_scope_sets_create
+      description: Named sets of compounds shown together as a scope; a project may
+        have several.
+      parameters:
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScopeSetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ScopeSetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ScopeSetRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScopeSet'
+          description: ''
+  /api/organizer/scope-sets/{id}/:
+    get:
+      operationId: organizer_scope_sets_retrieve
+      description: Named sets of compounds shown together as a scope; a project may
+        have several.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this scope set.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScopeSet'
+          description: ''
+    put:
+      operationId: organizer_scope_sets_update
+      description: Named sets of compounds shown together as a scope; a project may
+        have several.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this scope set.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScopeSetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ScopeSetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ScopeSetRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScopeSet'
+          description: ''
+    patch:
+      operationId: organizer_scope_sets_partial_update
+      description: Named sets of compounds shown together as a scope; a project may
+        have several.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this scope set.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedScopeSetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedScopeSetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedScopeSetRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScopeSet'
+          description: ''
+    delete:
+      operationId: organizer_scope_sets_destroy
+      description: Named sets of compounds shown together as a scope; a project may
+        have several.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this scope set.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/organizer/scope/{id}/:
     get:
       operationId: organizer_scope_retrieve
@@ -19880,6 +20621,271 @@ paths:
               schema:
                 $ref: '#/components/schemas/ScopeEntry'
           description: ''
+  /api/organizer/submission-documents/:
+    post:
+      operationId: organizer_submission_documents_create
+      description: |-
+        Documents of a submission round: main text, SI, cover letter, reviewers' comments,
+        response, others. Everyone who sees the project downloads them; people who work on it
+        upload and remove them.
+      tags:
+      - organizer
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SubmissionDocumentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SubmissionDocumentRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionDocument'
+          description: ''
+  /api/organizer/submission-documents/{id}/:
+    delete:
+      operationId: organizer_submission_documents_destroy
+      description: |-
+        Documents of a submission round: main text, SI, cover letter, reviewers' comments,
+        response, others. Everyone who sees the project downloads them; people who work on it
+        upload and remove them.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this submission document.
+        required: true
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/organizer/submission-documents/{id}/download/:
+    get:
+      operationId: organizer_submission_documents_download_retrieve
+      description: |-
+        Documents of a submission round: main text, SI, cover letter, reviewers' comments,
+        response, others. Everyone who sees the project downloads them; people who work on it
+        upload and remove them.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this submission document.
+        required: true
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/organizer/submission-rounds/:
+    get:
+      operationId: organizer_submission_rounds_list
+      description: |-
+        The submission (round 0) and the rounds of revision, each with its documents. A new
+        round takes the next number.
+      parameters:
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SubmissionRound'
+          description: ''
+    post:
+      operationId: organizer_submission_rounds_create
+      description: |-
+        The submission (round 0) and the rounds of revision, each with its documents. A new
+        round takes the next number.
+      parameters:
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmissionRoundRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SubmissionRoundRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SubmissionRoundRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionRound'
+          description: ''
+  /api/organizer/submission-rounds/{id}/:
+    get:
+      operationId: organizer_submission_rounds_retrieve
+      description: |-
+        The submission (round 0) and the rounds of revision, each with its documents. A new
+        round takes the next number.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this submission round.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionRound'
+          description: ''
+    put:
+      operationId: organizer_submission_rounds_update
+      description: |-
+        The submission (round 0) and the rounds of revision, each with its documents. A new
+        round takes the next number.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this submission round.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmissionRoundRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SubmissionRoundRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SubmissionRoundRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionRound'
+          description: ''
+    patch:
+      operationId: organizer_submission_rounds_partial_update
+      description: |-
+        The submission (round 0) and the rounds of revision, each with its documents. A new
+        round takes the next number.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this submission round.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSubmissionRoundRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSubmissionRoundRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSubmissionRoundRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionRound'
+          description: ''
+    delete:
+      operationId: organizer_submission_rounds_destroy
+      description: |-
+        The submission (round 0) and the rounds of revision, each with its documents. A new
+        round takes the next number.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this submission round.
+        required: true
+      - in: query
+        name: project
+        schema:
+          type: string
+      tags:
+      - organizer
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/organizer/tasks/:
     get:
       operationId: organizer_tasks_list
@@ -25714,6 +26720,25 @@ components:
       - similarity
       - smiles
       - updated_at
+    CompoundBest:
+      type: object
+      properties:
+        yield_percent:
+          type: number
+          format: double
+          nullable: true
+        ee:
+          type: string
+        experiment:
+          type: string
+          nullable: true
+        experiment_code:
+          type: string
+      required:
+      - ee
+      - experiment
+      - experiment_code
+      - yield_percent
     CompoundBottles:
       type: object
       properties:
@@ -26924,6 +27949,20 @@ components:
       - planned_hours
       - unplaced
       - waiting
+    DecisionEnum:
+      enum:
+      - pending
+      - minor
+      - major
+      - accepted
+      - rejected
+      type: string
+      description: |-
+        * `pending` - Waiting
+        * `minor` - Minor revision
+        * `major` - Major revision
+        * `accepted` - Accepted
+        * `rejected` - Rejected
     Deleted:
       type: object
       properties:
@@ -31029,6 +32068,10 @@ components:
           allOf:
           - $ref: '#/components/schemas/MyAccessEnum'
           readOnly: true
+        timeline:
+          allOf:
+          - $ref: '#/components/schemas/ProjectTimeline'
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -31046,6 +32089,7 @@ components:
       - my_access
       - name
       - progress
+      - timeline
       - weights
     OutcomeEnum:
       enum:
@@ -32417,13 +33461,17 @@ components:
           oneOf:
           - type: string
             format: uri
-            maxLength: 200
+            maxLength: 500
           - type: string
             maxLength: 0
         status:
           $ref: '#/components/schemas/PaperStatusEnum'
+        important:
+          type: boolean
+          description: Key paper, very pertinent
         notes:
           type: string
+          description: What it is relevant for
         created_at:
           type: string
           format: date-time
@@ -32442,6 +33490,10 @@ components:
           type: string
           format: uuid
           nullable: true
+        ref:
+          type: string
+          writeOnly: true
+          description: 'A DOI or a link to the paper: the rest is filled in from it'
         doi:
           type: string
           maxLength: 200
@@ -32464,13 +33516,17 @@ components:
           oneOf:
           - type: string
             format: uri
-            maxLength: 200
+            maxLength: 500
           - type: string
             maxLength: 0
         status:
           $ref: '#/components/schemas/PaperStatusEnum'
+        important:
+          type: boolean
+          description: Key paper, very pertinent
         notes:
           type: string
+          description: What it is relevant for
       required:
       - project
     PaperStatusEnum:
@@ -34424,6 +35480,10 @@ components:
           type: string
           format: uuid
           nullable: true
+        ref:
+          type: string
+          writeOnly: true
+          description: 'A DOI or a link to the paper: the rest is filled in from it'
         doi:
           type: string
           maxLength: 200
@@ -34446,13 +35506,17 @@ components:
           oneOf:
           - type: string
             format: uri
-            maxLength: 200
+            maxLength: 500
           - type: string
             maxLength: 0
         status:
           $ref: '#/components/schemas/PaperStatusEnum'
+        important:
+          type: boolean
+          description: Key paper, very pertinent
         notes:
           type: string
+          description: What it is relevant for
     PatchedPartnerRequest:
       type: object
       properties:
@@ -34643,7 +35707,7 @@ components:
           description: 'As in the paper: 1, 2a…'
           maxLength: 20
         role:
-          $ref: '#/components/schemas/ProjectCompoundRoleEnum'
+          $ref: '#/components/schemas/Role477Enum'
         name:
           type: string
           description: 'Empty: the compound''s name'
@@ -34669,6 +35733,11 @@ components:
           nullable: true
         notes:
           type: string
+        scope_sets:
+          type: array
+          items:
+            type: string
+            format: uuid
     PatchedProjectMemberRequest:
       type: object
       properties:
@@ -35049,6 +36118,23 @@ components:
           maximum: 9223372036854775807
           minimum: 0
           format: int64
+    PatchedScopeSetRequest:
+      type: object
+      properties:
+        project:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+        position:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
     PatchedSeatRequest:
       type: object
       properties:
@@ -35208,6 +36294,23 @@ components:
           type: string
           description: e.g. ATCC CRL-1573
           maxLength: 255
+        notes:
+          type: string
+    PatchedSubmissionRoundRequest:
+      type: object
+      properties:
+        project:
+          type: string
+          format: uuid
+        journal:
+          type: string
+          maxLength: 200
+        submitted_on:
+          type: string
+          format: date
+          nullable: true
+        decision:
+          $ref: '#/components/schemas/DecisionEnum'
         notes:
           type: string
     PatchedSupplierOfferRequest:
@@ -36472,6 +37575,12 @@ components:
       - group_name
       - id
       - name
+    ProjectCloseRequest:
+      type: object
+      properties:
+        closed_on:
+          type: string
+          format: date
     ProjectCompound:
       type: object
       properties:
@@ -36507,7 +37616,7 @@ components:
           type: integer
           readOnly: true
         role:
-          $ref: '#/components/schemas/ProjectCompoundRoleEnum'
+          $ref: '#/components/schemas/Role477Enum'
         name:
           type: string
           description: 'Empty: the compound''s name'
@@ -36548,6 +37657,21 @@ components:
           default: ''
         notes:
           type: string
+        scope_sets:
+          type: array
+          items:
+            type: string
+            format: uuid
+        scope_set_names:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        best:
+          allOf:
+          - $ref: '#/components/schemas/CompoundBest'
+          readOnly: true
+          description: 'From the product row used for the data: yield, ee, experiment'
         check:
           allOf:
           - $ref: '#/components/schemas/CompoundCheck'
@@ -36558,6 +37682,7 @@ components:
             type: string
           readOnly: true
       required:
+      - best
       - check
       - compound
       - compound_name
@@ -36569,8 +37694,45 @@ components:
       - open_requests
       - procedure_label
       - project
+      - scope_set_names
       - smiles
       - sort_key
+    ProjectCompoundCreateRequest:
+      type: object
+      description: A compound added by hand (drawn or typed), not from an experiment.
+      properties:
+        project:
+          type: string
+          format: uuid
+        smiles:
+          type: string
+          default: ''
+        molfile:
+          type: string
+          default: ''
+        name:
+          type: string
+          default: ''
+          maxLength: 255
+        number:
+          type: string
+          default: ''
+          description: 'Empty: the next'
+          maxLength: 20
+        role:
+          allOf:
+          - $ref: '#/components/schemas/Role477Enum'
+          default: target
+        is_new:
+          type: boolean
+          default: true
+        scope_sets:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - project
     ProjectCompoundRequest:
       type: object
       properties:
@@ -36579,7 +37741,7 @@ components:
           description: 'As in the paper: 1, 2a…'
           maxLength: 20
         role:
-          $ref: '#/components/schemas/ProjectCompoundRoleEnum'
+          $ref: '#/components/schemas/Role477Enum'
         name:
           type: string
           description: 'Empty: the compound''s name'
@@ -36605,20 +37767,11 @@ components:
           nullable: true
         notes:
           type: string
-    ProjectCompoundRoleEnum:
-      enum:
-      - target
-      - intermediate
-      - substrate
-      - product
-      - by_product
-      type: string
-      description: |-
-        * `target` - Target
-        * `intermediate` - Intermediate
-        * `substrate` - Scope substrate
-        * `product` - Product
-        * `by_product` - By-product
+        scope_sets:
+          type: array
+          items:
+            type: string
+            format: uuid
     ProjectHealth:
       type: object
       properties:
@@ -36775,12 +37928,58 @@ components:
       enum:
       - active
       - on_hold
+      - completed
       - archived
       type: string
       description: |-
         * `active` - Active
         * `on_hold` - On hold
+        * `completed` - Closed
         * `archived` - Archived
+    ProjectTimeline:
+      type: object
+      properties:
+        started_on:
+          type: string
+          format: date
+        deadline:
+          type: string
+          format: date
+          nullable: true
+        closed_on:
+          type: string
+          format: date
+          nullable: true
+        closed_percent:
+          type: integer
+          nullable: true
+        closed_by:
+          type: string
+        signed_at:
+          type: string
+          format: date-time
+          nullable: true
+        signed_by:
+          type: string
+        sealed:
+          type: boolean
+        can_close:
+          type: boolean
+          description: 'Close, reopen, sign and archive: PI, staff'
+        can_unseal:
+          type: boolean
+          description: Staff only
+      required:
+      - can_close
+      - can_unseal
+      - closed_by
+      - closed_on
+      - closed_percent
+      - deadline
+      - sealed
+      - signed_at
+      - signed_by
+      - started_on
     Protein:
       type: object
       properties:
@@ -37300,6 +38499,28 @@ components:
         * `product` - product
         * `catalyst` - catalyst
         * `solvent` - solvent
+    Role477Enum:
+      enum:
+      - target
+      - starting
+      - intermediate
+      - substrate
+      - product
+      - by_product
+      - catalyst
+      - reagent
+      - other
+      type: string
+      description: |-
+        * `target` - Target
+        * `starting` - Starting material
+        * `intermediate` - Intermediate
+        * `substrate` - Substrate
+        * `product` - Product
+        * `by_product` - By-product
+        * `catalyst` - Catalyst / ligand
+        * `reagent` - Reagent
+        * `other` - Other
     RouteNode:
       type: object
       properties:
@@ -37823,6 +39044,55 @@ components:
         * `running` - Running
         * `done` - Done
         * `failed` - Failed
+    ScopeSet:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+        position:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+        compound_count:
+          type: integer
+          readOnly: true
+          default: 0
+      required:
+      - compound_count
+      - id
+      - name
+      - project
+    ScopeSetRequest:
+      type: object
+      properties:
+        project:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+        position:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+      required:
+      - name
+      - project
     ScopeToWorkRequest:
       type: object
       properties:
@@ -37961,6 +39231,45 @@ components:
           nullable: true
       required:
       - user
+    SequenceToolsKindEnum:
+      enum:
+      - auto
+      - dna
+      - protein
+      type: string
+      description: |-
+        * `auto` - auto
+        * `dna` - dna
+        * `protein` - protein
+    SequenceToolsRequest:
+      type: object
+      properties:
+        sequence:
+          type: string
+          minLength: 1
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/SequenceToolsKindEnum'
+          default: auto
+        circular:
+          type: boolean
+          default: false
+        enzymes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        min_orf_aa:
+          type: integer
+          maximum: 2000
+          minimum: 10
+          default: 60
+        forward_primer:
+          type: string
+        reverse_primer:
+          type: string
+      required:
+      - sequence
     SiData:
       type: object
       description: The data of the Supporting Information, compiled into a document
@@ -38624,6 +39933,127 @@ components:
           minLength: 1
       required:
       - structure
+    SubmissionDocument:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        round:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/SubmissionDocumentKindEnum'
+        name:
+          type: string
+          readOnly: true
+        size:
+          type: integer
+          readOnly: true
+        uploaded_by_name:
+          type: string
+          readOnly: true
+          default: ''
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - round
+      - size
+      - uploaded_by_name
+    SubmissionDocumentKindEnum:
+      enum:
+      - main
+      - si
+      - cover
+      - reviews
+      - response
+      - other
+      type: string
+      description: |-
+        * `main` - Main text
+        * `si` - Supporting Information
+        * `cover` - Cover letter
+        * `reviews` - Reviewers' comments
+        * `response` - Response to reviewers
+        * `other` - Other
+    SubmissionDocumentRequest:
+      type: object
+      properties:
+        round:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/SubmissionDocumentKindEnum'
+        file:
+          type: string
+          format: binary
+          writeOnly: true
+      required:
+      - file
+      - round
+    SubmissionRound:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+        number:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        journal:
+          type: string
+          maxLength: 200
+        submitted_on:
+          type: string
+          format: date
+          nullable: true
+        decision:
+          $ref: '#/components/schemas/DecisionEnum'
+        notes:
+          type: string
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/SubmissionDocument'
+          readOnly: true
+      required:
+      - documents
+      - id
+      - number
+      - project
+      - title
+    SubmissionRoundRequest:
+      type: object
+      properties:
+        project:
+          type: string
+          format: uuid
+        journal:
+          type: string
+          maxLength: 200
+        submitted_on:
+          type: string
+          format: date
+          nullable: true
+        decision:
+          $ref: '#/components/schemas/DecisionEnum'
+        notes:
+          type: string
+      required:
+      - project
     Supplier:
       type: object
       properties:

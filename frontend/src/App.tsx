@@ -25,8 +25,6 @@ const ElnPage = lazy(() => import('./pages/eln/labbook/ElnPage'))
 const ExperimentsPrint = lazy(() => import('./pages/eln/labbook/ExperimentsPrint'))
 const LabBookRedirect = lazy(() => import('./pages/eln/labbook/LabBookRedirect'))
 const Projects = lazy(() => import('./pages/projects/Projects'))
-const TrainingPage = lazy(() => import('./pages/projects/RoleHome').then((m) => ({ default: m.TrainingPage })))
-const CharacterisationQueue = lazy(() => import('./pages/projects/Compounds').then((m) => ({ default: m.CharacterisationQueue })))
 const DailyWork = lazy(() => import('./pages/projects/DailyWork'))
 const IdeasPage = lazy(() => import('./pages/projects/Ideas').then((m) => ({ default: m.IdeasPage })))
 const ProjectPage = lazy(() => import('./pages/projects/Projects').then((m) => ({ default: m.ProjectPage })))
@@ -88,8 +86,8 @@ export default function App() {
         <Route path="projects" element={<Projects />} />
         <Route path="projects/ideas" element={<IdeasPage />} />
         <Route path="projects/today" element={<DailyWork />} />
-        <Route path="projects/characterisation" element={<CharacterisationQueue />} />
-        <Route path="projects/training" element={<TrainingPage />} />
+        <Route path="projects/characterisation" element={<Navigate to="/projects" replace />} />
+        <Route path="projects/training" element={<Navigate to="/projects" replace />} />
         <Route path="projects/:id" element={<ProjectPage />} />
         {/* The lab books: abspace's navigation (side panel, open tabs, dashboard, Search, Lab Books, trash) */}
         <Route path="labbooks" element={<Navigate to="/eln?view=labbooks" replace />} />

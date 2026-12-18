@@ -20,6 +20,7 @@ from apps.core.models import BaseModel
 class ProjectStatus(models.TextChoices):
     ACTIVE = "active", "Active"
     ON_HOLD = "on_hold", "On hold"
+    COMPLETED = "completed", "Closed"
     ARCHIVED = "archived", "Archived"
 
 

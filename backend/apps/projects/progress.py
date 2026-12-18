@@ -80,7 +80,9 @@ def health(
 ) -> Health:
     """First match wins, in Lab Organizer's order."""
     if status == "archived":
-        return Health("muted", "Completed")
+        return Health("muted", "Signed & archived")
+    if status == "completed":
+        return Health("muted", "Closed")
     if status == "on_hold":
         return Health("muted", "On hold")
     if deadline and deadline < today and open_tasks:
