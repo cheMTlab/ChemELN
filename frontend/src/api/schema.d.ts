@@ -233,6 +233,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bio/enzymes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Every restriction enzyme CheMTlab knows, and the default selection. */
+        get: operations["bio_enzymes_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bio/oligo-tools/": {
         parameters: {
             query?: never;
@@ -261,6 +278,29 @@ export interface paths {
         get: operations["bio_overview_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bio/sequence-tools/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Read a DNA or protein sequence and return everything the bench page shows.
+         *
+         *     DNA: length, GC, Tm, reverse complement, the six reading frames, open reading frames,
+         *     restriction sites and the fragments a digest would give, and where a primer pair binds.
+         *     Protein: mass, ε280, pI, charge and composition. Nothing is saved.
+         */
+        post: operations["bio_sequence_tools_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3450,6 +3490,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/group-backups/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The groups whose backups this person may see, with a one-line state each. */
+        get: operations["group_backups_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/group-backups/{group_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["group_backups_retrieve_2"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["group_backups_partial_update"];
+        trace?: never;
+    };
+    "/api/group-backups/{group_id}/restore/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Restore from a backup: {"source": run id, "notebooks": "all" | [ids], "inventory": bool,
+         *     "confirm": the group's name}. A fresh backup is always taken first.
+         */
+        post: operations["group_backups_restore_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/group-backups/{group_id}/run/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Back up now ({"kind": "backup"}) or test a backup ({"kind": "test", "source": id}). */
+        post: operations["group_backups_run_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/group-backups/{group_id}/runs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["group_backups_runs_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/group-backups/{group_id}/runs/{run_id}/contents/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What a backup holds (for choosing what to restore). */
+        get: operations["group_backups_runs_contents_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/group-backups/{group_id}/runs/{run_id}/download/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The backup file itself (encrypted ones stay encrypted). */
+        get: operations["group_backups_runs_download_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/group-backups/options/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What this server offers: destinations, the instance minimum, where local backups go. */
+        get: operations["group_backups_options_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/groups/": {
         parameters: {
             query?: never;
@@ -5082,7 +5259,11 @@ export interface paths {
          */
         get: operations["organizer_compounds_list"];
         put?: never;
-        post?: never;
+        /**
+         * @description Add a compound drawn or typed by hand. Its number is the next free one unless given;
+         *     numbers stay editable.
+         */
+        post: operations["organizer_compounds_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5553,6 +5734,26 @@ export interface paths {
         patch: operations["organizer_papers_partial_update"];
         trace?: never;
     };
+    "/api/organizer/papers/{id}/refresh/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Fill in the details again from the DOI or the link (after lookups were turned on,
+         *     or when the first try failed). Nothing already written is replaced.
+         */
+        post: operations["organizer_papers_refresh_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/organizer/papers/lookup/": {
         parameters: {
             query?: never;
@@ -5651,6 +5852,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/organizer/projects/{id}/close/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Close the project: the end date (today unless given) and the percentage reached are
+         *     kept. It stays editable until it is signed and archived.
+         */
+        post: operations["organizer_projects_close_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/organizer/projects/{id}/history/": {
         parameters: {
             query?: never;
@@ -5702,6 +5923,23 @@ export interface paths {
         patch: operations["organizer_projects_profile_partial_update"];
         trace?: never;
     };
+    "/api/organizer/projects/{id}/reopen/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Undo closing (only before the project is signed). */
+        post: operations["organizer_projects_reopen_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/organizer/projects/{id}/report/": {
         parameters: {
             query?: never;
@@ -5750,6 +5988,40 @@ export interface paths {
         get: operations["organizer_projects_si_data_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizer/projects/{id}/sign/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sign and archive a closed project: from now on nothing in it changes. */
+        post: operations["organizer_projects_sign_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizer/projects/{id}/unseal/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Administrators only: take the signature off, the project is closed again. */
+        post: operations["organizer_projects_unseal_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5850,6 +6122,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/organizer/scope-sets/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Named sets of compounds shown together as a scope; a project may have several. */
+        get: operations["organizer_scope_sets_list"];
+        put?: never;
+        /** @description Named sets of compounds shown together as a scope; a project may have several. */
+        post: operations["organizer_scope_sets_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizer/scope-sets/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Named sets of compounds shown together as a scope; a project may have several. */
+        get: operations["organizer_scope_sets_retrieve"];
+        /** @description Named sets of compounds shown together as a scope; a project may have several. */
+        put: operations["organizer_scope_sets_update"];
+        post?: never;
+        /** @description Named sets of compounds shown together as a scope; a project may have several. */
+        delete: operations["organizer_scope_sets_destroy"];
+        options?: never;
+        head?: never;
+        /** @description Named sets of compounds shown together as a scope; a project may have several. */
+        patch: operations["organizer_scope_sets_partial_update"];
+        trace?: never;
+    };
     "/api/organizer/scope/{id}/": {
         parameters: {
             query?: never;
@@ -5885,6 +6195,125 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/organizer/submission-documents/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Documents of a submission round: main text, SI, cover letter, reviewers' comments,
+         *     response, others. Everyone who sees the project downloads them; people who work on it
+         *     upload and remove them.
+         */
+        post: operations["organizer_submission_documents_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizer/submission-documents/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * @description Documents of a submission round: main text, SI, cover letter, reviewers' comments,
+         *     response, others. Everyone who sees the project downloads them; people who work on it
+         *     upload and remove them.
+         */
+        delete: operations["organizer_submission_documents_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizer/submission-documents/{id}/download/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Documents of a submission round: main text, SI, cover letter, reviewers' comments,
+         *     response, others. Everyone who sees the project downloads them; people who work on it
+         *     upload and remove them.
+         */
+        get: operations["organizer_submission_documents_download_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizer/submission-rounds/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The submission (round 0) and the rounds of revision, each with its documents. A new
+         *     round takes the next number.
+         */
+        get: operations["organizer_submission_rounds_list"];
+        put?: never;
+        /**
+         * @description The submission (round 0) and the rounds of revision, each with its documents. A new
+         *     round takes the next number.
+         */
+        post: operations["organizer_submission_rounds_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizer/submission-rounds/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The submission (round 0) and the rounds of revision, each with its documents. A new
+         *     round takes the next number.
+         */
+        get: operations["organizer_submission_rounds_retrieve"];
+        /**
+         * @description The submission (round 0) and the rounds of revision, each with its documents. A new
+         *     round takes the next number.
+         */
+        put: operations["organizer_submission_rounds_update"];
+        post?: never;
+        /**
+         * @description The submission (round 0) and the rounds of revision, each with its documents. A new
+         *     round takes the next number.
+         */
+        delete: operations["organizer_submission_rounds_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * @description The submission (round 0) and the rounds of revision, each with its documents. A new
+         *     round takes the next number.
+         */
+        patch: operations["organizer_submission_rounds_partial_update"];
         trace?: never;
     };
     "/api/organizer/tasks/": {
@@ -8085,6 +8514,13 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
+        CompoundBest: {
+            /** Format: double */
+            yield_percent: number | null;
+            ee: string;
+            experiment: string | null;
+            experiment_code: string;
+        };
         CompoundBottles: {
             count: number;
             readonly location_code: string | null;
@@ -8615,6 +9051,15 @@ export interface components {
             /** Format: date-time */
             made_at: string;
         };
+        /**
+         * @description * `pending` - Waiting
+         *     * `minor` - Minor revision
+         *     * `major` - Major revision
+         *     * `accepted` - Accepted
+         *     * `rejected` - Rejected
+         * @enum {string}
+         */
+        DecisionEnum: "pending" | "minor" | "major" | "accepted" | "rejected";
         Deleted: {
             code: string;
             title: string | null;
@@ -10463,6 +10908,7 @@ export interface components {
             readonly progress: components["schemas"]["ProjectProgress"];
             readonly members: components["schemas"]["ProjectMember"][];
             readonly my_access: components["schemas"]["MyAccessEnum"];
+            readonly timeline: components["schemas"]["ProjectTimeline"];
             /** Format: date-time */
             readonly created_at: string;
         };
@@ -11345,6 +11791,9 @@ export interface components {
             year?: number | null;
             url?: string;
             status?: components["schemas"]["PaperStatusEnum"];
+            /** @description Key paper, very pertinent */
+            important?: boolean;
+            /** @description What it is relevant for */
             notes?: string;
             /** Format: date-time */
             readonly created_at: string;
@@ -11354,6 +11803,8 @@ export interface components {
             project: string;
             /** Format: uuid */
             idea?: string | null;
+            /** @description A DOI or a link to the paper: the rest is filled in from it */
+            ref?: string;
             doi?: string;
             title?: string;
             authors?: string;
@@ -11362,6 +11813,9 @@ export interface components {
             year?: number | null;
             url?: string;
             status?: components["schemas"]["PaperStatusEnum"];
+            /** @description Key paper, very pertinent */
+            important?: boolean;
+            /** @description What it is relevant for */
             notes?: string;
         };
         /**
@@ -12339,6 +12793,8 @@ export interface components {
             project?: string;
             /** Format: uuid */
             idea?: string | null;
+            /** @description A DOI or a link to the paper: the rest is filled in from it */
+            ref?: string;
             doi?: string;
             title?: string;
             authors?: string;
@@ -12347,6 +12803,9 @@ export interface components {
             year?: number | null;
             url?: string;
             status?: components["schemas"]["PaperStatusEnum"];
+            /** @description Key paper, very pertinent */
+            important?: boolean;
+            /** @description What it is relevant for */
             notes?: string;
         };
         PatchedPartnerRequest: {
@@ -12442,7 +12901,7 @@ export interface components {
         PatchedProjectCompoundRequest: {
             /** @description As in the paper: 1, 2a… */
             number?: string;
-            role?: components["schemas"]["ProjectCompoundRoleEnum"];
+            role?: components["schemas"]["Role477Enum"];
             /** @description Empty: the compound's name */
             name?: string;
             /** @description New compound (full data needed) */
@@ -12458,6 +12917,7 @@ export interface components {
             /** Format: uuid */
             procedure?: string | null;
             notes?: string;
+            scope_sets?: string[];
         };
         PatchedProjectMemberRequest: {
             /** Format: uuid */
@@ -12659,6 +13119,14 @@ export interface components {
             /** Format: int64 */
             position?: number;
         };
+        PatchedScopeSetRequest: {
+            /** Format: uuid */
+            project?: string;
+            name?: string;
+            description?: string;
+            /** Format: int64 */
+            position?: number;
+        };
         PatchedSeatRequest: {
             /** Format: uuid */
             user?: string;
@@ -12722,6 +13190,15 @@ export interface components {
             mycoplasma_tested_on?: string | null;
             /** @description e.g. ATCC CRL-1573 */
             source?: string;
+            notes?: string;
+        };
+        PatchedSubmissionRoundRequest: {
+            /** Format: uuid */
+            project?: string;
+            journal?: string;
+            /** Format: date */
+            submitted_on?: string | null;
+            decision?: components["schemas"]["DecisionEnum"];
             notes?: string;
         };
         PatchedSupplierOfferRequest: {
@@ -13273,6 +13750,10 @@ export interface components {
             /** Format: date-time */
             readonly created_at: string;
         };
+        ProjectCloseRequest: {
+            /** Format: date */
+            closed_on?: string;
+        };
         ProjectCompound: {
             /** Format: uuid */
             readonly id: string;
@@ -13287,7 +13768,7 @@ export interface components {
             /** @description As in the paper: 1, 2a… */
             number?: string;
             readonly sort_key: number;
-            role?: components["schemas"]["ProjectCompoundRoleEnum"];
+            role?: components["schemas"]["Role477Enum"];
             /** @description Empty: the compound's name */
             name?: string;
             /** @description New compound (full data needed) */
@@ -13307,13 +13788,38 @@ export interface components {
             /** @default  */
             readonly procedure_label: string;
             notes?: string;
+            scope_sets?: string[];
+            readonly scope_set_names: string[];
+            /** @description From the product row used for the data: yield, ee, experiment */
+            readonly best: components["schemas"]["CompoundBest"];
             readonly check: components["schemas"]["CompoundCheck"];
             readonly open_requests: string[];
+        };
+        /** @description A compound added by hand (drawn or typed), not from an experiment. */
+        ProjectCompoundCreateRequest: {
+            /** Format: uuid */
+            project: string;
+            /** @default  */
+            smiles: string;
+            /** @default  */
+            molfile: string;
+            /** @default  */
+            name: string;
+            /**
+             * @description Empty: the next
+             * @default
+             */
+            number: string;
+            /** @default target */
+            role: components["schemas"]["Role477Enum"];
+            /** @default true */
+            is_new: boolean;
+            scope_sets?: string[];
         };
         ProjectCompoundRequest: {
             /** @description As in the paper: 1, 2a… */
             number?: string;
-            role?: components["schemas"]["ProjectCompoundRoleEnum"];
+            role?: components["schemas"]["Role477Enum"];
             /** @description Empty: the compound's name */
             name?: string;
             /** @description New compound (full data needed) */
@@ -13329,16 +13835,8 @@ export interface components {
             /** Format: uuid */
             procedure?: string | null;
             notes?: string;
+            scope_sets?: string[];
         };
-        /**
-         * @description * `target` - Target
-         *     * `intermediate` - Intermediate
-         *     * `substrate` - Scope substrate
-         *     * `product` - Product
-         *     * `by_product` - By-product
-         * @enum {string}
-         */
-        ProjectCompoundRoleEnum: "target" | "intermediate" | "substrate" | "product" | "by_product";
         ProjectHealth: {
             level: components["schemas"]["LevelEnum"];
             label: string;
@@ -13401,10 +13899,29 @@ export interface components {
         /**
          * @description * `active` - Active
          *     * `on_hold` - On hold
+         *     * `completed` - Closed
          *     * `archived` - Archived
          * @enum {string}
          */
-        ProjectStatusEnum: "active" | "on_hold" | "archived";
+        ProjectStatusEnum: "active" | "on_hold" | "completed" | "archived";
+        ProjectTimeline: {
+            /** Format: date */
+            started_on: string;
+            /** Format: date */
+            deadline: string | null;
+            /** Format: date */
+            closed_on: string | null;
+            closed_percent: number | null;
+            closed_by: string;
+            /** Format: date-time */
+            signed_at: string | null;
+            signed_by: string;
+            sealed: boolean;
+            /** @description Close, reopen, sign and archive: PI, staff */
+            can_close: boolean;
+            /** @description Staff only */
+            can_unseal: boolean;
+        };
         Protein: {
             /** Format: uuid */
             readonly id: string;
@@ -13656,6 +14173,19 @@ export interface components {
          * @enum {string}
          */
         Role049Enum: "reactant" | "product" | "catalyst" | "solvent";
+        /**
+         * @description * `target` - Target
+         *     * `starting` - Starting material
+         *     * `intermediate` - Intermediate
+         *     * `substrate` - Substrate
+         *     * `product` - Product
+         *     * `by_product` - By-product
+         *     * `catalyst` - Catalyst / ligand
+         *     * `reagent` - Reagent
+         *     * `other` - Other
+         * @enum {string}
+         */
+        Role477Enum: "target" | "starting" | "intermediate" | "substrate" | "product" | "by_product" | "catalyst" | "reagent" | "other";
         RouteNode: {
             /** Format: uuid */
             readonly id: string;
@@ -13895,6 +14425,26 @@ export interface components {
          * @enum {string}
          */
         ScopeEntryStatusEnum: "planned" | "running" | "done" | "failed";
+        ScopeSet: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            project: string;
+            name: string;
+            description?: string;
+            /** Format: int64 */
+            position?: number;
+            /** @default 0 */
+            readonly compound_count: number;
+        };
+        ScopeSetRequest: {
+            /** Format: uuid */
+            project: string;
+            name: string;
+            description?: string;
+            /** Format: int64 */
+            position?: number;
+        };
         ScopeToWorkRequest: {
             as: components["schemas"]["AsEnum"];
             /** Format: uuid */
@@ -13950,6 +14500,25 @@ export interface components {
             map?: string | null;
             /** Format: uuid */
             item?: string | null;
+        };
+        /**
+         * @description * `auto` - auto
+         *     * `dna` - dna
+         *     * `protein` - protein
+         * @enum {string}
+         */
+        SequenceToolsKindEnum: "auto" | "dna" | "protein";
+        SequenceToolsRequest: {
+            sequence: string;
+            /** @default auto */
+            kind: components["schemas"]["SequenceToolsKindEnum"];
+            /** @default false */
+            circular: boolean;
+            enzymes?: string[];
+            /** @default 60 */
+            min_orf_aa: number;
+            forward_primer?: string;
+            reverse_primer?: string;
         };
         /** @description The data of the Supporting Information, compiled into a document by the frontend. */
         SiData: {
@@ -14215,6 +14784,59 @@ export interface components {
         };
         StructureInputRequest: {
             structure: string;
+        };
+        SubmissionDocument: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            round: string;
+            kind?: components["schemas"]["SubmissionDocumentKindEnum"];
+            readonly name: string;
+            readonly size: number;
+            /** @default  */
+            readonly uploaded_by_name: string;
+            /** Format: date-time */
+            readonly created_at: string;
+        };
+        /**
+         * @description * `main` - Main text
+         *     * `si` - Supporting Information
+         *     * `cover` - Cover letter
+         *     * `reviews` - Reviewers' comments
+         *     * `response` - Response to reviewers
+         *     * `other` - Other
+         * @enum {string}
+         */
+        SubmissionDocumentKindEnum: "main" | "si" | "cover" | "reviews" | "response" | "other";
+        SubmissionDocumentRequest: {
+            /** Format: uuid */
+            round: string;
+            kind?: components["schemas"]["SubmissionDocumentKindEnum"];
+            /** Format: binary */
+            file: string;
+        };
+        SubmissionRound: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            project: string;
+            readonly number: number;
+            readonly title: string;
+            journal?: string;
+            /** Format: date */
+            submitted_on?: string | null;
+            decision?: components["schemas"]["DecisionEnum"];
+            notes?: string;
+            readonly documents: components["schemas"]["SubmissionDocument"][];
+        };
+        SubmissionRoundRequest: {
+            /** Format: uuid */
+            project: string;
+            journal?: string;
+            /** Format: date */
+            submitted_on?: string | null;
+            decision?: components["schemas"]["DecisionEnum"];
+            notes?: string;
         };
         Supplier: {
             /** Format: uuid */
@@ -15446,6 +16068,24 @@ export interface operations {
             };
         };
     };
+    bio_enzymes_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     bio_oligo_tools_create: {
         parameters: {
             query?: never;
@@ -15472,6 +16112,30 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    bio_sequence_tools_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SequenceToolsRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["SequenceToolsRequest"];
+                "multipart/form-data": components["schemas"]["SequenceToolsRequest"];
+            };
+        };
         responses: {
             /** @description No response body */
             200: {
@@ -23283,6 +23947,184 @@ export interface operations {
             };
         };
     };
+    group_backups_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    group_backups_retrieve_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    group_backups_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    group_backups_restore_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    group_backups_run_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    group_backups_runs_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    group_backups_runs_contents_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    group_backups_runs_download_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    group_backups_options_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     groups_list: {
         parameters: {
             query?: {
@@ -26827,10 +27669,16 @@ export interface operations {
     organizer_compounds_list: {
         parameters: {
             query?: {
+                /** @description complete or incomplete (journal checklist) */
+                data?: string;
+                is_new?: boolean;
                 project?: string;
                 /** @description Name, number or formula */
                 q?: string;
+                /** @description One role, or several separated by commas */
                 role?: string;
+                /** @description A scope set id, or 'none' */
+                scope_set?: string;
                 /** @description SMILES or SMARTS */
                 substructure?: string;
             };
@@ -26850,13 +27698,57 @@ export interface operations {
             };
         };
     };
-    organizer_compounds_retrieve: {
+    organizer_compounds_create: {
         parameters: {
             query?: {
+                /** @description complete or incomplete (journal checklist) */
+                data?: string;
+                is_new?: boolean;
                 project?: string;
                 /** @description Name, number or formula */
                 q?: string;
+                /** @description One role, or several separated by commas */
                 role?: string;
+                /** @description A scope set id, or 'none' */
+                scope_set?: string;
+                /** @description SMILES or SMARTS */
+                substructure?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectCompoundCreateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ProjectCompoundCreateRequest"];
+                "multipart/form-data": components["schemas"]["ProjectCompoundCreateRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCompound"];
+                };
+            };
+        };
+    };
+    organizer_compounds_retrieve: {
+        parameters: {
+            query?: {
+                /** @description complete or incomplete (journal checklist) */
+                data?: string;
+                is_new?: boolean;
+                project?: string;
+                /** @description Name, number or formula */
+                q?: string;
+                /** @description One role, or several separated by commas */
+                role?: string;
+                /** @description A scope set id, or 'none' */
+                scope_set?: string;
                 /** @description SMILES or SMARTS */
                 substructure?: string;
             };
@@ -26882,10 +27774,16 @@ export interface operations {
     organizer_compounds_update: {
         parameters: {
             query?: {
+                /** @description complete or incomplete (journal checklist) */
+                data?: string;
+                is_new?: boolean;
                 project?: string;
                 /** @description Name, number or formula */
                 q?: string;
+                /** @description One role, or several separated by commas */
                 role?: string;
+                /** @description A scope set id, or 'none' */
+                scope_set?: string;
                 /** @description SMILES or SMARTS */
                 substructure?: string;
             };
@@ -26917,10 +27815,16 @@ export interface operations {
     organizer_compounds_destroy: {
         parameters: {
             query?: {
+                /** @description complete or incomplete (journal checklist) */
+                data?: string;
+                is_new?: boolean;
                 project?: string;
                 /** @description Name, number or formula */
                 q?: string;
+                /** @description One role, or several separated by commas */
                 role?: string;
+                /** @description A scope set id, or 'none' */
+                scope_set?: string;
                 /** @description SMILES or SMARTS */
                 substructure?: string;
             };
@@ -26945,10 +27849,16 @@ export interface operations {
     organizer_compounds_partial_update: {
         parameters: {
             query?: {
+                /** @description complete or incomplete (journal checklist) */
+                data?: string;
+                is_new?: boolean;
                 project?: string;
                 /** @description Name, number or formula */
                 q?: string;
+                /** @description One role, or several separated by commas */
                 role?: string;
+                /** @description A scope set id, or 'none' */
+                scope_set?: string;
                 /** @description SMILES or SMARTS */
                 substructure?: string;
             };
@@ -26980,10 +27890,16 @@ export interface operations {
     organizer_compounds_reorder_create: {
         parameters: {
             query?: {
+                /** @description complete or incomplete (journal checklist) */
+                data?: string;
+                is_new?: boolean;
                 project?: string;
                 /** @description Name, number or formula */
                 q?: string;
+                /** @description One role, or several separated by commas */
                 role?: string;
+                /** @description A scope set id, or 'none' */
+                scope_set?: string;
                 /** @description SMILES or SMARTS */
                 substructure?: string;
             };
@@ -27012,10 +27928,16 @@ export interface operations {
     organizer_compounds_sync_create: {
         parameters: {
             query?: {
+                /** @description complete or incomplete (journal checklist) */
+                data?: string;
+                is_new?: boolean;
                 project?: string;
                 /** @description Name, number or formula */
                 q?: string;
+                /** @description One role, or several separated by commas */
                 role?: string;
+                /** @description A scope set id, or 'none' */
+                scope_set?: string;
                 /** @description SMILES or SMARTS */
                 substructure?: string;
             };
@@ -28127,6 +29049,30 @@ export interface operations {
             };
         };
     };
+    organizer_papers_refresh_create: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this paper. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Paper"];
+                };
+            };
+        };
+    };
     organizer_papers_lookup_retrieve: {
         parameters: {
             query: {
@@ -28361,6 +29307,40 @@ export interface operations {
             };
         };
     };
+    organizer_projects_close_create: {
+        parameters: {
+            query?: {
+                group?: string;
+                /** @description Only projects I am a member of */
+                mine?: boolean;
+                /** @description active, on_hold, archived */
+                status?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this project. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ProjectCloseRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ProjectCloseRequest"];
+                "multipart/form-data": components["schemas"]["ProjectCloseRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerProject"];
+                };
+            };
+        };
+    };
     organizer_projects_history_list: {
         parameters: {
             query?: {
@@ -28461,6 +29441,34 @@ export interface operations {
             };
         };
     };
+    organizer_projects_reopen_create: {
+        parameters: {
+            query?: {
+                group?: string;
+                /** @description Only projects I am a member of */
+                mine?: boolean;
+                /** @description active, on_hold, archived */
+                status?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this project. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerProject"];
+                };
+            };
+        };
+    };
     organizer_projects_report_retrieve: {
         parameters: {
             query?: {
@@ -28547,6 +29555,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiData"];
+                };
+            };
+        };
+    };
+    organizer_projects_sign_create: {
+        parameters: {
+            query?: {
+                group?: string;
+                /** @description Only projects I am a member of */
+                mine?: boolean;
+                /** @description active, on_hold, archived */
+                status?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this project. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerProject"];
+                };
+            };
+        };
+    };
+    organizer_projects_unseal_create: {
+        parameters: {
+            query?: {
+                group?: string;
+                /** @description Only projects I am a member of */
+                mine?: boolean;
+                /** @description active, on_hold, archived */
+                status?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this project. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerProject"];
                 };
             };
         };
@@ -28909,6 +29973,161 @@ export interface operations {
             };
         };
     };
+    organizer_scope_sets_list: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeSet"][];
+                };
+            };
+        };
+    };
+    organizer_scope_sets_create: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeSetRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ScopeSetRequest"];
+                "multipart/form-data": components["schemas"]["ScopeSetRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeSet"];
+                };
+            };
+        };
+    };
+    organizer_scope_sets_retrieve: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this scope set. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeSet"];
+                };
+            };
+        };
+    };
+    organizer_scope_sets_update: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this scope set. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeSetRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ScopeSetRequest"];
+                "multipart/form-data": components["schemas"]["ScopeSetRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeSet"];
+                };
+            };
+        };
+    };
+    organizer_scope_sets_destroy: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this scope set. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    organizer_scope_sets_partial_update: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this scope set. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedScopeSetRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedScopeSetRequest"];
+                "multipart/form-data": components["schemas"]["PatchedScopeSetRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeSet"];
+                };
+            };
+        };
+    };
     organizer_scope_retrieve: {
         parameters: {
             query?: {
@@ -29042,6 +30261,228 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScopeEntry"];
+                };
+            };
+        };
+    };
+    organizer_submission_documents_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["SubmissionDocumentRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["SubmissionDocumentRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionDocument"];
+                };
+            };
+        };
+    };
+    organizer_submission_documents_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this submission document. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    organizer_submission_documents_download_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this submission document. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+        };
+    };
+    organizer_submission_rounds_list: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionRound"][];
+                };
+            };
+        };
+    };
+    organizer_submission_rounds_create: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmissionRoundRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["SubmissionRoundRequest"];
+                "multipart/form-data": components["schemas"]["SubmissionRoundRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionRound"];
+                };
+            };
+        };
+    };
+    organizer_submission_rounds_retrieve: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this submission round. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionRound"];
+                };
+            };
+        };
+    };
+    organizer_submission_rounds_update: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this submission round. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmissionRoundRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["SubmissionRoundRequest"];
+                "multipart/form-data": components["schemas"]["SubmissionRoundRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionRound"];
+                };
+            };
+        };
+    };
+    organizer_submission_rounds_destroy: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this submission round. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    organizer_submission_rounds_partial_update: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A UUID string identifying this submission round. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedSubmissionRoundRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedSubmissionRoundRequest"];
+                "multipart/form-data": components["schemas"]["PatchedSubmissionRoundRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionRound"];
                 };
             };
         };

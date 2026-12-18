@@ -27,53 +27,22 @@ def _part(api, world, key):
     return next(p for p in d["progress"]["parts"] if p["key"] == key), d["progress"]
 
 
-def test_progress_counts_tasks_literature_milestones_and_route(api, world):
+def test_progress_counts_tasks_and_characterisation_only(api, world):
+    """Literature, milestones and route no longer count (2026-12-18)."""
     p, a = world["people"], world["a"]
     api.force_authenticate(p["pi"])
     ProjectProfile.for_project(a)
-    ProjectProfile.objects.filter(project=a).update(weights={"milestones": 1, "route": 1})
     Task.objects.create(
-        project=a, title="t1", assignee=p["postdoc"], hours=3, status="done", done_at=date.today()
+        project=a, title="t1", assignee=p["postdoc"], hours=5, status="done", done_at=date.today()
     )
     Task.objects.create(
-        project=a, title="t2", assignee=p["postdoc"], hours=1, due=date.today() - timedelta(days=1)
-    )
-    api.post(
-        f"{ORG}/papers/",
-        {"project": str(a.id), "doi": "https://doi.org/10.1021/ol1", "status": "read"},
-        format="json",
+        project=a, title="t2", assignee=p["postdoc"], hours=3, due=date.today() - timedelta(days=1)
     )
     api.post(f"{ORG}/papers/", {"project": str(a.id), "title": "A review"}, format="json")
-    api.post(
-        f"{ORG}/milestones/",
-        {
-            "project": str(a.id),
-            "title": "Scope done",
-            "weight": 2,
-            "done_at": date.today().isoformat(),
-        },
-        format="json",
-    )
-    api.post(
-        f"{ORG}/milestones/", {"project": str(a.id), "title": "Paper", "weight": 2}, format="json"
-    )
-    target = api.post(
-        f"{ORG}/route/",
-        {"project": str(a.id), "label": "Target", "status": "to_try"},
-        format="json",
-    ).json()
-    api.post(
-        f"{ORG}/route/",
-        {"project": str(a.id), "label": "Step 1", "status": "works", "parent": target["id"]},
-        format="json",
-    )
     tasks, prog = _part(api, world, "tasks")
-    assert (tasks["done"], tasks["total"], tasks["percent"]) == (3, 4, 75)
-    assert _part(api, world, "literature")[0]["percent"] == 50
-    assert _part(api, world, "milestones")[0]["percent"] == 50
-    assert _part(api, world, "route")[0]["percent"] == 50
-    # tasks 75 ×3, literature 50 ×1, milestones 50 ×1, route 50 ×1 (no compounds)
-    # 375 / 6 = 62.5 → 63: half up, like Lab Organizer's Math.round
+    assert (tasks["done"], tasks["total"]) == (5, 8)
+    assert [x["key"] for x in prog["parts"]] == ["tasks", "characterisation"]
+    # 5 / 8 = 62.5 → 63: half up, like Lab Organizer's Math.round
     assert prog["computed_percent"] == 63
     assert prog["health"]["label"] == "1 overdue" and prog["open_tasks"] == 1
 

@@ -39,8 +39,9 @@ import { fmtDate, notifyError, notifyOk, StatusBadge } from '../../components/pi
 import { IdeaBoard } from './Ideas'
 import { ImportLabOrganizer } from './ImportLabOrganizer'
 import { TaskList } from './Tasks'
-import { CompoundRegister, SiPanel } from './Compounds'
-import { LiteraturePanel, MilestonesPanel, RoutePanel, ScopePanel } from './Extras'
+import { CompoundBoard, ScopeView } from './CompoundBoard'
+import { LiteraturePanel } from './Extras'
+import { SubmissionPanel } from './Submission'
 import { OverviewExtras } from './RoleHome'
 import { daysLeft, HEALTH_COLOR, sortProjects, STATUS_LABEL } from './progress'
 
@@ -133,7 +134,7 @@ export default function Projects() {
             <Group mt="md" justify="space-between" align="center">
               <Group gap={6}>
                 <HealthBadge p={p} />
-                {p.status !== 'active' && <Badge variant="outline" color="gray">{STATUS_LABEL[p.status ?? 'active']}</Badge>}
+                {p.status === 'on_hold' && p.progress.health.level !== 'muted' && <Badge variant="outline" color="gray">{STATUS_LABEL[p.status]}</Badge>}
               </Group>
               <Avatar.Group spacing="xs">
                 {p.members.slice(0, 4).map((m) => (
@@ -247,7 +248,7 @@ export function ProjectPage() {
             <Title order={1} fz={30}>{p.name}</Title>
             <Group gap={6} mt={4}>
               <HealthBadge p={p} />
-              <Badge variant="outline" color="gray">{STATUS_LABEL[p.status ?? 'active']}</Badge>
+              {pr.health.level !== 'muted' && <Badge variant="outline" color="gray">{STATUS_LABEL[p.status ?? 'active']}</Badge>}
               {p.code && <Badge variant="light" color="gray" ff="ui-monospace, Menlo, monospace">{p.code}</Badge>}
               <Text size="sm" c="dimmed">{p.group_name}</Text>
             </Group>
@@ -261,28 +262,27 @@ export function ProjectPage() {
       </Group>
       {(p.goal || p.description) && <Text style={{ whiteSpace: 'pre-wrap' }}>{p.goal || p.description}</Text>}
 
+      {p.timeline.sealed && (
+        <Alert color="gray" variant="light">
+          Signed and archived by {p.timeline.signed_by} on {fmtDate(p.timeline.signed_at)}: nothing in this project changes any more.
+        </Alert>
+      )}
       <Tabs value={tab} onChange={setTab} keepMounted={false}>
         <Tabs.List mb="lg">
           <Tabs.Tab value="overview">Overview</Tabs.Tab>
           <Tabs.Tab value="tasks">Tasks</Tabs.Tab>
-          <Tabs.Tab value="ideas">Ideas</Tabs.Tab>
           <Tabs.Tab value="compounds">Compounds</Tabs.Tab>
-          <Tabs.Tab value="si">SI</Tabs.Tab>
-          <Tabs.Tab value="route">Route</Tabs.Tab>
           <Tabs.Tab value="scope">Scope</Tabs.Tab>
           <Tabs.Tab value="literature">Literature</Tabs.Tab>
-          <Tabs.Tab value="milestones">Milestones & samples</Tabs.Tab>
+          <Tabs.Tab value="submission">Submission</Tabs.Tab>
+          <Tabs.Tab value="people">People</Tabs.Tab>
+          <Tabs.Tab value="ideas">Ideas</Tabs.Tab>
         </Tabs.List>
-        <Tabs.Panel value="route"><RoutePanel project={p} /></Tabs.Panel>
-        <Tabs.Panel value="scope"><ScopePanel project={p} /></Tabs.Panel>
+        <Tabs.Panel value="scope"><ScopeView project={p} /></Tabs.Panel>
         <Tabs.Panel value="literature"><LiteraturePanel project={p} /></Tabs.Panel>
-        <Tabs.Panel value="milestones"><MilestonesPanel project={p} /></Tabs.Panel>
-        <Tabs.Panel value="compounds">
-          <CompoundRegister project={p} />
-        </Tabs.Panel>
-        <Tabs.Panel value="si">
-          <SiPanel project={p} />
-        </Tabs.Panel>
+        <Tabs.Panel value="compounds"><CompoundBoard project={p} /></Tabs.Panel>
+        <Tabs.Panel value="submission"><SubmissionPanel project={p} /></Tabs.Panel>
+        <Tabs.Panel value="people"><Members project={p} /></Tabs.Panel>
         <Tabs.Panel value="tasks">
           <TaskList project={p} />
         </Tabs.Panel>
@@ -323,7 +323,7 @@ export function ProjectPage() {
             <DeadlineText deadline={p.deadline} />
           </Group>
         </Card>
-        <Members project={p} />
+        <Timeline project={p} />
       </SimpleGrid>
       <OverviewExtras project={p} />
 
@@ -366,6 +366,92 @@ export function ProjectPage() {
   )
 }
 
+/** Start (the creation date), deadline, closing with the percentage reached, signing. */
+function Timeline({ project }: { project: OrganizerProject }) {
+  const qc = useQueryClient()
+  const t = project.timeline
+  const [closing, setClosing] = useState(false)
+  const [signing, setSigning] = useState(false)
+  const [day, setDay] = useState(new Date().toISOString().slice(0, 10))
+  const act = useMutation({
+    mutationFn: (what: 'close' | 'reopen' | 'sign' | 'unseal') => post(`/api/organizer/projects/${project.id}/${what}/`, what === 'close' ? { closed_on: day } : {}),
+    onSuccess: () => {
+      setClosing(false)
+      setSigning(false)
+      qc.invalidateQueries({ queryKey: ['organizer-project', project.id] })
+      qc.invalidateQueries({ queryKey: ['organizer-projects'] })
+    },
+    onError: notifyError,
+  })
+  const deadline = useMutation({
+    mutationFn: (d: string | null) => patch(`/api/organizer/projects/${project.id}/profile/`, { deadline: d }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['organizer-project', project.id] }),
+    onError: notifyError,
+  })
+  const row = (label: string, value: React.ReactNode, color?: string) => (
+    <Group justify="space-between" wrap="nowrap">
+      <Group gap={8} wrap="nowrap">
+        <Box w={10} h={10} style={{ borderRadius: 5, background: color ?? 'var(--mantine-color-gray-4)' }} />
+        <Text size="sm">{label}</Text>
+      </Group>
+      <Box>{value}</Box>
+    </Group>
+  )
+  return (
+    <Card padding="lg">
+      <Text fw={600} mb="sm">Timeline</Text>
+      <Stack gap="sm">
+        {row('Started', <Text size="sm">{fmtDate(t.started_on)}</Text>, 'var(--mantine-color-blue-5)')}
+        {row(
+          'Deadline',
+          t.can_close && !t.closed_on ? (
+            <TextInput size="xs" type="date" w={150} value={t.deadline ?? ''} onChange={(e) => deadline.mutate(e.currentTarget.value || null)} />
+          ) : (
+            <Text size="sm">{t.deadline ? fmtDate(t.deadline) : '—'}</Text>
+          ),
+          t.deadline ? 'var(--mantine-color-orange-5)' : undefined,
+        )}
+        {row(
+          'Closed',
+          <Text size="sm">{t.closed_on ? `${fmtDate(t.closed_on)} at ${t.closed_percent}% (${t.closed_by})` : '—'}</Text>,
+          t.closed_on ? 'var(--mantine-color-teal-5)' : undefined,
+        )}
+        {row(
+          'Signed and archived',
+          <Text size="sm">{t.signed_at ? `${fmtDate(t.signed_at)} (${t.signed_by})` : '—'}</Text>,
+          t.signed_at ? 'var(--mantine-color-dark-4)' : undefined,
+        )}
+      </Stack>
+      {(t.can_close || t.can_unseal) && (
+        <Group mt="md" gap="xs">
+          {t.can_close && !t.closed_on && <Button size="xs" onClick={() => setClosing(true)}>Close the project</Button>}
+          {t.can_close && t.closed_on && (
+            <>
+              <Button size="xs" variant="default" onClick={() => act.mutate('reopen')} loading={act.isPending && act.variables === 'reopen'}>Reopen</Button>
+              <Button size="xs" color="dark" onClick={() => setSigning(true)}>Sign and archive</Button>
+            </>
+          )}
+          {t.can_unseal && <Button size="xs" variant="default" color="red" onClick={() => act.mutate('unseal')} loading={act.isPending}>Remove the signature (admin)</Button>}
+        </Group>
+      )}
+      {t.closed_on && !t.sealed && <Text size="xs" c="dimmed" mt={6}>Closed projects stay editable until they are signed and archived.</Text>}
+      <Modal opened={closing} onClose={() => setClosing(false)} title="Close the project">
+        <Stack>
+          <Text size="sm">The project is at <b>{project.progress.percent}%</b>. Closing keeps this percentage and the end date; the project stays editable, and you can reopen it, until you sign and archive it.</Text>
+          <TextInput label="End date" type="date" value={day} onChange={(e) => setDay(e.currentTarget.value)} />
+          <Button onClick={() => act.mutate('close')} loading={act.isPending}>Close at {project.progress.percent}%</Button>
+        </Stack>
+      </Modal>
+      <Modal opened={signing} onClose={() => setSigning(false)} title="Sign and archive">
+        <Stack>
+          <Text size="sm">After signing nothing in the project changes any more: tasks, compounds, literature, submission and people stay as they are. Only an administrator can remove the signature.</Text>
+          <Button color="dark" onClick={() => act.mutate('sign')} loading={act.isPending}>Sign and archive</Button>
+        </Stack>
+      </Modal>
+    </Card>
+  )
+}
+
 function Members({ project }: { project: OrganizerProject }) {
   const qc = useQueryClient()
   const manage = project.my_access === 'manage'
@@ -400,7 +486,8 @@ function Members({ project }: { project: OrganizerProject }) {
   const supervisors = project.members.filter((m) => m.group_role === 'postdoc' || m.group_role === 'phd')
   return (
     <Card padding="lg">
-      <Text fw={600} mb="sm">People</Text>
+      <Text fw={600}>People</Text>
+      <Text size="xs" c="dimmed" mb="sm">Everyone involved in the project. Only the PI (and administrators) change this list.</Text>
       {project.members.length === 0 && (
         <Text size="sm" c="dimmed" mb="sm">
           Nobody is assigned yet: the group's PostDocs and PhDs can still file experiments here.
@@ -461,28 +548,20 @@ function Members({ project }: { project: OrganizerProject }) {
 const WEIGHT_LABELS: Record<string, string> = {
   tasks: 'Tasks (hours)',
   characterisation: 'Characterisation',
-  literature: 'Literature',
-  milestones: 'Milestones',
-  route: 'Synthetic route',
 }
 
 function ProjectSettings({ opened, onClose, project }: { opened: boolean; onClose: () => void; project: OrganizerProject }) {
   const qc = useQueryClient()
-  const [v, setV] = useState<ProjectProfilePatch & { status: string }>({
+  const [v, setV] = useState<ProjectProfilePatch>({
     color: project.color,
     goal: project.goal,
     deadline: project.deadline,
     weights: project.weights,
     progress_override: project.progress.override?.percent ?? null,
     override_note: project.progress.override?.note ?? '',
-    status: project.status ?? 'active',
   })
   const save = useMutation({
-    mutationFn: async () => {
-      const { status, ...profile } = v
-      if (status !== project.status) await patch(`/api/projects/${project.id}/`, { status })
-      return patch(`/api/organizer/projects/${project.id}/profile/`, { ...profile, deadline: profile.deadline || null })
-    },
+    mutationFn: () => patch(`/api/organizer/projects/${project.id}/profile/`, { ...v, deadline: v.deadline || null }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['organizer-project', project.id] })
       qc.invalidateQueries({ queryKey: ['organizer-projects'] })
@@ -496,20 +575,14 @@ function ProjectSettings({ opened, onClose, project }: { opened: boolean; onClos
     <Modal opened={opened} onClose={onClose} title="Project settings" size="lg">
       <Stack>
         <Group grow>
-          <Select
-            label="Status"
-            data={Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))}
-            value={v.status}
-            onChange={(s) => s && setV({ ...v, status: s })}
-          />
           <TextInput label="Deadline" type="date" value={v.deadline ?? ''} onChange={(e) => setV({ ...v, deadline: e.currentTarget.value || null })} />
           <ColorInput label="Colour" value={v.color ?? ''} onChange={(c) => setV({ ...v, color: c })} />
         </Group>
         <Textarea label="Goal" autosize minRows={2} value={v.goal ?? ''} onChange={(e) => setV({ ...v, goal: e.currentTarget.value })} />
         <div>
           <Text size="sm" fw={500}>What the percentage is made of</Text>
-          <Text size="xs" c="dimmed" mb={6}>Weight 0: shown but not counted. Lab Organizer's default is tasks 3, characterisation 2, literature 1.</Text>
-          <SimpleGrid cols={{ base: 2, sm: 5 }}>
+          <Text size="xs" c="dimmed" mb={6}>Weight 0: shown but not counted. The default is tasks 3, characterisation 2.</Text>
+          <SimpleGrid cols={{ base: 2, sm: 4 }}>
             {Object.keys(WEIGHT_LABELS).map((k) => (
               <NumberInput
                 key={k}

@@ -387,7 +387,11 @@ class ProjectViewSet(viewsets.ModelViewSet):
         serializer.save(created_by=self.request.user)
 
     def perform_update(self, serializer):
+        from .permissions import is_sealed
+
         self._check_pi(serializer.instance.group)
+        if is_sealed(serializer.instance):
+            raise PermissionDenied("This project is signed and archived.")
         if "group" in serializer.validated_data:
             self._check_pi(serializer.validated_data["group"])
         serializer.save()

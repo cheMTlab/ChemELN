@@ -25,23 +25,20 @@ The PI assigns people to a project under **Projects → a project → People**. 
 their procedures. See also [People & permissions](permissions.md).
 
 ## Projects and progress
-**Projects** lists the projects with their percentage and their health. A project page has tabs:
+The **Projects** menu has three pages, for everyone: **Dashboard** (the projects with their
+percentage and health), **Daily work** and **Ideas**. A project page has tabs:
 - Overview
 - Tasks
-- Ideas
 - Compounds
-- SI
-- Route
 - Scope
 - Literature
-- Milestones & samples
+- Submission
+- People
+- Ideas
 
 **The percentage** is a weighted mean, as in Lab Organizer:
 - tasks, in hours done of all hours (weight 3);
-- compounds complete for the journal (weight 2);
-- papers read (weight 1);
-- milestones and steps of the synthetic route, both weight 0 until the PI turns them on under
-  **Settings**.
+- compounds complete for the journal (weight 2).
 
 A part with nothing in it does not count. The PI can also set the percentage by hand, with a
 note: the computed value stays visible next to it.
@@ -56,6 +53,15 @@ note: the computed value stays visible next to it.
 
 Badges also warn about accepted ideas never started and characterisation requests waiting for
 more than a week.
+
+**Timeline** (on the Overview):
+- **Started**: the day the project was created; it does not change.
+- **Deadline**: of the whole project, set by the PI.
+- **Close the project**: the PI (or an administrator) closes it, with the end date and the
+  percentage reached at that moment. A closed project stays editable, and can be reopened.
+- **Sign and archive**: then nothing in the project changes any more (tasks, ideas, compounds,
+  literature, submission, people), not even for the PI. Only an administrator can remove the
+  signature.
 
 The **Overview** also has:
 - the trend of the percentage, with one point a day;
@@ -135,16 +141,26 @@ Tasks are added in the project's **Tasks** tab.
 
 Daily work is on the phone too: from Home, or with the PWA's *Daily work* shortcut.
 
-## Compounds, characterisation and the SI
-**Compounds** is the project's register:
+## Compounds, scope, characterisation and the SI
+**Compounds** is the project's register, shown as boxes with the structure:
 - Each product of the project's experiments joins it as soon as it is saved in the lab book, once
   per structure. **Add products from experiments** catches up on products saved before.
-- Number the compounds as in the paper (1, 2a…) and move them up or down. **Renumber** numbers
-  them 1, 2, 3… in the order shown.
+- **Draw a compound** adds one that does not come from an experiment (a target, a starting
+  material, a ligand…).
+- Numbers are given automatically (the next free one) and stay editable (1, 2a…).
+  **Renumber** numbers them 1, 2, 3… in the order shown.
+- Each compound has a **role** (target, starting material, intermediate, substrate, product,
+  by-product, catalyst / ligand, reagent, other) and can be in one or more **scopes**.
+  **Scopes…** creates and renames them (aryl bromides, heteroarenes, late-stage…).
 - Say whether each compound is new or known.
-- Search by substructure or formula.
+- Filter by name or number, role, scope, complete or missing data, new or known, substructure.
+- Clicking a box opens the compound: everything is edited there, and **Request data** asks for
+  measurements.
+- Below the boxes are the project's open characterisation requests.
 
-**The checklist** follows the project's journal, chosen by the PI under **SI**. The built-in
+**Scope** only shows the compounds marked for each scope, scope by scope, with yield and ee.
+
+**The checklist** follows the project's journal, chosen by the PI in the SI generator. The built-in
 profiles were read from each journal's author guidelines (the date is shown):
 - *J. Org. Chem.* and *Org. Lett.*
 - *Angewandte* and *Chem. Eur. J.*
@@ -169,13 +185,21 @@ in the lab book, so data are typed once. Attaching a data file to an experiment 
 - It never overwrites a file or a value already chosen, and never touches a signed experiment.
 
 **Request data** asks for techniques on a compound. Each request becomes a task for whoever
-measures it and appears in their **Characterisation** queue. A request closes itself when:
+measures it and appears in the project's list of requests. A request closes itself when:
 - a matching file is attached (from the instrument agent or by hand);
 - or the data for that technique are written in the product's characterisation.
 
 When a file name is not clear, the request waits for **Confirm file**.
 
-**SI** compiles the Supporting Information:
+## Submission
+**Submission** has two parts:
+- **Submission & revisions**: the submission, then the first, second… round of revision. Each
+  has its journal, date and decision, and its documents: main text, Supporting Information, cover
+  letter, reviewers' comments, response to reviewers, others. Everyone who sees the project
+  downloads them; the people who work on it upload them.
+- **SI generator**, below.
+
+The **SI generator** compiles the Supporting Information:
 - general information (your text, plus the NMR frequencies and solvents taken from the data);
 - general procedures (GP A, GP B…: each written from one experiment and chosen per compound);
 - every compound in number order, in the same journal style as the experiment page;
@@ -184,25 +208,19 @@ When a file name is not clear, the request waits for **Confirm file**.
 It exports to **Word** (with the spectra drawn from their data files), **LaTeX** and
 **Markdown**. Before exporting, it lists what is still missing.
 
-## More for organic chemists
-- **Route**: the synthetic route as a tree, from the target down to the starting materials. Each
-  step has a status (to try, tried, works, optimised, scaled up), the experiments that made it
-  and the best yield.
-- **Scope**: the substrate table with yield, ee, dr and status. An empty entry becomes a task or
-  an idea in one click.
-- **Literature**: papers to read / read / key. When the administrator has turned on external
-  lookups (`CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS`), pasting a DOI fills in the title, authors,
-  journal and year from Crossref; only the DOI is sent. Otherwise DOIs are links and the rest is
-  typed in.
-- **Milestones & samples**:
-  - The PI's milestones. A *manuscript* milestone shows how ready the SI data are.
-  - Samples sent to collaborators (X-ray, biology, external measurements), with a reminder in
-    your daily e-mail.
+## Literature and people
+- **Literature**: paste a DOI or a link to the paper; nothing else is typed. When the
+  administrator has turned on external lookups (`CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS`), title,
+  authors, journal and year are filled in: from Crossref for a DOI (also the one inside a
+  publisher's link, Nature and RSC links included), otherwise from the citation tags of the
+  paper's page. Only the DOI or the link is sent, never to private or local addresses. Mark a
+  paper as **important** with the star, and write what it is relevant for in its note.
+- **People**: everyone on the project, with their role and supervisor. Everyone sees it; only the
+  PI (and administrators) change it.
 - **Supervised students**: a student with a supervisor cannot start a draft experiment until
   the supervisor (or the PI) approves the procedure. Supervisors see *Procedures to approve*
   on their Home.
-- **Training & safety**: the PI's checklist for new people. Students tick what they have done,
-  and the supervisor signs it off.
+
 
 ## Coming from Lab Organizer
 Download Lab Organizer's `data.json` from its private GitHub repository, then:

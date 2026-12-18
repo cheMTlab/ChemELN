@@ -71,14 +71,9 @@ def task_hours(project: Project) -> tuple[float, float, int, int, float]:
 
 
 def parts(project: Project, profile: ProjectProfile) -> list[progress.Part]:
-    from .models import ROUTE_DONE, Milestone, Paper, RouteNode
-
     w = profile.effective_weights()
     char_done, char_total = characterisation_counts(project)
     t_done, t_total, *_ = task_hours(project)
-    papers = Paper.objects.filter(project=project)
-    ms = list(Milestone.objects.filter(project=project))
-    route = RouteNode.objects.filter(project=project)
     return [
         progress.Part("tasks", "Tasks (hours)", round(t_done, 2), round(t_total, 2), w["tasks"]),
         progress.Part(
@@ -87,27 +82,6 @@ def parts(project: Project, profile: ProjectProfile) -> list[progress.Part]:
             char_done,
             char_total,
             w["characterisation"],
-        ),
-        progress.Part(
-            "literature",
-            "Literature read",
-            papers.exclude(status="to_read").count(),
-            papers.count(),
-            w["literature"],
-        ),
-        progress.Part(
-            "milestones",
-            "Milestones",
-            sum(m.weight for m in ms if m.done_at),
-            sum(m.weight for m in ms),
-            w["milestones"],
-        ),
-        progress.Part(
-            "route",
-            "Synthetic route",
-            route.filter(status__in=ROUTE_DONE).count(),
-            route.count(),
-            w["route"],
         ),
     ]
 

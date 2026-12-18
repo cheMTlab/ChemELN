@@ -15,7 +15,7 @@ from apps.core.models import BaseModel
 
 # Weights of the parts of a project's progress (Lab Organizer: tasks 3, characterisation 2,
 # literature 1). Parts with weight 0 are shown but do not count.
-DEFAULT_WEIGHTS = {"tasks": 3, "characterisation": 2, "literature": 1, "milestones": 0, "route": 0}
+DEFAULT_WEIGHTS = {"tasks": 3, "characterisation": 2}
 
 PROJECT_COLORS = [
     "#4263eb",
@@ -57,8 +57,23 @@ class ProjectProfile(BaseModel):
     si_general = models.TextField(
         blank=True, help_text="General information of the SI (suppliers, drying, equipment)"
     )
+    # time line: the start is the project's creation; closing records the end and the
+    # percentage reached; signing archives it and nothing changes any more
+    closed_on = models.DateField(null=True, blank=True)
+    closed_percent = models.PositiveSmallIntegerField(null=True, blank=True)
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    signed_at = models.DateTimeField(null=True, blank=True)
+    signed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
 
     history = HistoricalRecords()
+
+    @property
+    def is_sealed(self) -> bool:
+        return self.signed_at is not None
 
     def __str__(self) -> str:
         return f"Organizer settings of {self.project}"
@@ -515,10 +530,33 @@ class JournalProfile(BaseModel):
 
 class CompoundRole(models.TextChoices):
     TARGET = "target", "Target"
+    STARTING = "starting", "Starting material"
     INTERMEDIATE = "intermediate", "Intermediate"
-    SUBSTRATE = "substrate", "Scope substrate"
+    SUBSTRATE = "substrate", "Substrate"
     PRODUCT = "product", "Product"
     BY_PRODUCT = "by_product", "By-product"
+    CATALYST = "catalyst", "Catalyst / ligand"
+    REAGENT = "reagent", "Reagent"
+    OTHER = "other", "Other"
+
+
+class ScopeSet(BaseModel):
+    """A named set of compounds shown together as a scope (a project may have several:
+    aryl bromides, heteroarenes, late-stage functionalisation…)."""
+
+    project = models.ForeignKey("eln.Project", on_delete=models.CASCADE, related_name="scope_sets")
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True)
+    position = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["project", "name"], name="uniq_scope_set_name")
+        ]
+
+    def __str__(self) -> str:
+        return self.name
 
 
 class GeneralProcedure(BaseModel):
@@ -579,6 +617,8 @@ class ProjectCompound(BaseModel):
         on_delete=models.SET_NULL,
         related_name="compounds",
     )
+    scope_sets = models.ManyToManyField(ScopeSet, blank=True, related_name="compounds")
+    molfile = models.TextField(blank=True, help_text="As drawn, when added by hand")
     notes = models.TextField(blank=True)
 
     history = HistoricalRecords()
@@ -710,9 +750,10 @@ class Paper(BaseModel):
     authors = models.CharField(max_length=400, blank=True)
     journal = models.CharField(max_length=200, blank=True)
     year = models.PositiveSmallIntegerField(null=True, blank=True)
-    url = models.URLField(blank=True)
+    url = models.URLField(max_length=500, blank=True)
     status = models.CharField(max_length=8, choices=STATUS, default="to_read")
-    notes = models.TextField(blank=True)
+    important = models.BooleanField(default=False, help_text="Key paper, very pertinent")
+    notes = models.TextField(blank=True, help_text="What it is relevant for")
     added_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
@@ -892,3 +933,64 @@ class ProjectLogEntry(BaseModel):
 
     def __str__(self) -> str:
         return self.text[:60]
+
+
+# --- submission and revisions -----------------------------------------------------------------
+class Decision(models.TextChoices):
+    PENDING = "pending", "Waiting"
+    MINOR = "minor", "Minor revision"
+    MAJOR = "major", "Major revision"
+    ACCEPTED = "accepted", "Accepted"
+    REJECTED = "rejected", "Rejected"
+
+
+class SubmissionRound(BaseModel):
+    """Round 0 is the submission; 1, 2… are the rounds of revision."""
+
+    project = models.ForeignKey(
+        "eln.Project", on_delete=models.CASCADE, related_name="submission_rounds"
+    )
+    number = models.PositiveSmallIntegerField(default=0)
+    journal = models.CharField(max_length=200, blank=True)
+    submitted_on = models.DateField(null=True, blank=True)
+    decision = models.CharField(max_length=10, choices=Decision.choices, default="pending")
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["project", "number"]
+        constraints = [
+            models.UniqueConstraint(fields=["project", "number"], name="uniq_submission_round")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.project} round {self.number}"
+
+
+class DocumentKind(models.TextChoices):
+    MAIN = "main", "Main text"
+    SI = "si", "Supporting Information"
+    COVER = "cover", "Cover letter"
+    REVIEWS = "reviews", "Reviewers' comments"
+    RESPONSE = "response", "Response to reviewers"
+    OTHER = "other", "Other"
+
+
+def submission_upload_to(instance, filename):
+    return f"organizer/{instance.round.project_id}/submission/{instance.round.number}/{filename}"
+
+
+class SubmissionDocument(BaseModel):
+    round = models.ForeignKey(SubmissionRound, on_delete=models.CASCADE, related_name="documents")
+    kind = models.CharField(max_length=10, choices=DocumentKind.choices, default="other")
+    file = models.FileField(upload_to=submission_upload_to)
+    name = models.CharField(max_length=255)
+    size = models.PositiveBigIntegerField(default=0)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["round", "kind", "created_at"]
+
+    def __str__(self) -> str:
+        return self.name

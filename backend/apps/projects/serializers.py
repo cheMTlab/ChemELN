@@ -1,4 +1,4 @@
-from drf_spectacular.utils import extend_schema_field
+from drf_spectacular.utils import extend_schema_field, inline_serializer
 from rest_framework import serializers
 
 from apps.eln.models import Project
@@ -8,6 +8,7 @@ from .models import (
     ActivityKind,
     CharacterisationRequest,
     Collaborator,
+    CompoundRole,
     ExternalSample,
     FixedBlock,
     GeneralProcedure,
@@ -24,6 +25,9 @@ from .models import (
     ProjectProfile,
     RouteNode,
     ScopeEntry,
+    ScopeSet,
+    SubmissionDocument,
+    SubmissionRound,
     Task,
     TrainingItem,
     WorkProfile,
@@ -174,6 +178,19 @@ class ProjectProfileSerializer(serializers.ModelSerializer):
         return value
 
 
+class ProjectTimelineSerializer(serializers.Serializer):
+    started_on = serializers.DateField()
+    deadline = serializers.DateField(allow_null=True)
+    closed_on = serializers.DateField(allow_null=True)
+    closed_percent = serializers.IntegerField(allow_null=True)
+    closed_by = serializers.CharField()
+    signed_at = serializers.DateTimeField(allow_null=True)
+    signed_by = serializers.CharField()
+    sealed = serializers.BooleanField()
+    can_close = serializers.BooleanField(help_text="Close, reopen, sign and archive: PI, staff")
+    can_unseal = serializers.BooleanField(help_text="Staff only")
+
+
 class OrganizerProjectSerializer(serializers.ModelSerializer):
     group_name = serializers.CharField(source="group.name", read_only=True)
     experiment_count = serializers.IntegerField(read_only=True, default=0)
@@ -184,6 +201,7 @@ class OrganizerProjectSerializer(serializers.ModelSerializer):
     progress = serializers.SerializerMethodField()
     members = serializers.SerializerMethodField()
     my_access = serializers.SerializerMethodField()
+    timeline = serializers.SerializerMethodField()
 
     class Meta:
         model = Project
@@ -203,6 +221,7 @@ class OrganizerProjectSerializer(serializers.ModelSerializer):
             "progress",
             "members",
             "my_access",
+            "timeline",
             "created_at",
         ]
 
@@ -233,6 +252,25 @@ class OrganizerProjectSerializer(serializers.ModelSerializer):
     def get_members(self, obj) -> list:
         ms = obj.members.select_related("user", "supervisor", "project")
         return ProjectMemberSerializer(ms, many=True, context=self.context).data
+
+    @extend_schema_field(ProjectTimelineSerializer)
+    def get_timeline(self, obj) -> dict:
+        from apps.orgs.permissions import is_pi
+
+        pr = self._profile(obj)
+        user = self.context["request"].user
+        return {
+            "started_on": obj.created_at.date(),
+            "deadline": pr.deadline,
+            "closed_on": pr.closed_on,
+            "closed_percent": pr.closed_percent,
+            "closed_by": pr.closed_by.display_name if pr.closed_by else "",
+            "signed_at": pr.signed_at,
+            "signed_by": pr.signed_by.display_name if pr.signed_by else "",
+            "sealed": pr.is_sealed,
+            "can_close": not pr.is_sealed and is_pi(user, obj.group),
+            "can_unseal": pr.is_sealed and user.is_staff,
+        }
 
     @extend_schema_field(serializers.ChoiceField(choices=["manage", "write", "read"]))
     def get_my_access(self, obj) -> str:
@@ -562,6 +600,10 @@ class IdeaSerializer(serializers.ModelSerializer):
         # the ideas board is open: everyone who sees the project may propose
         if not can_read_project(self.context["request"].user, project):
             raise serializers.ValidationError("You cannot see this project.")
+        from apps.eln.permissions import is_sealed
+
+        if is_sealed(project):
+            raise serializers.ValidationError("This project is signed and archived.")
         return project
 
     def validate(self, attrs):
@@ -724,6 +766,10 @@ class ProjectCompoundSerializer(serializers.ModelSerializer):
     procedure_label = serializers.CharField(source="procedure.label", read_only=True, default="")
     check = serializers.SerializerMethodField()
     open_requests = serializers.SerializerMethodField()
+    scope_set_names = serializers.SerializerMethodField()
+    best = serializers.SerializerMethodField(
+        help_text="From the product row used for the data: yield, ee, experiment"
+    )
 
     class Meta:
         model = ProjectCompound
@@ -748,10 +794,38 @@ class ProjectCompoundSerializer(serializers.ModelSerializer):
             "procedure",
             "procedure_label",
             "notes",
+            "scope_sets",
+            "scope_set_names",
+            "best",
             "check",
             "open_requests",
         ]
         read_only_fields = ["project", "compound", "experiments", "sort_key"]
+        extra_kwargs = {"scope_sets": {"required": False}}
+
+    def get_scope_set_names(self, obj) -> list[str]:
+        return [s.name for s in obj.scope_sets.all()]
+
+    @extend_schema_field(
+        inline_serializer(
+            "CompoundBest",
+            {
+                "yield_percent": serializers.FloatField(allow_null=True),
+                "ee": serializers.CharField(),
+                "experiment": serializers.CharField(allow_null=True),
+                "experiment_code": serializers.CharField(),
+            },
+        )
+    )
+    def get_best(self, obj) -> dict:
+        row = obj.best_component()
+        c = (row.characterization if row else None) or {}
+        return {
+            "yield_percent": row.yield_percent if row else None,
+            "ee": str(c.get("hplc_ee") or ""),
+            "experiment": str(row.experiment_id) if row else None,
+            "experiment_code": row.experiment.code if row else "",
+        }
 
     def get_experiment_codes(self, obj) -> list[str]:
         return sorted({c.experiment.code for c in obj.components.all()})
@@ -780,7 +854,44 @@ class ProjectCompoundSerializer(serializers.ModelSerializer):
         proc = attrs.get("procedure")
         if inst and proc is not None and proc.project_id != inst.project_id:
             raise serializers.ValidationError({"procedure": "A procedure of another project."})
+        project = inst.project if inst else attrs.get("project")
+        for ss in attrs.get("scope_sets") or []:
+            if project is not None and ss.project_id != project.pk:
+                raise serializers.ValidationError({"scope_sets": "A scope of another project."})
         return attrs
+
+
+class ProjectCompoundCreateSerializer(serializers.Serializer):
+    """A compound added by hand (drawn or typed), not from an experiment."""
+
+    project = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all())
+    smiles = serializers.CharField(required=False, allow_blank=True, default="")
+    molfile = serializers.CharField(required=False, allow_blank=True, default="")
+    name = serializers.CharField(required=False, allow_blank=True, default="", max_length=255)
+    number = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=20, help_text="Empty: the next"
+    )
+    role = serializers.ChoiceField(choices=CompoundRole.choices, default="target")
+    is_new = serializers.BooleanField(default=True)
+    scope_sets = serializers.PrimaryKeyRelatedField(
+        queryset=ScopeSet.objects.all(), many=True, required=False
+    )
+
+    def validate(self, attrs):
+        if not (attrs["smiles"].strip() or attrs["molfile"].strip()):
+            raise serializers.ValidationError("Draw the structure or give its SMILES.")
+        for ss in attrs.get("scope_sets") or []:
+            if ss.project_id != attrs["project"].pk:
+                raise serializers.ValidationError({"scope_sets": "A scope of another project."})
+        return attrs
+
+
+class ScopeSetSerializer(serializers.ModelSerializer):
+    compound_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = ScopeSet
+        fields = ["id", "project", "name", "description", "position", "compound_count"]
 
 
 class GeneralProcedureSerializer(serializers.ModelSerializer):
@@ -927,12 +1038,20 @@ class DoiLookupSerializer(serializers.Serializer):
 
 
 class PaperSerializer(serializers.ModelSerializer):
+    ref = serializers.CharField(
+        write_only=True,
+        required=False,
+        allow_blank=True,
+        help_text="A DOI or a link to the paper: the rest is filled in from it",
+    )
+
     class Meta:
         model = Paper
         fields = [
             "id",
             "project",
             "idea",
+            "ref",
             "doi",
             "title",
             "authors",
@@ -940,9 +1059,20 @@ class PaperSerializer(serializers.ModelSerializer):
             "year",
             "url",
             "status",
+            "important",
             "notes",
             "created_at",
         ]
+
+    def validate_ref(self, v):
+        from .doi import split_reference
+
+        if not (v or "").strip():
+            return ""
+        try:
+            return split_reference(v)
+        except ValueError as e:
+            raise serializers.ValidationError(str(e)) from e
 
     def validate_doi(self, v):
         import re
@@ -953,8 +1083,18 @@ class PaperSerializer(serializers.ModelSerializer):
         return v
 
     def validate(self, attrs):
-        if not (attrs.get("doi") or attrs.get("title") or self.instance):
-            raise serializers.ValidationError("A DOI or a title.")
+        ref = attrs.pop("ref", "")
+        if ref:
+            attrs["doi"], attrs["url"] = ref
+        if not (attrs.get("doi") or attrs.get("url") or attrs.get("title") or self.instance):
+            raise serializers.ValidationError({"ref": "Paste a DOI or a link to the paper."})
+        project = attrs.get("project") or getattr(self.instance, "project", None)
+        if ref and attrs["doi"] and project is not None:
+            same = Paper.objects.filter(project=project, doi__iexact=attrs["doi"])
+            if self.instance:
+                same = same.exclude(pk=self.instance.pk)
+            if same.exists():
+                raise serializers.ValidationError({"ref": "This paper is already in the list."})
         return attrs
 
 
@@ -1075,3 +1215,54 @@ class ScreenSummarySerializer(serializers.Serializer):
 class ReportSerializer(serializers.Serializer):
     week = serializers.DateField()
     markdown = serializers.CharField()
+
+
+class SubmissionDocumentSerializer(serializers.ModelSerializer):
+    uploaded_by_name = serializers.CharField(
+        source="uploaded_by.display_name", read_only=True, default=""
+    )
+
+    class Meta:
+        model = SubmissionDocument
+        fields = [
+            "id",
+            "round",
+            "kind",
+            "file",
+            "name",
+            "size",
+            "uploaded_by_name",
+            "created_at",
+        ]
+        read_only_fields = ["name", "size"]
+        extra_kwargs = {"file": {"write_only": True}}
+
+
+class SubmissionRoundSerializer(serializers.ModelSerializer):
+    title = serializers.SerializerMethodField()
+    documents = SubmissionDocumentSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SubmissionRound
+        fields = [
+            "id",
+            "project",
+            "number",
+            "title",
+            "journal",
+            "submitted_on",
+            "decision",
+            "notes",
+            "documents",
+        ]
+        read_only_fields = ["number"]
+        validators = []  # the number is given by the view: the next free one
+
+    ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"]
+
+    def get_title(self, obj) -> str:
+        if obj.number == 0:
+            return "Submission"
+        n = obj.number
+        word = self.ORDINALS[n - 1] if n <= len(self.ORDINALS) else f"{n}th"
+        return f"{word} round of revision"

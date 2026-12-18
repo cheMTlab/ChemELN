@@ -1,5 +1,4 @@
 import {
-  ActionIcon,
   Alert,
   Anchor,
   Badge,
@@ -8,9 +7,9 @@ import {
   Group,
   Modal,
   MultiSelect,
+  SegmentedControl,
   Select,
   Stack,
-  Switch,
   Table,
   Text,
   TextInput,
@@ -18,7 +17,7 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
-import { IconArrowDown, IconArrowUp, IconDownload, IconFlask } from '@tabler/icons-react'
+import { IconDownload, IconFlask } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -33,15 +32,7 @@ import { SmilesImage } from '../../components/SmilesImage'
 import { buildSi, type SiData, spectrumFile, toLatex, toMarkdown } from '../../chem/siCompile'
 import { TECHNIQUES } from './ideaRules'
 
-const ROLES = [
-  { value: 'target', label: 'Target' },
-  { value: 'intermediate', label: 'Intermediate' },
-  { value: 'substrate', label: 'Scope substrate' },
-  { value: 'product', label: 'Product' },
-  { value: 'by_product', label: 'By-product' },
-]
-
-function CheckBadge({ c }: { c: ProjectCompound }) {
+export function CheckBadge({ c }: { c: ProjectCompound }) {
   const k = c.check
   if (k.ok) return <Badge color="teal" variant="light">complete</Badge>
   return (
@@ -53,115 +44,7 @@ function CheckBadge({ c }: { c: ProjectCompound }) {
   )
 }
 
-/** Project tab: the compound register, numbered as in the paper, with the journal checklist. */
-export function CompoundRegister({ project }: { project: OrganizerProject }) {
-  const qc = useQueryClient()
-  const [sub, setSub] = useState('')
-  const [asking, setAsking] = useState<ProjectCompound | null>(null)
-  const write = project.my_access !== 'read'
-  const list = useQuery({
-    queryKey: ['compounds', project.id, sub],
-    queryFn: () => api<ProjectCompound[]>(`/api/organizer/compounds/?project=${project.id}${sub ? `&substructure=${encodeURIComponent(sub)}` : ''}`),
-  })
-  const rows = list.data ?? []
-  const refresh = () => qc.invalidateQueries({ queryKey: ['compounds', project.id] })
-  const sync = useMutation({
-    mutationFn: () => post<{ added: number; linked: number }>('/api/organizer/compounds/sync/', { project: project.id }),
-    onSuccess: (r) => {
-      notifyOk(`${r.added} new compound${r.added === 1 ? '' : 's'}, ${r.linked} product row${r.linked === 1 ? '' : 's'} linked`)
-      refresh()
-    },
-    onError: notifyError,
-  })
-  const order = useMutation({
-    mutationFn: ({ ids, renumber }: { ids: string[]; renumber: boolean }) => post('/api/organizer/compounds/reorder/', { project: project.id, ids, renumber }),
-    onSuccess: refresh,
-    onError: notifyError,
-  })
-  const change = useMutation({
-    mutationFn: ({ id, ...v }: { id: string } & Partial<ProjectCompound>) => patch(`/api/organizer/compounds/${id}/`, v),
-    onSuccess: refresh,
-    onError: notifyError,
-  })
-  const move = (i: number, d: number) => {
-    const ids = rows.map((r) => r.id)
-    const j = i + d
-    if (j < 0 || j >= ids.length) return
-    ;[ids[i], ids[j]] = [ids[j], ids[i]]
-    order.mutate({ ids, renumber: false })
-  }
-  const complete = rows.filter((r) => r.check.ok).length
-  return (
-    <Stack>
-      <Group justify="space-between" align="end">
-        <TextInput label="Substructure" placeholder="SMILES or SMARTS, e.g. C(=O)O" value={sub} onChange={(e) => setSub(e.currentTarget.value)} w={280} />
-        <Group>
-          <Text size="sm" c="dimmed">{complete} of {rows.length} complete for the journal</Text>
-          {write && <Button variant="default" onClick={() => order.mutate({ ids: rows.map((r) => r.id), renumber: true })} disabled={!rows.length || !!sub}>Renumber 1, 2, 3… in this order</Button>}
-          {write && <Button onClick={() => sync.mutate()} loading={sync.isPending}>Add products from experiments</Button>}
-        </Group>
-      </Group>
-      <Card padding={0}>
-        <Table.ScrollContainer minWidth={980}>
-          <Table verticalSpacing="xs" highlightOnHover>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th w={60}>No.</Table.Th>
-                <Table.Th w={130}>Structure</Table.Th>
-                <Table.Th>Name</Table.Th>
-                <Table.Th w={150}>Role</Table.Th>
-                <Table.Th w={90}>New</Table.Th>
-                <Table.Th>Checklist</Table.Th>
-                <Table.Th>Experiments</Table.Th>
-                <Table.Th w={150} />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {rows.map((c, i) => (
-                <Table.Tr key={c.id}>
-                  <Table.Td>
-                    {write ? (
-                      <TextInput size="xs" w={56} defaultValue={c.number} onBlur={(e) => e.currentTarget.value !== c.number && change.mutate({ id: c.id, number: e.currentTarget.value })} aria-label="Compound number" />
-                    ) : (
-                      <Text fw={700}>{c.number}</Text>
-                    )}
-                  </Table.Td>
-                  <Table.Td><SmilesImage smiles={c.smiles} width={120} height={70} /></Table.Td>
-                  <Table.Td>
-                    <Text size="sm">{c.display_name}</Text>
-                    <Text size="xs" c="dimmed">{c.formula}{c.procedure_label ? ` · GP ${c.procedure_label}` : ''}</Text>
-                    {c.open_requests.length > 0 && <Text size="xs" c="blue">requested: {c.open_requests.join(', ')}</Text>}
-                  </Table.Td>
-                  <Table.Td>
-                    <Select size="xs" w={140} data={ROLES} value={c.role ?? 'product'} disabled={!write} onChange={(r) => r && change.mutate({ id: c.id, role: r as ProjectCompound['role'] })} />
-                  </Table.Td>
-                  <Table.Td>
-                    <Switch size="xs" checked={c.is_new ?? true} disabled={!write} onChange={(e) => change.mutate({ id: c.id, is_new: e.currentTarget.checked })} aria-label="New compound" />
-                  </Table.Td>
-                  <Table.Td><CheckBadge c={c} />{c.check.hrms_ppm !== undefined && <Text size="xs" c="dimmed">HRMS {c.check.hrms_ppm > 0 ? '+' : ''}{c.check.hrms_ppm} ppm</Text>}</Table.Td>
-                  <Table.Td><Text size="xs" ff="ui-monospace, Menlo, monospace">{c.experiment_codes.join(', ')}</Text></Table.Td>
-                  <Table.Td>
-                    {write && (
-                      <Group gap={2} wrap="nowrap">
-                        <ActionIcon variant="subtle" aria-label="Up" disabled={i === 0 || !!sub} onClick={() => move(i, -1)}><IconArrowUp size={14} /></ActionIcon>
-                        <ActionIcon variant="subtle" aria-label="Down" disabled={i === rows.length - 1 || !!sub} onClick={() => move(i, 1)}><IconArrowDown size={14} /></ActionIcon>
-                        <Button size="compact-xs" variant="default" onClick={() => setAsking(c)}>Request data</Button>
-                      </Group>
-                    )}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-        {rows.length === 0 && <Text c="dimmed" ta="center" py="lg">No compounds yet. Products of the project's experiments are added with the button above.</Text>}
-      </Card>
-      {asking && <AskData project={project} compound={asking} onClose={() => setAsking(null)} onDone={refresh} />}
-    </Stack>
-  )
-}
-
-function AskData({ project, compound, onClose, onDone }: { project: OrganizerProject; compound: ProjectCompound; onClose: () => void; onDone: () => void }) {
+export function AskData({ project, compound, onClose, onDone }: { project: OrganizerProject; compound: ProjectCompound; onClose: () => void; onDone: () => void }) {
   const { me } = useApp()
   const people = useQuery({ queryKey: ['project-people', project.id], queryFn: () => api<ProjectPerson[]>(`/api/organizer/projects/${project.id}/people/`) })
   const suggested = compound.check.missing.filter((m) => !m.includes(' or '))
@@ -341,16 +224,15 @@ export function SiPanel({ project }: { project: OrganizerProject }) {
   )
 }
 
-/** /projects/characterisation: the requests for me, and the ones I asked for. */
-export function CharacterisationQueue() {
+/** The project's open characterisation requests (in the Compounds tab). */
+export function CharacterisationQueue({ project }: { project: OrganizerProject }) {
   const qc = useQueryClient()
-  const [box, setBox] = useState<'me' | 'asked'>('me')
+  const [box, setBox] = useState<'all' | 'me'>('all')
   const list = useQuery({
-    queryKey: ['char-requests', box],
-    queryFn: () => api<Page<CharRequest>>(`/api/organizer/char-requests/?page_size=300&status=open,in_progress,file_received${box === 'me' ? '&assignee=me' : ''}`),
+    queryKey: ['char-requests', project.id, box],
+    queryFn: () => api<Page<CharRequest>>(`/api/organizer/char-requests/?project=${project.id}&page_size=300&status=open,in_progress,file_received${box === 'me' ? '&assignee=me' : ''}`),
   })
-  const { me } = useApp()
-  const rows = (list.data?.results ?? []).filter((r) => box === 'me' || r.assignee !== me?.id)
+  const rows = list.data?.results ?? []
   const act = useMutation({
     mutationFn: ({ id, what }: { id: string; what: 'start' | 'confirm' | 'cancel' }) => post(`/api/organizer/char-requests/${id}/${what}/`),
     onSuccess: () => {
@@ -361,13 +243,13 @@ export function CharacterisationQueue() {
   })
   const color: Record<string, string> = { open: 'blue', in_progress: 'yellow', file_received: 'grape' }
   return (
-    <Stack gap="lg">
+    <Stack gap="xs">
       <Group justify="space-between" align="end">
         <div>
-          <Title order={1} fz={32}>Characterisation</Title>
-          <Text c="dimmed">Requests close by themselves when the instrument sends a file named with the experiment code and the technique.</Text>
+          <Title order={4}>Characterisation requests</Title>
+          <Text size="sm" c="dimmed">They close by themselves when the data or a matching file reach the product in the lab book.</Text>
         </div>
-        <Select data={[{ value: 'me', label: 'For me' }, { value: 'asked', label: 'Asked by me and others' }]} value={box} onChange={(b) => b && setBox(b as 'me' | 'asked')} w={240} />
+        <SegmentedControl size="xs" data={[{ value: 'all', label: 'All' }, { value: 'me', label: 'For me' }]} value={box} onChange={(b) => setBox(b as 'all' | 'me')} />
       </Group>
       <Card padding={0}>
         <Table.ScrollContainer minWidth={700}>
@@ -377,7 +259,6 @@ export function CharacterisationQueue() {
                 <Table.Th>Compound</Table.Th>
                 <Table.Th>Technique</Table.Th>
                 <Table.Th>Experiment</Table.Th>
-                <Table.Th>Project</Table.Th>
                 <Table.Th>For</Table.Th>
                 <Table.Th>Status</Table.Th>
                 <Table.Th />
@@ -394,7 +275,6 @@ export function CharacterisationQueue() {
                   </Table.Td>
                   <Table.Td><Text size="sm" fw={600}>{r.technique}</Text></Table.Td>
                   <Table.Td>{r.experiment ? <Anchor component={Link} to={`/eln/${r.experiment}`} size="sm" ff="ui-monospace, Menlo, monospace">{r.experiment_code}</Anchor> : ''}</Table.Td>
-                  <Table.Td><Anchor component={Link} to={`/projects/${r.project}?tab=compounds`} size="sm">{r.project_name}</Anchor></Table.Td>
                   <Table.Td><Text size="sm">{r.assignee_name}</Text></Table.Td>
                   <Table.Td>
                     <Badge variant="light" color={color[r.status] ?? 'gray'}>{r.status.replace('_', ' ')}</Badge>
@@ -413,10 +293,10 @@ export function CharacterisationQueue() {
           </Table>
         </Table.ScrollContainer>
         {list.isSuccess && rows.length === 0 && (
-          <Stack align="center" py="xl">
-            <IconFlask size={36} color="#aeaeb2" />
-            <Text c="dimmed">Nothing waiting.</Text>
-          </Stack>
+          <Group justify="center" py="md" gap="xs">
+            <IconFlask size={20} color="#aeaeb2" />
+            <Text c="dimmed" size="sm">Nothing waiting.</Text>
+          </Group>
         )}
       </Card>
     </Stack>

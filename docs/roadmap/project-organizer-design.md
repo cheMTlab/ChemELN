@@ -546,3 +546,13 @@ Existing lint and tests (`uvx pre-commit run --all-files`, `pytest`, `npm run li
   technique close its open requests (`apps/projects/chardata.py`).
 - **DOIs** fill in literature from Crossref when `CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS` is on (only
   the DOI is sent); off by default, as for PubChem.
+- **Project sections (changed 2026-12-18)**: the Projects menu is Dashboard, Daily work and
+  Ideas (the characterisation queue moved into each project's Compounds tab; Training left the
+  menu). Route, Milestones & samples and the editable scope table left the interface: their
+  tables stay in the database. Scope is now `ScopeSet` (several per project) on compounds, and
+  the Scope tab only shows them; compounds can be drawn (`POST /organizer/compounds/`).
+  Progress counts tasks and characterisation only. Projects have a time line (`closed_on`,
+  `closed_percent`, `signed_at` on `ProjectProfile`; eln `Project.status` gains `completed`):
+  a signed project is read-only for everyone (`eln.permissions.is_sealed`). Literature takes a
+  DOI or a link (`Paper.important`, notes). Submission adds `SubmissionRound` and
+  `SubmissionDocument`; the SI generator moved inside it.

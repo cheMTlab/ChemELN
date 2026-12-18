@@ -172,8 +172,18 @@ def can_read_project(user, project: Project) -> bool:
     return readable_projects(Project.objects.filter(pk=project.pk), user).exists()
 
 
+def is_sealed(project) -> bool:
+    """A project signed and archived by its PI: nothing in it changes any more."""
+    from apps.projects.models import ProjectProfile
+
+    return ProjectProfile.objects.filter(project=project, signed_at__isnull=False).exists()
+
+
 def can_manage_project(user, project_or_group) -> bool:
-    """Create, change, archive projects and choose their members: the group's PI."""
+    """Create, change, close projects and choose their members: the group's PI (and staff).
+    A signed and archived project changes no more."""
+    if isinstance(project_or_group, Project) and is_sealed(project_or_group):
+        return False
     group = getattr(project_or_group, "group", project_or_group)
     return is_pi(user, group)
 
@@ -187,7 +197,10 @@ def is_project_member(user, project: Project) -> bool:
 def can_work_on_project(user, project: Project) -> bool:
     """Write in the project (link experiments, add ideas, tasks…): the PI, and the people the
     PI assigned to it. While a project has no members yet, the group's PostDocs and PhDs may
-    keep linking their experiments to it, as before the Organizer existed."""
+    keep linking their experiments to it, as before the Organizer existed. Nobody writes in
+    a signed and archived project."""
+    if is_sealed(project):
+        return False
     if user.is_staff or is_pi(user, project.group):
         return True
     if is_project_member(user, project):

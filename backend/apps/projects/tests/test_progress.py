@@ -48,7 +48,8 @@ def _h(**kw):
 @pytest.mark.parametrize(
     "kw,level,label",
     [
-        ({"status": "archived", "overdue_tasks": 3}, "muted", "Completed"),
+        ({"status": "archived", "overdue_tasks": 3}, "muted", "Signed & archived"),
+        ({"status": "completed", "overdue_tasks": 3}, "muted", "Closed"),
         ({"status": "on_hold"}, "muted", "On hold"),
         (
             {"deadline": TODAY - timedelta(days=1), "open_tasks": 2, "overdue_tasks": 1},

@@ -41,6 +41,9 @@ from .models import (
     ProjectProfile,
     RouteNode,
     ScopeEntry,
+    ScopeSet,
+    SubmissionDocument,
+    SubmissionRound,
     Task,
     TaskStatus,
     TrainingItem,
@@ -65,6 +68,7 @@ from .serializers import (
     MilestoneSerializer,
     OrganizerProjectSerializer,
     PaperSerializer,
+    ProjectCompoundCreateSerializer,
     ProjectCompoundSerializer,
     ProjectMemberSerializer,
     ProjectPersonSerializer,
@@ -73,9 +77,12 @@ from .serializers import (
     ReportSerializer,
     RouteNodeSerializer,
     ScopeEntrySerializer,
+    ScopeSetSerializer,
     ScreenSummarySerializer,
     SiDataSerializer,
     SnapshotSerializer,
+    SubmissionDocumentSerializer,
+    SubmissionRoundSerializer,
     TaskSerializer,
     TrainingItemSerializer,
     TrainingStatusSerializer,
@@ -112,6 +119,89 @@ class OrganizerProjectViewSet(viewsets.ReadOnlyModelViewSet):
         if p.get("mine") in ("1", "true"):
             qs = qs.filter(members__user=self.request.user)
         return qs
+
+    def _closing(self, request):
+        from apps.orgs.permissions import is_pi
+
+        project = self.get_object()
+        if not is_pi(request.user, project.group):
+            raise PermissionDenied("Only the group's PI (or an administrator) does this.")
+        return project, ProjectProfile.for_project(project)
+
+    def _done(self, project):
+        project.refresh_from_db()
+        return Response(self.get_serializer(project).data)
+
+    @extend_schema(
+        request=inline_serializer(
+            "ProjectClose", {"closed_on": serializers.DateField(required=False)}
+        ),
+        responses=OrganizerProjectSerializer,
+    )
+    @action(detail=True, methods=["post"])
+    def close(self, request, pk=None):
+        """Close the project: the end date (today unless given) and the percentage reached are
+        kept. It stays editable until it is signed and archived."""
+        from .services import summary
+
+        project, pr = self._closing(request)
+        if pr.is_sealed:
+            raise ValidationError({"detail": "This project is signed and archived."})
+        s = serializers.DateField(required=False)
+        day = (
+            s.to_internal_value(request.data["closed_on"])
+            if request.data.get("closed_on")
+            else None
+        )
+        pr.closed_on = day or timezone.localdate()
+        pr.closed_percent = summary(project)["percent"]
+        pr.closed_by = request.user
+        pr.save(update_fields=["closed_on", "closed_percent", "closed_by", "updated_at"])
+        project.status = "completed"
+        project.save(update_fields=["status", "updated_at"])
+        return self._done(project)
+
+    @extend_schema(request=None, responses=OrganizerProjectSerializer)
+    @action(detail=True, methods=["post"])
+    def reopen(self, request, pk=None):
+        """Undo closing (only before the project is signed)."""
+        project, pr = self._closing(request)
+        if pr.is_sealed:
+            raise ValidationError({"detail": "This project is signed and archived."})
+        pr.closed_on = pr.closed_percent = pr.closed_by = None
+        pr.save(update_fields=["closed_on", "closed_percent", "closed_by", "updated_at"])
+        project.status = "active"
+        project.save(update_fields=["status", "updated_at"])
+        return self._done(project)
+
+    @extend_schema(request=None, responses=OrganizerProjectSerializer)
+    @action(detail=True, methods=["post"])
+    def sign(self, request, pk=None):
+        """Sign and archive a closed project: from now on nothing in it changes."""
+        project, pr = self._closing(request)
+        if pr.is_sealed:
+            raise ValidationError({"detail": "Already signed and archived."})
+        if pr.closed_on is None:
+            raise ValidationError({"detail": "Close the project first."})
+        pr.signed_at, pr.signed_by = timezone.now(), request.user
+        pr.save(update_fields=["signed_at", "signed_by", "updated_at"])
+        project.status = "archived"
+        project.save(update_fields=["status", "updated_at"])
+        return self._done(project)
+
+    @extend_schema(request=None, responses=OrganizerProjectSerializer)
+    @action(detail=True, methods=["post"])
+    def unseal(self, request, pk=None):
+        """Administrators only: take the signature off, the project is closed again."""
+        project = self.get_object()
+        if not request.user.is_staff:
+            raise PermissionDenied("Only an administrator removes a signature.")
+        pr = ProjectProfile.for_project(project)
+        pr.signed_at = pr.signed_by = None
+        pr.save(update_fields=["signed_at", "signed_by", "updated_at"])
+        project.status = "completed" if pr.closed_on else "active"
+        project.save(update_fields=["status", "updated_at"])
+        return self._done(project)
 
     @extend_schema(request=ProjectProfileSerializer, responses=OrganizerProjectSerializer)
     @action(detail=True, methods=["patch"])
@@ -423,7 +513,11 @@ class TaskViewSet(viewsets.ModelViewSet):
         return qs
 
     def _may_write(self, task: Task) -> bool:
+        from apps.eln.permissions import is_sealed
+
         u = self.request.user
+        if is_sealed(task.project):
+            return False
         return (
             u.pk in (task.assignee_id, task.assigned_by_id)
             or u.is_staff
@@ -431,6 +525,10 @@ class TaskViewSet(viewsets.ModelViewSet):
         )
 
     def _check_assignee(self, project, assignee):
+        from apps.eln.permissions import is_sealed
+
+        if is_sealed(project):
+            raise PermissionDenied("This project is signed and archived.")
         user = self.request.user
         if assignee.pk == user.pk:
             if not (access.can_be_given_work(user, project) or user.is_staff):
@@ -960,10 +1058,14 @@ def _project_for_write(user, project):
         OpenApiParameter("project", str),
         OpenApiParameter("q", str, description="Name, number or formula"),
         OpenApiParameter("substructure", str, description="SMILES or SMARTS"),
-        OpenApiParameter("role", str),
+        OpenApiParameter("role", str, description="One role, or several separated by commas"),
+        OpenApiParameter("scope_set", str, description="A scope set id, or 'none'"),
+        OpenApiParameter("data", str, description="complete or incomplete (journal checklist)"),
+        OpenApiParameter("is_new", bool),
     ]
 )
 class ProjectCompoundViewSet(
+    mixins.CreateModelMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     mixins.UpdateModelMixin,
@@ -989,7 +1091,12 @@ class ProjectCompoundViewSet(
         if v := p.get("project"):
             qs = qs.filter(project=v)
         if v := p.get("role"):
-            qs = qs.filter(role=v)
+            qs = qs.filter(role__in=v.split(","))
+        if v := p.get("scope_set"):
+            qs = qs.filter(scope_sets__isnull=True) if v == "none" else qs.filter(scope_sets=v)
+        if (v := p.get("is_new")) in ("true", "false", "1", "0"):
+            qs = qs.filter(is_new=v in ("true", "1"))
+        qs = qs.prefetch_related("scope_sets")
         if q := p.get("q"):
             qs = qs.filter(
                 Q(name__icontains=q)
@@ -1010,7 +1117,49 @@ class ProjectCompoundViewSet(
                 if pc.compound.smiles and has_substructure(pc.compound.smiles, query)
             ]
             qs = qs.filter(pk__in=keep)
-        return qs
+        if (v := p.get("data")) in ("complete", "incomplete"):
+            project = Project.objects.filter(pk=p.get("project")).first()
+            rules = compounds.rules_for(project)[0] if project else None
+            keep = [
+                pc.pk
+                for pc in qs
+                if compounds.check(pc, rules or compounds.rules_for(pc.project)[0])["ok"]
+                == (v == "complete")
+            ]
+            qs = qs.filter(pk__in=keep)
+        return qs.distinct()
+
+    @extend_schema(request=ProjectCompoundCreateSerializer, responses=ProjectCompoundSerializer)
+    def create(self, request, *args, **kwargs):
+        """Add a compound drawn or typed by hand. Its number is the next free one unless given;
+        numbers stay editable."""
+        s = ProjectCompoundCreateSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        project = d["project"]
+        if not can_read_project(request.user, project):
+            raise ValidationError({"project": "You cannot see this project."})
+        _project_for_write(request.user, project)
+        try:
+            compound = compounds.compound_from_structure(d["molfile"] or d["smiles"], d["name"])
+        except ValueError as e:
+            raise ValidationError({"smiles": str(e)}) from e
+        if ProjectCompound.objects.filter(project=project, compound=compound).exists():
+            raise ValidationError({"detail": "This compound is already in the project."})
+        pc = ProjectCompound.objects.create(
+            project=project,
+            compound=compound,
+            number=d["number"].strip() or str(compounds._next_number(project)),
+            sort_key=compounds.next_sort_key(project),
+            role=d["role"],
+            name=d["name"],
+            is_new=d["is_new"],
+            molfile=d["molfile"],
+            enantioenriched="@" in (compound.smiles or ""),
+        )
+        pc.scope_sets.set(d.get("scope_sets") or [])
+        pc = self.get_queryset().get(pk=pc.pk)
+        return Response(self.get_serializer(pc).data, status=201)
 
     def get_serializer_context(self):
         ctx = super().get_serializer_context()
@@ -1257,7 +1406,7 @@ class PaperViewSet(ProjectScopedViewSet):
     def _filled(self, serializer) -> dict:
         from . import doi
 
-        keys = ("doi", "title", "authors", "journal", "year")
+        keys = ("doi", "url", "title", "authors", "journal", "year")
         old = serializer.instance
         data = {k: getattr(old, k) for k in keys} if old else {}
         data.update(serializer.validated_data)
@@ -1269,8 +1418,29 @@ class PaperViewSet(ProjectScopedViewSet):
 
     def perform_update(self, serializer):
         self._check(serializer.instance.project)
-        extra = self._filled(serializer) if "doi" in serializer.validated_data else {}
-        serializer.save(**extra)
+        changed = {"doi", "url"} & set(serializer.validated_data)
+        serializer.save(**(self._filled(serializer) if changed else {}))
+
+    @extend_schema(request=None, responses=PaperSerializer)
+    @action(detail=True, methods=["post"])
+    def refresh(self, request, pk=None):
+        """Fill in the details again from the DOI or the link (after lookups were turned on,
+        or when the first try failed). Nothing already written is replaced."""
+        from . import doi
+
+        paper = self.get_object()
+        self._check(paper.project)
+        if not doi.enabled():
+            off = "Looking papers up is off on this server (CHEMTLAB_ALLOW_EXTERNAL_LOOKUPS)."
+            return Response({"detail": off}, status=503)
+        keys = ("doi", "url", "title", "authors", "journal", "year")
+        extra = doi.fill({k: getattr(paper, k) for k in keys})
+        if not extra:
+            raise ValidationError({"detail": "Nothing found for this DOI or link."})
+        for k, v in extra.items():
+            setattr(paper, k, v)
+        paper.save()
+        return Response(self.get_serializer(paper).data)
 
     @extend_schema(
         parameters=[OpenApiParameter("doi", str, required=True)],
@@ -1301,6 +1471,17 @@ class PaperViewSet(ProjectScopedViewSet):
             return Response({"detail": "Crossref does not know this DOI."}, status=404)
         except Exception:  # noqa: BLE001 - offline or Crossref down
             return Response({"detail": "Crossref cannot be reached now."}, status=502)
+
+
+@extend_schema(parameters=[OpenApiParameter("project", str)])
+class ScopeSetViewSet(ProjectScopedViewSet):
+    """Named sets of compounds shown together as a scope; a project may have several."""
+
+    model = ScopeSet
+    serializer_class = ScopeSetSerializer
+
+    def get_queryset(self):
+        return super().get_queryset().annotate(compound_count=Count("compounds"))
 
 
 @extend_schema(parameters=[OpenApiParameter("project", str)])
@@ -1608,3 +1789,87 @@ class LabOrganizerImportView(generics.GenericAPIView):
         except (ValueError, importer.ImportProblem) as e:
             raise ValidationError({"detail": str(e)}) from e
         return Response(report)
+
+
+@extend_schema(parameters=[OpenApiParameter("project", str)])
+class SubmissionRoundViewSet(ProjectScopedViewSet):
+    """The submission (round 0) and the rounds of revision, each with its documents. A new
+    round takes the next number."""
+
+    model = SubmissionRound
+    serializer_class = SubmissionRoundSerializer
+
+    def get_queryset(self):
+        return super().get_queryset().prefetch_related("documents__uploaded_by")
+
+    def list(self, request, *args, **kwargs):
+        project = request.query_params.get("project")
+        if project:
+            p = get_object_or_404(
+                readable_projects(Project.objects.all(), request.user), pk=project
+            )
+            SubmissionRound.objects.get_or_create(project=p, number=0)
+        return super().list(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        from django.db.models import Max
+
+        project = serializer.validated_data["project"]
+        self._check(project)
+        last = SubmissionRound.objects.filter(project=project).aggregate(m=Max("number"))["m"]
+        serializer.save(number=0 if last is None else last + 1)
+
+    def perform_destroy(self, instance):
+        self._check(instance.project)
+        if instance.number == 0:
+            raise ValidationError({"detail": "The submission itself is not deleted."})
+        if instance.documents.exists():
+            raise ValidationError({"detail": "Remove its documents first."})
+        if SubmissionRound.objects.filter(
+            project=instance.project, number__gt=instance.number
+        ).exists():
+            raise ValidationError({"detail": "Only the last round is deleted."})
+        instance.delete()
+
+
+class SubmissionDocumentViewSet(
+    mixins.CreateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """Documents of a submission round: main text, SI, cover letter, reviewers' comments,
+    response, others. Everyone who sees the project downloads them; people who work on it
+    upload and remove them."""
+
+    serializer_class = SubmissionDocumentSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+    MAX_SIZE = 200 * 1024 * 1024
+
+    def get_queryset(self):
+        return SubmissionDocument.objects.filter(
+            round__project__in=readable_projects(Project.objects.all(), self.request.user)
+        ).select_related("round__project")
+
+    def perform_create(self, serializer):
+        rnd = serializer.validated_data["round"]
+        if not can_read_project(self.request.user, rnd.project):
+            raise ValidationError({"round": "Not a round of a project you see."})
+        _project_for_write(self.request.user, rnd.project)
+        f = serializer.validated_data["file"]
+        if f.size > self.MAX_SIZE:
+            raise ValidationError({"file": "Files up to 200 MB."})
+        serializer.save(uploaded_by=self.request.user, name=f.name[:255], size=f.size)
+
+    def perform_destroy(self, instance):
+        _project_for_write(self.request.user, instance.round.project)
+        instance.file.delete(save=False)
+        instance.delete()
+
+    @extend_schema(request=None, responses={(200, "application/octet-stream"): bytes})
+    @action(detail=True, methods=["get"])
+    def download(self, request, pk=None):
+        from django.http import FileResponse
+
+        doc = self.get_object()
+        return FileResponse(doc.file.open("rb"), as_attachment=True, filename=doc.name)

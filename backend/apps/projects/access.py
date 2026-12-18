@@ -12,7 +12,12 @@ Handing work down (tasks, ideas given as work):
 
 from __future__ import annotations
 
-from apps.eln.permissions import can_work_on_project, is_project_member, readable_projects
+from apps.eln.permissions import (
+    can_work_on_project,
+    is_project_member,
+    is_sealed,
+    readable_projects,
+)
 from apps.orgs.models import Role
 from apps.orgs.permissions import is_pi, role_in_group
 
@@ -37,7 +42,9 @@ WORK = {S.IN_PROGRESS, S.DONE, S.FAILED}
 
 def can_be_given_work(user, project) -> bool:
     """Someone the project's work can go to: its PI, its members, and (while it has no members)
-    the group's PostDocs and PhDs."""
+    the group's PostDocs and PhDs. Nobody, once the project is signed and archived."""
+    if is_sealed(project):
+        return False
     role = role_in_group(user, project.group)
     if role == Role.PI:
         return True
@@ -69,7 +76,10 @@ def can_read_idea(user, idea: Idea) -> bool:
 
 
 def can_take_part(user, idea: Idea) -> bool:
-    """Comment and move the discussion along: everyone who sees the project."""
+    """Comment and move the discussion along: everyone who sees the project (until it is
+    signed and archived)."""
+    if is_sealed(idea.project):
+        return False
     return user.is_staff or can_read_idea(user, idea)
 
 
@@ -79,6 +89,8 @@ DECIDERS = (Role.PI, Role.POSTDOC, Role.PHD)
 def is_decider(user, project) -> bool:
     """Approves or turns down the project's ideas: its PI, and the PostDocs and PhDs who work
     on it."""
+    if is_sealed(project):
+        return False
     if user.is_staff or is_pi(user, project.group):
         return True
     return role_in_group(user, project.group) in DECIDERS and can_work_on_project(user, project)
@@ -87,6 +99,8 @@ def is_decider(user, project) -> bool:
 def can_decide(user, idea: Idea) -> bool:
     """Accept, park or reject. The person an idea was handed to as work may also accept it
     when whoever handed it down was allowed to."""
+    if is_sealed(idea.project):
+        return False
     if is_decider(user, idea.project):
         return True
     worker = idea.worker
