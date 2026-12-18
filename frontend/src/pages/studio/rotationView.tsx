@@ -4,6 +4,7 @@
  * both does the two (720° in all). */
 import { Badge, Box, Card, Group, SegmentedControl, Stack, Text } from '@mantine/core'
 import { useMemo } from 'react'
+import { dashArray, useChartPalette } from '../../components/chartPalette'
 
 export type Direction = 'forward' | 'reverse' | 'both'
 /** One point of a sweep: the dihedral turned so far (continuous from the start) and kcal/mol. */
@@ -95,10 +96,12 @@ type Line = { pts: { x: number; e: number; angle: number }[]; colour: string; da
  * 720° the reverse sweep runs to the left of the start and the forward one to the right. */
 export function SweepCurve({ s, view }: { s: Sweeps; view: '360' | '720' }) {
   const { start, forward, reverse } = s
+  const pal = useChartPalette()
+  const c0 = pal.style(0).colour, c1 = pal.style(1).colour
   const onlyReverse = !forward.length && reverse.length > 0
   const lo360 = onlyReverse ? start - 360 : start
   const lines = useMemo<Line[]>(() => {
-    const BLUE = 'var(--mantine-color-blue-6)', ORANGE = 'var(--mantine-color-orange-6)'
+    const BLUE = c0, ORANGE = c1
     const fl = `forward (from ${degLabel(start)}, +steps)`, rl = `reverse (from ${degLabel(start)}, −steps)`
     if (view === '360') {
       // each sweep moved by whole turns to lie over the same 360° window
@@ -124,7 +127,7 @@ export function SweepCurve({ s, view }: { s: Sweeps; view: '360' | '720' }) {
       { pts: one, colour, label: 'the turn' },
       { pts: one.map((p) => ({ ...p, x: p.x + 360 })), colour, dashed: true, label: 'repeated (the next turn)' },
     ]
-  }, [view, start, forward, reverse, lo360])
+  }, [view, start, forward, reverse, lo360, c0, c1])
   if (!lines.length) return null
   const W = 640, H = 270, L = 46, B = 34, T = 14, R = 14
   const both720 = view === '720' && forward.length > 0 && reverse.length > 0
@@ -170,7 +173,7 @@ export function SweepCurve({ s, view }: { s: Sweeps; view: '360' | '720' }) {
         {tsX !== undefined && <line x1={x(tsX)} x2={x(tsX)} y1={T} y2={H - B} stroke="var(--mantine-color-red-5)" strokeWidth={1} opacity={0.6} />}
         {lines.map((l, k) => (
           <g key={k}>
-            <path d={l.pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.x).toFixed(1)},${y(p.e).toFixed(1)}`).join(' ')} fill="none" stroke={l.colour} strokeWidth={2.2} strokeLinejoin="round" strokeDasharray={l.dashed ? '6 4' : undefined} opacity={l.dashed ? 0.6 : 1} />
+            <path d={l.pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.x).toFixed(1)},${y(p.e).toFixed(1)}`).join(' ')} fill="none" stroke={l.colour} strokeWidth={2.2} strokeLinejoin="round" strokeDasharray={l.dashed ? '6 4' : l.colour === c1 && pal.style(1).dash ? dashArray(pal.style(1).dash, 2.2) : undefined} opacity={l.dashed ? 0.6 : 1} />
             {!l.dashed && l.pts.map((p, i) => (
               <circle key={i} cx={x(p.x)} cy={y(p.e)} r={2.4} fill={l.colour}><title>{`${l.label}: ${degLabel(p.angle)}, ${p.e.toFixed(2)} kcal/mol`}</title></circle>
             ))}
@@ -180,7 +183,7 @@ export function SweepCurve({ s, view }: { s: Sweeps; view: '360' | '720' }) {
       <Group gap="md" justify="center">
         {lines.map((l, k) => (
           <Group key={k} gap={6}>
-            <svg width={22} height={8}><line x1={0} x2={22} y1={4} y2={4} stroke={l.colour} strokeWidth={2.4} strokeDasharray={l.dashed ? '5 3' : undefined} /></svg>
+            <svg width={22} height={8}><line x1={0} x2={22} y1={4} y2={4} stroke={l.colour} strokeWidth={2.4} strokeDasharray={l.dashed ? '5 3' : l.colour === c1 && pal.style(1).dash ? dashArray(pal.style(1).dash, 2) : undefined} /></svg>
             <Text size="xs" c="dimmed">{l.label}</Text>
           </Group>
         ))}

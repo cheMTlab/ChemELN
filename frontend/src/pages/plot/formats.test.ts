@@ -35,6 +35,7 @@ describe('reading instrument exports', () => {
     const s = await series(fx('fls_emission.csv'))
     expect(s.map((x) => x.name)).toEqual(['Em_450_A', 'Em_450_B'])
     expect(s.every((x) => x.kind === 'emission')).toBe(true)
+    expect(s[0].xLabel).toBe('Wavelength')
     expect(Math.abs(argmax(s[0]) - 545)).toBeLessThanOrEqual(3)
   })
   it('semicolon, decimal comma, Windows-1252 umlauts', async () => {

@@ -1,7 +1,8 @@
 /** The views of Plot: for each, which series it draws, how, and what it computes. Pure: series
  * and options in, a chart spec and tables of results out. */
 import { chromPeaks, gFactor, nmrIntegrals, pickPeaks, stokes } from './analysis'
-import { PALETTES, type ChartSpec, type Marker, type Region, type Style, type Trace } from './Chart'
+import { seriesStyle } from '../../components/chartPalette'
+import { type ChartSpec, type Marker, type Region, type Style, type Trace } from './Chart'
 import type { ParamRow } from './exports'
 import { arrhenius, binding11, calibration, eyring, firstOrder, fitReconvolution, fitTail, michaelisMenten, quantumYield, secondOrder, sternVolmer } from './fit'
 import { integrate, interp, processed } from './process'
@@ -93,10 +94,14 @@ const ax = (label: string, unit: string) => (unit ? `${label} (${unit})` : label
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const SPECTRAL = new Set<Kind>(['emission', 'excitation', 'phosphorescence'])
 
-export function colourOf(all: Series[], s: Series, palette: string): string {
-  const cs = (PALETTES[palette] ?? PALETTES.colourblind).colours
-  return s.colour || cs[Math.max(0, all.indexOf(s)) % cs.length]
+/** Colour, line pattern and marker of a series: from the chosen palette, in the order of the
+ * list (a colour set by hand wins). */
+export function styleOf(all: Series[], s: Series, palette: string, shapes = false, sequence: Style['sequence'] = 'palette') {
+  const st = seriesStyle(palette, Math.max(0, all.indexOf(s)), all.length, shapes, sequence)
+  return { ...st, colour: s.colour || st.colour }
 }
+
+export const colourOf = (all: Series[], s: Series, style: Pick<Style, 'palette' | 'sequence'>) => styleOf(all, s, style.palette, false, style.sequence).colour
 
 /** Numbers in free text: "0.1, 0.2; 0.5" → [0.1, 0.2, 0.5]. */
 export const numbers = (s: string) => (s.match(/[-+]?\d*[.,]?\d+(?:[eE][-+]?\d+)?/g) ?? []).map((v) => Number(v.replace(',', '.')))
@@ -115,8 +120,21 @@ function curve(xs: number[], f: (x: number) => number, n = 300, log = false): { 
 }
 
 export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style): Built {
+  const b = buildInner(view, all, o, style)
+  // each series' line pattern and marker go with its colour (fits and helper lines keep theirs)
+  const byId = new Map(all.map((s) => [s.id, styleOf(all, s, style.palette, style.shapes, style.sequence)]))
+  const traces = b.spec.traces.map((t) => {
+    const st = byId.get(t.id)
+    return st && !t.dash ? { ...t, pattern: st.dash, marker: st.marker } : t
+  })
+  return { ...b, spec: { ...b.spec, traces } }
+}
+
+function buildInner(view: ViewId, all: Series[], o: ViewOpts, style: Style): Built {
   const vis = all.filter((s) => !s.hidden)
-  const P = vis.map((s) => ({ s, d: processed(s), colour: colourOf(all, s, style.palette) }))
+  // the palette's first two colours: data and fit in the fit views
+  const pc = (i: number) => seriesStyle(style.palette, i).colour
+  const P = vis.map((s) => ({ s, d: processed(s), colour: colourOf(all, s, style) }))
   const params: ParamRow[] = []
   const tables: Table[] = []
   const notes: string[] = []
@@ -298,7 +316,7 @@ export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style
       if (sv.kq !== undefined && sv.kq > 2e10) notes.push('kq is above the diffusion limit (~10¹⁰ M⁻¹ s⁻¹): static quenching or binding may contribute.')
       const c = curve([0, ...Q], (q) => 1 + sv.Ksv * q, 2)
       const yl = o.svMode === 'lifetime' ? 'τ₀/τ' : 'I₀/I'
-      return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x: Q, y: r, colour: '#0072B2', mode: 'points' }, { id: 'fit', name: `K_SV = ${sv.Ksv.toPrecision(4)} M⁻¹`, x: c.x, y: c.y, colour: '#D55E00' }], xLabel: '[Q] (M)', yLabel: yl }, params, tables, notes, data }
+      return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x: Q, y: r, colour: pc(0), mode: 'points' }, { id: 'fit', name: `K_SV = ${sv.Ksv.toPrecision(4)} M⁻¹`, x: c.x, y: c.y, colour: pc(1) }], xLabel: '[Q] (M)', yLabel: yl }, params, tables, notes, data }
     }
 
     case 'mm': {
@@ -316,10 +334,10 @@ export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style
         const y = src.d.y.map((v) => 1 / v)
         const c = curve([0, ...x], (v) => (m.Km / m.Vmax) * v + 1 / m.Vmax, 2)
         notes.push('Lineweaver–Burk is shown to look at: Km and Vmax come from the non-linear fit (the double-reciprocal line overweights low [S]).')
-        return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x, y, colour: '#0072B2', mode: 'points' }, { id: 'fit', name: 'From the non-linear fit', x: c.x, y: c.y, colour: '#D55E00' }], xLabel: `1/[S] (1/${xu})`, yLabel: `1/v (1/${yu})` }, params, tables, notes, data }
+        return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x, y, colour: pc(0), mode: 'points' }, { id: 'fit', name: 'From the non-linear fit', x: c.x, y: c.y, colour: pc(1) }], xLabel: `1/[S] (1/${xu})`, yLabel: `1/v (1/${yu})` }, params, tables, notes, data }
       }
       const c = curve([0, ...src.d.x], (s) => (m.Vmax * s) / (m.Km + s))
-      return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x: src.d.x, y: src.d.y, colour: '#0072B2', mode: 'points' }, { id: 'fit', name: 'Michaelis–Menten fit', x: c.x, y: c.y, colour: '#D55E00' }], xLabel: ax(src.d.xLabel === 'x' ? '[S]' : src.d.xLabel, src.d.xUnit), yLabel: ax(src.d.yLabel === 'y' ? 'v' : src.d.yLabel, src.d.yUnit) }, params, tables, notes, data }
+      return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x: src.d.x, y: src.d.y, colour: pc(0), mode: 'points' }, { id: 'fit', name: 'Michaelis–Menten fit', x: c.x, y: c.y, colour: pc(1) }], xLabel: ax(src.d.xLabel === 'x' ? '[S]' : src.d.xLabel, src.d.xUnit), yLabel: ax(src.d.yLabel === 'y' ? 'v' : src.d.yLabel, src.d.yUnit) }, params, tables, notes, data }
     }
 
     case 'kinetics': {
@@ -339,7 +357,7 @@ export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style
         params.push({ name: 'k', value: +k.k.toPrecision(4), se: +k.seK.toPrecision(2), unit: `${tu}⁻¹` }, { name: 'Half-life', value: +k.half.toPrecision(4), unit: tu }, { name: 'y₀', value: +k.y0.toPrecision(4) }, { name: 'y∞', value: +k.yinf.toPrecision(4) })
         c = curve(src.d.x, (t) => k.yinf + (k.y0 - k.yinf) * Math.exp(-k.k * t))
       }
-      return { spec: { ...base, traces: [{ id: 'pts', name: src.s.name, x: src.d.x, y: src.d.y, colour: '#0072B2', mode: src.d.x.length > 200 ? 'line' : 'points' }, { id: 'fit', name: o.order === 2 ? 'Second-order fit' : 'First-order fit', x: c.x, y: c.y, colour: '#D55E00' }], xLabel: ax(src.d.xLabel, src.d.xUnit), yLabel: ax(src.d.yLabel, src.d.yUnit) }, params, tables, notes, data }
+      return { spec: { ...base, traces: [{ id: 'pts', name: src.s.name, x: src.d.x, y: src.d.y, colour: pc(0), mode: src.d.x.length > 200 ? 'line' : 'points' }, { id: 'fit', name: o.order === 2 ? 'Second-order fit' : 'First-order fit', x: c.x, y: c.y, colour: pc(1) }], xLabel: ax(src.d.xLabel, src.d.xUnit), yLabel: ax(src.d.yLabel, src.d.yUnit) }, params, tables, notes, data }
     }
 
     case 'eyring':
@@ -354,12 +372,12 @@ export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style
         const e = eyring(T, k)
         params.push({ name: 'ΔH‡', value: +(e.dH / 1000).toPrecision(4), se: +(e.seDH / 1000).toPrecision(2), unit: 'kJ mol⁻¹' }, { name: 'ΔS‡', value: +e.dS.toPrecision(4), se: +e.seDS.toPrecision(2), unit: 'J mol⁻¹ K⁻¹' }, { name: 'ΔG‡ (298.15 K)', value: +(e.dG298 / 1000).toPrecision(4), unit: 'kJ mol⁻¹' }, { name: 'R²', value: +e.r2.toFixed(5) })
         const c = curve(ix, (v) => e.line.intercept + e.line.slope * v, 2)
-        return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x: ix, y: k.map((v, i) => Math.log(v / T[i])), colour: '#0072B2', mode: 'points' }, { id: 'fit', name: 'Eyring line', x: c.x, y: c.y, colour: '#D55E00' }], xLabel: '1/T (K⁻¹)', yLabel: 'ln(k/T)' }, params, tables, notes, data }
+        return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x: ix, y: k.map((v, i) => Math.log(v / T[i])), colour: pc(0), mode: 'points' }, { id: 'fit', name: 'Eyring line', x: c.x, y: c.y, colour: pc(1) }], xLabel: '1/T (K⁻¹)', yLabel: 'ln(k/T)' }, params, tables, notes, data }
       }
       const a = arrhenius(T, k)
       params.push({ name: 'Ea', value: +(a.Ea / 1000).toPrecision(4), se: +(a.seEa / 1000).toPrecision(2), unit: 'kJ mol⁻¹' }, { name: 'A', value: +a.A.toPrecision(4), unit: `as k (${src.d.yUnit || 'units of k'})` }, { name: 'ln A', value: +a.lnA.toPrecision(4), se: +a.seLnA.toPrecision(2) }, { name: 'R²', value: +a.r2.toFixed(5) })
       const c = curve(ix, (v) => a.line.intercept + a.line.slope * v, 2)
-      return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x: ix, y: k.map(Math.log), colour: '#0072B2', mode: 'points' }, { id: 'fit', name: 'Arrhenius line', x: c.x, y: c.y, colour: '#D55E00' }], xLabel: '1/T (K⁻¹)', yLabel: 'ln k' }, params, tables, notes, data }
+      return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x: ix, y: k.map(Math.log), colour: pc(0), mode: 'points' }, { id: 'fit', name: 'Arrhenius line', x: c.x, y: c.y, colour: pc(1) }], xLabel: '1/T (K⁻¹)', yLabel: 'ln k' }, params, tables, notes, data }
     }
 
     case 'binding': {
@@ -372,7 +390,7 @@ export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style
       const c = curve(src.d.x, (g) => { const kd = 1 / b.Ka; const s = H0 + g + kd; return b.y0 + b.dYmax * ((s - Math.sqrt(Math.max(0, s * s - 4 * H0 * g))) / 2 / H0) })
       if (b.Ka * H0 > 1000) notes.push('Ka × [H]₀ is above 1000: the curve is nearly a sharp break and Ka is poorly defined; titrate at a lower concentration.')
       if (b.Ka * H0 < 0.1) notes.push('Ka × [H]₀ is below 0.1: little of the host binds and Ka is poorly defined; titrate at a higher concentration.')
-      return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x: src.d.x, y: src.d.y, colour: '#0072B2', mode: 'points' }, { id: 'fit', name: '1:1 fit', x: c.x, y: c.y, colour: '#D55E00' }], xLabel: ax(src.d.xLabel === 'x' ? '[G]' : src.d.xLabel, src.d.xUnit || 'M'), yLabel: ax(src.d.yLabel, src.d.yUnit) }, params, tables, notes, data }
+      return { spec: { ...base, traces: [{ id: 'pts', name: 'Data', x: src.d.x, y: src.d.y, colour: pc(0), mode: 'points' }, { id: 'fit', name: '1:1 fit', x: c.x, y: c.y, colour: pc(1) }], xLabel: ax(src.d.xLabel === 'x' ? '[G]' : src.d.xLabel, src.d.xUnit || 'M'), yLabel: ax(src.d.yLabel, src.d.yUnit) }, params, tables, notes, data }
     }
 
     case 'calibration': {
@@ -384,7 +402,7 @@ export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style
       if (unknowns.length) tables.push({ title: 'Unknowns', columns: ['Signal', ax('Concentration', src.d.xUnit)], rows: unknowns.map((u) => [u, +c.predict(u).toPrecision(4)]) })
       unknowns.forEach((u) => params.push({ name: `Unknown (signal ${u})`, value: +c.predict(u).toPrecision(4), unit: src.d.xUnit }))
       const line = curve(src.d.x, (v) => c.intercept + c.slope * v, 2)
-      return { spec: { ...base, traces: [{ id: 'pts', name: 'Standards', x: src.d.x, y: src.d.y, colour: '#0072B2', mode: 'points' }, { id: 'fit', name: `y = ${c.slope.toPrecision(4)}x ${c.intercept < 0 ? '−' : '+'} ${Math.abs(c.intercept).toPrecision(3)}`, x: line.x, y: line.y, colour: '#D55E00' }], xLabel: ax(src.d.xLabel, src.d.xUnit), yLabel: ax(src.d.yLabel, src.d.yUnit) }, params, tables, notes, data }
+      return { spec: { ...base, traces: [{ id: 'pts', name: 'Standards', x: src.d.x, y: src.d.y, colour: pc(0), mode: 'points' }, { id: 'fit', name: `y = ${c.slope.toPrecision(4)}x ${c.intercept < 0 ? '−' : '+'} ${Math.abs(c.intercept).toPrecision(3)}`, x: line.x, y: line.y, colour: pc(1) }], xLabel: ax(src.d.xLabel, src.d.xUnit), yLabel: ax(src.d.yLabel, src.d.yUnit) }, params, tables, notes, data }
     }
 
     case 'qy': {
@@ -401,8 +419,8 @@ export function buildView(view: ViewId, all: Series[], o: ViewOpts, style: Style
       const lr = curve([0, ...Rf.map((v) => v[0])], (a) => q.gradRef * a, 2)
       return {
         spec: { ...base, traces: [
-          { id: 's', name: 'Sample', x: S.map((v) => v[0]), y: S.map((v) => v[1]), colour: '#0072B2', mode: 'points' }, { id: 'sl', name: '', x: ls.x, y: ls.y, colour: '#0072B2', legend: false },
-          { id: 'r', name: 'Reference', x: Rf.map((v) => v[0]), y: Rf.map((v) => v[1]), colour: '#D55E00', mode: 'points' }, { id: 'rl', name: '', x: lr.x, y: lr.y, colour: '#D55E00', legend: false },
+          { id: 's', name: 'Sample', x: S.map((v) => v[0]), y: S.map((v) => v[1]), colour: pc(0), mode: 'points' }, { id: 'sl', name: '', x: ls.x, y: ls.y, colour: pc(0), legend: false },
+          { id: 'r', name: 'Reference', x: Rf.map((v) => v[0]), y: Rf.map((v) => v[1]), colour: pc(1), mode: 'points' }, { id: 'rl', name: '', x: lr.x, y: lr.y, colour: pc(1), legend: false },
         ], xLabel: 'Absorbance at the excitation wavelength', yLabel: 'Integrated emission' },
         params, tables, notes, data,
       }

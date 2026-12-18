@@ -17,6 +17,7 @@ import { type Direction, pointsFor, RotationOptions, stepOf } from './RotationSc
 import { FollowAtoms, followColours, toggleAtom } from './FollowAtoms'
 import { Refs } from './Refs'
 import { TS_REFS, xtbRefs } from './refsFor'
+import { useChartPalette } from '../../components/chartPalette'
 
 export type Approach = 'bond' | 'concerted' | 'dihedral' | 'inversion' | 'direct' | 'mecp'
 export type ScanPair = { atoms: number[]; start?: number | null; end?: number | null }
@@ -74,6 +75,8 @@ type Point = { i: number; x: number; e: number; xyz: string }
 
 /** Energy along the scan, every point clickable. */
 function ScanCurve({ points, unit, selected, onSelect, tried, from, axis = 'scan, start → end (first bond)' }: { points: Point[]; unit: string; selected: number; onSelect: (i: number) => void; tried: number[]; from?: number; axis?: string }) {
+  const pal = useChartPalette()
+  const c0 = pal.style(0).colour, c1 = pal.style(1).colour
   const W = 560, H = 230, L = 46, B = 34, T = 14, R = 14
   // points in scan order, left to right (a forming bond's distance gets shorter as you go)
   const n = points.length
@@ -95,13 +98,13 @@ function ScanCurve({ points, unit, selected, onSelect, tried, from, axis = 'scan
       {[0, Math.floor((n - 1) / 2), n - 1].map((k) => <text key={k} x={X(k)} y={H - 16} fontSize="10" textAnchor={k === 0 ? 'start' : k === n - 1 ? 'end' : 'middle'} fill="#86868b">{points[k].x.toFixed(unit === '°' ? 0 : 2)}{unit}</text>)}
       <text x={W / 2} y={H - 3} fontSize="10" textAnchor="middle" fill="#86868b">{axis}</text>
       <text x={12} y={T + (H - T - B) / 2} fontSize="10" fill="#86868b" transform={`rotate(-90 12 ${T + (H - T - B) / 2})`} textAnchor="middle">kcal/mol</text>
-      {sel && <line x1={X(selected)} x2={X(selected)} y1={T} y2={H - B} stroke="#ff9500" strokeDasharray="4 3" />}
-      <path d={d} fill="none" stroke="var(--mantine-color-apple-6, #0071e3)" strokeWidth={2.2} strokeLinejoin="round" />
+      {sel && <line x1={X(selected)} x2={X(selected)} y1={T} y2={H - B} stroke={c1} strokeDasharray="4 3" />}
+      <path d={d} fill="none" stroke={c0} strokeWidth={2.2} strokeLinejoin="round" />
       {points.map((p, k) => (
         <g key={p.i} onClick={() => onSelect(k)} style={{ cursor: 'pointer' }}>
           <circle cx={X(k)} cy={Y(p.e)} r={11} fill="transparent" />
           <circle cx={X(k)} cy={Y(p.e)} r={k === selected ? 6 : tried.includes(p.i) ? 4.5 : 3}
-            fill={k === selected ? '#ff9500' : tried.includes(p.i) ? '#fff' : 'var(--mantine-color-apple-6, #0071e3)'}
+            fill={k === selected ? c1 : tried.includes(p.i) ? '#fff' : c0}
             stroke={k === selected ? '#fff' : tried.includes(p.i) ? '#86868b' : 'none'} strokeWidth={1.6} />
           {p.i === from && <text x={X(k) + 9} y={Y(p.e) + 14} fontSize="9" fill="#86868b">TS search started here</text>}
           <title>{`point ${p.i + 1}: ${p.x.toFixed(unit === '°' ? 0 : 3)}${unit}, ${p.e.toFixed(2)} kcal/mol`}</title>
@@ -283,6 +286,7 @@ export function SearchSettings({ prefs, setPrefs, nAtoms, grid, direct }: { pref
  * piece by hand, bring two pieces to a distance. Finished reactants are reused when nothing that
  * changes them was touched. */
 export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecule, onStarted }: { finder: string; req: FinderRequest; geometries: Geometries; scanPoint?: { xyz: string; label: string } | null; next?: NextStep | null; oneMolecule?: boolean; onStarted: (finder: string) => void }) {
+  const pal = useChartPalette()
   const qc = useQueryClient()
   const [title, setTitle] = useState(next ? `${req.title} (next step)` : `${req.title} (re-run)`)
   const [method, setMethod] = useState<'gfn2' | 'gfn1'>(req.method)
@@ -432,7 +436,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
             <Box>
               <Viewer3D xyz={xyz} labels highlight={mode === 'move' ? frags[piece] ?? [] : four ? taps : taps.length % 2 ? [taps[taps.length - 1]] : []}
-                colours={[...(mode !== 'move' && !four ? pairs.flatMap((pr, k) => pr.map((index) => ({ index, colour: changes[k]?.breaking ? '#ff9500' : '#0071e3', radius: 0.4 }))) : []), ...followColours(follow)]} onPick={onTap} height={380} name={title}
+                colours={[...(mode !== 'move' && !four ? pairs.flatMap((pr, k) => pr.map((index) => ({ index, colour: changes[k]?.breaking ? pal.colour(1) : pal.colour(0), radius: 0.4 }))) : []), ...followColours(follow)]} onPick={onTap} height={380} name={title}
                 onEdit={(x) => { setHand(parseXyzMol(x).pos); setMoves(frags.map(() => NO_MOVE)) }} />
               <Text size="xs" c="dimmed" mt={4}>{mode === 'move' ? 'Tap an atom to choose the piece to move.' : mode === 'follow' ? 'Tap the atoms the imaginary mode should move (violet).' : inversion ? 'Tap the three atoms at the base of the pyramid, then the top (the atom that inverts).' : dihedral ? 'Tap the four atoms of the dihedral.' : 'Tap two atoms for each bond that forms or breaks (up to four bonds).'}</Text>
             </Box>
@@ -445,7 +449,7 @@ export function RerunForm({ finder, req, geometries, scanPoint, next, oneMolecul
                   {four
                     ? taps.map((t, k) => <Badge key={k} size="lg" style={{ textTransform: 'none' }}>{label(t)}{inversion ? (k === 3 ? ' · top' : ' · base') : ''}</Badge>)
                     : [...pairs.map((pr, k) => (
-                      <Badge key={k} size="lg" color={changes[k]?.breaking ? 'orange' : 'blue'} style={{ textTransform: 'none', cursor: 'pointer' }}
+                      <Badge key={k} size="lg" color={changes[k]?.breaking ? pal.colour(1) : pal.colour(0)} style={{ textTransform: 'none', cursor: 'pointer' }}
                         component="button" type="button" onClick={() => switchBond(k)} title="Tap to switch between forms and breaks">
                         {label(pr[0])}···{label(pr[1])} {changes[k]?.breaking ? 'breaks' : 'forms'}{changes[k]?.switched ? ' (switched)' : ''} ⇄
                       </Badge>

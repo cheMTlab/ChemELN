@@ -78,7 +78,8 @@ Each series has its own list of steps, applied in order, each removable, and an 
 **Mean** and **A − B** make new series from the shown ones, on the first one's x axis (the others interpolated); the originals stay.
 
 ## Output
-- **Style**: title, axis titles, figure size (pixels), font (Arial, Times, Calibri) and size, line width, colours (colour-blind safe by default, classic, greys, viridis, or a colour per series), legend position, box or axes only, grid, ticks inside, and hiding the y values for arbitrary units.
+- **Style**: title, axis titles, figure size (pixels), font (Arial, Times, Calibri) and size, line width, legend position, box or axes only, grid, ticks inside, and hiding the y values for arbitrary units.
+- **Colours**: your palette (see below), viridis or cividis, or a colour set by hand per series; line styles and markers.
 - **Export**: SVG (editable, exactly what is on screen), PNG at 300 or 600 dpi, PDF (one page holding the figure as a 300 dpi picture, not as vectors: use the SVG for vector graphics), the processed data as CSV (an x,y pair of columns per series, with names and units), and the results as CSV (value, standard error, unit).
 - **Templates**: the view, its settings, the style, the axis titles and the processing steps per kind of data are saved under a name (never the data). Applying one to new files sets the view and gives each series the steps saved for its kind.
 - **Attach to experiment**: pick an experiment; the PNG, the SVG, the data CSV and the results CSV (those you tick) become its attachments. A signed or locked experiment, or one you cannot write to, refuses them and says so.
@@ -88,3 +89,16 @@ Each series has its own list of steps, applied in order, each removable, and an 
 - Binary vendor files (Agilent `.ch`/`.d`, Shimadzu `.lcd`, PicoQuant `.ptu`/`.phu`, Becker & Hickl `.sdt`) and old `.xls`: export them as text or `.xlsx`.
 - Vector PDF (the PDF holds a picture; the SVG is the vector figure).
 - Global (linked) fits across several decays, and typing a table of points straight into a fit view (put them in a CSV or an Excel sheet).
+
+## Colours, for colour-blind readers too
+Plot's colours come from your **palette**, the one you pick with the section colours under **Account settings → Section colours**. The same palette colours the whole site: the sections, every chart (Plot, the Studio's energy profiles, scan and rotation curves, spectra, 2D scan maps, the bonds highlighted in Find a TS), status badges, and every badge, alert or button that means success, warning or danger.
+- **Colour-blind safe and high contrast**:
+  - **Okabe–Ito**, **Tol bright** and **Tol muted**: safe for all the common types;
+  - **Red–green safe**: for deuteranopia and protanopia, with blue, orange and magenta instead of green and red;
+  - **Blue–yellow safe**: for tritanopia, with reds, teals and greys;
+  - **High contrast**: black and greys, always with line styles and markers, also for print.
+
+  For each one the tests simulate the colour vision it is made for and check that the first five chart colours, and success, warning and danger, stay apart, and that the section colours carry white text.
+- **Statuses** have an icon as well as a colour (a pencil for a draft, a progress ring, a tick, a cross, a warning sign…), so they read without colour.
+- In Plot's **Style** panel, **Palette** uses your palette's colours in turn; **Viridis** and **cividis** run from dark to light instead, for series in order (a titration, a temperature series). A 2D map uses viridis (cividis with Red–green safe, greys with High contrast).
+- **Line styles and markers** (a switch in Plot's Style panel and under Account settings): each series also gets its own line pattern (solid, dashed, dotted, dash-dot…) and marker (circle, square, triangle, diamond…), in the figure and its legend.

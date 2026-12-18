@@ -161,11 +161,13 @@ function applyVendor(t: Table, names?: string[]) {
   // Edinburgh / Horiba Fluoracle: Labels, Type, XAxis, YAxis rows
   if (m.labels && (m.type || m.xaxis)) {
     const labels = (t.meta.Labels ?? m.labels).split(', ')
-    const type = m.type ?? ''
-    const xa = splitUnit(m.xaxis ?? 'Wavelength (nm)')
+    // one value per column ("Wavelength, Wavelength"): the first says it
+    const first = (v?: string) => v?.split(', ')[0]
+    const type = first(m.type) ?? ''
+    const xa = splitUnit(first(m.xaxis) ?? 'Wavelength (nm)')
     if (/time|decay|tcspc|resolved|lifetime/i.test(type + m.xaxis) && !xa.unit) xa.unit = 'ns'
     if (/wavelength/i.test(xa.label) && !xa.unit) xa.unit = 'nm'
-    const ya = splitUnit(m.yaxis ?? 'Counts')
+    const ya = splitUnit(first(m.yaxis) ?? 'Counts')
     t.headers = [xa.label, ...labels.map((l) => l || ya.label)]
     t.units = [xa.unit, ...labels.map(() => ya.unit)]
     t.format += ', Edinburgh/Horiba'

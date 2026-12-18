@@ -47,7 +47,7 @@ import { NewcomerPrompt } from '../pages/LabMaps'
 import CommandPalette from './CommandPalette'
 import { openFinder } from './finderBus'
 import { locate, pageMatches, sectionHome, visibleSections, type Section } from './nav'
-import { alpha, applyAccent, sectionColors } from './sectionColors'
+import { alpha, applyAccent, applyTones, paletteOf, sectionColors } from './sectionColors'
 import AccountMenu from './NotificationBell'
 
 const I = { size: 18, stroke: 1.6 }
@@ -73,6 +73,9 @@ export default function Layout({ config }: { config: InstanceConfig }) {
   const colors = useMemo(() => sectionColors(me.data), [me.data])
   const accent = here ? colors[here.section.id] ?? null : null
   useEffect(() => applyAccent(accent), [accent]) // the open section's colour for every page in it
+  // the palette's tones for every success, warning and danger colour (badges, alerts, buttons)
+  const chosen = useMemo(() => paletteOf(me.data), [me.data])
+  useEffect(() => applyTones(chosen), [chosen])
   const messages = config.features?.messages !== false
   const toApprove = orders.data?.to_approve ?? 0
 

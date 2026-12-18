@@ -2,12 +2,15 @@
 import { Badge, Group, Image, Select, type SelectProps, Text } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
+import { IconAlertTriangle, IconArchive, IconCheck, IconClock, IconPencil, IconPlayerPause, IconProgress, IconSignature, IconX } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 
 import { api, errorText } from '../api/client'
 import type { CompoundSummary, Container, Location, Page } from '../api/types'
 import { contributorGroups, useApp } from './context'
+import { useChartPalette } from './chartPalette'
+import { STATUS_CUES } from './sectionColors'
 
 type PickerProps = Omit<SelectProps, 'data' | 'onChange' | 'value' | 'searchValue'> & {
   value: string | null
@@ -120,35 +123,23 @@ export function defaultGroup(me: ReturnType<typeof useApp>['me']): string | null
   return contributorGroups(me)[0]?.group_id ?? null
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  draft: 'gray',
-  submitted: 'yellow',
-  approved: 'teal',
-  rejected: 'red',
-  ordered: 'blue',
-  partial: 'indigo',
-  received: 'green',
-  cancelled: 'gray',
-  planned: 'gray',
-  in_progress: 'blue',
-  completed: 'green',
-  failed: 'red',
-  discarded: 'red',
-  running: 'blue',
-  done: 'green',
-  skipped: 'gray',
-  design: 'violet',
-  archived: 'gray',
-  active: 'green',
-  on_hold: 'yellow',
-}
-
+/** A status as a word, an icon and the palette's tone for it (so it reads without colour too). */
 export function StatusBadge({ status, label }: { status: string; label?: ReactNode }) {
+  const pal = useChartPalette()
+  const cue = STATUS_CUES[status]
+  const tone = cue ? pal.tones[cue.tone] : '#8e8e93'
+  const Icon = STATUS_ICONS[cue?.icon ?? 'clock']
   return (
-    <Badge color={STATUS_COLORS[status] ?? 'gray'} variant="light">
+    <Badge color={tone} variant="light" leftSection={cue ? <Icon size={11} stroke={2.4} aria-hidden /> : undefined}>
       {label ?? status.replace('_', ' ')}
     </Badge>
   )
+}
+
+/** The icon of each status cue (STATUS_CUES in sectionColors.ts). */
+export const STATUS_ICONS = {
+  pencil: IconPencil, progress: IconProgress, check: IconCheck, alert: IconAlertTriangle, x: IconX,
+  signature: IconSignature, clock: IconClock, pause: IconPlayerPause, archive: IconArchive,
 }
 
 export function StructureThumb({ id, size = 64 }: { id?: string | null; size?: number }) {

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api, errorText } from '../api/client'
 import type { Spectrum } from '../api/modules'
+import { useChartPalette } from './chartPalette'
 
 export const isSpectrumFile = (name: string) => /\.(jdx|dx|jcamp|csv|xy|txt|mzml|zip)$/i.test(name)
 
@@ -15,6 +16,7 @@ export default function SpectrumViewer({ attachmentId }: { attachmentId: string 
     retry: false,
     staleTime: Infinity,
   })
+  const pal = useChartPalette()
   if (q.isPending) return <Loader size="sm" />
   if (q.isError) return <Alert color="gray">{errorText(q.error)}</Alert>
   const s = q.data
@@ -30,7 +32,7 @@ export default function SpectrumViewer({ attachmentId }: { attachmentId: string 
         h={340}
         data={s.points}
         dataKey="x"
-        series={[{ name: 'y', color: 'apple.6', label: s.y_units || 'intensity' }]}
+        series={[{ name: 'y', color: pal.style(0).colour, label: s.y_units || 'intensity' }]}
         withDots={false}
         withTooltip
         curveType="linear"
@@ -62,7 +64,7 @@ export default function SpectrumViewer({ attachmentId }: { attachmentId: string 
             h={220}
             data={s.mass_spectrum.peaks}
             dataKey="mz"
-            series={[{ name: 'intensity', color: 'grape.6' }]}
+            series={[{ name: 'intensity', color: pal.style(0).colour }]}
             xAxisProps={{ type: 'number', domain: ['dataMin - 5', 'dataMax + 5'], tickFormatter: (v: number) => v.toFixed(0) }}
             barProps={{ maxBarSize: 3 }}
             withTooltip

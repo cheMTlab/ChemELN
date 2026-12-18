@@ -3,6 +3,8 @@
  * peak labels and shaded regions. Long traces are thinned to a min/max pair per pixel. */
 import { forwardRef } from 'react'
 
+import { dashArray, type Marker as Shape, markerSvg, type RampId } from '../../components/chartPalette'
+
 export type Trace = {
   id: string
   name: string
@@ -12,6 +14,9 @@ export type Trace = {
   axis?: 'y2'
   mode?: 'line' | 'points' | 'both'
   dash?: boolean
+  /** a line pattern (chartPalette DASHES) and a marker, so series differ without colour */
+  pattern?: string
+  marker?: Shape
   width?: number
   legend?: boolean
 }
@@ -30,20 +35,18 @@ export type Style = {
   ticksIn: boolean
   hideYValues: boolean
   title: string
+  /** the site palette's id (the account's choice), and how series take its colours */
   palette: string
+  sequence: RampId | 'palette'
+  /** vary line patterns and markers from series to series */
+  shapes: boolean
 }
 
 export const DEFAULT_STYLE: Style = {
   width: 900, height: 560, font: 15, fontFamily: 'Arial, Helvetica, sans-serif', line: 1.6,
-  legend: 'tr', grid: false, frame: 'box', ticksIn: false, hideYValues: false, title: '', palette: 'colourblind',
+  legend: 'tr', grid: false, frame: 'box', ticksIn: false, hideYValues: false, title: '', palette: 'default', sequence: 'palette', shapes: false,
 }
 
-export const PALETTES: Record<string, { label: string; colours: string[] }> = {
-  colourblind: { label: 'Colour-blind safe', colours: ['#0072B2', '#D55E00', '#009E73', '#CC79A7', '#E69F00', '#56B4E9', '#000000', '#F0E442'] },
-  classic: { label: 'Classic', colours: ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd', '#8c564b', '#e377c2', '#7f7f7f'] },
-  greys: { label: 'Black and greys', colours: ['#000000', '#555555', '#888888', '#aaaaaa', '#333333', '#777777'] },
-  viridis: { label: 'Sequential (viridis)', colours: ['#440154', '#3b528b', '#21918c', '#5ec962', '#c8b200', '#fde725'] },
-}
 
 export type ChartSpec = {
   traces: Trace[]
@@ -251,10 +254,18 @@ export function chartSvg(spec: ChartSpec): string {
   const draw = (t: Trace, sy: (v: number) => number, clip: string) => {
     const w = t.width ?? S.line
     const mode = t.mode ?? 'line'
-    if (mode !== 'points') out.push(`<path d="${path(t, sy)}" fill="none" stroke="${t.colour}" stroke-width="${w}" stroke-linejoin="round"${t.dash ? ` stroke-dasharray="${w * 4},${w * 3}"` : ''} clip-path="url(#${clip})"/>`)
-    if (mode !== 'line') for (let i = 0; i < t.x.length; i++) {
-      if (!Number.isFinite(t.y[i])) continue
-      out.push(`<circle cx="${X(t.x[i]).toFixed(2)}" cy="${sy(t.y[i]).toFixed(2)}" r="${f * 0.28}" fill="${t.colour}" clip-path="url(#${clip})"/>`)
+    const da = dashArray(t.pattern ?? (t.dash ? '4 3' : ''), w)
+    if (mode !== 'points') out.push(`<path d="${path(t, sy)}" fill="none" stroke="${t.colour}" stroke-width="${w}" stroke-linejoin="round"${da ? ` stroke-dasharray="${da}"` : ''} clip-path="url(#${clip})"/>`)
+    const ok = (i: number) => Number.isFinite(t.y[i]) && (!spec.logY || t.y[i] > 0) && X(t.x[i]) >= mL && X(t.x[i]) <= mL + pw
+    const dot = (i: number) => `<g clip-path="url(#${clip})">${markerSvg(t.marker ?? 'circle', X(t.x[i]), sy(t.y[i]), f * 0.28, t.colour)}</g>`
+    if (mode !== 'line') {
+      for (let i = 0; i < t.x.length; i++) if (ok(i)) out.push(dot(i))
+    } else if (S.shapes && t.marker && t.legend !== false) {
+      // a line with its marker every so often, offset per series so markers do not pile up
+      const inView = t.x.map((_, i) => i).filter(ok)
+      const every = Math.max(1, Math.floor(inView.length / 9))
+      const start = Math.floor(every * (((t.marker.length * 7) % 10) / 10))
+      for (let k = start; k < inView.length; k += every) out.push(dot(inView[k]))
     }
   }
   for (const t of left) draw(t, Y, 'plotclip')
@@ -294,8 +305,10 @@ export function chartSvg(spec: ChartSpec): string {
     out.push(`<rect x="${lxp}" y="${lyp}" width="${lw}" height="${lh}" fill="#ffffff" fill-opacity="0.85" stroke="#cccccc"/>`)
     named.forEach((t, i) => {
       const yy = lyp + f * 0.95 + i * f * 1.35
-      if ((t.mode ?? 'line') === 'points') out.push(`<circle cx="${lxp + f * 1.1}" cy="${yy - f * 0.3}" r="${f * 0.28}" fill="${t.colour}"/>`)
-      else out.push(`<line x1="${lxp + f * 0.4}" x2="${lxp + f * 1.9}" y1="${yy - f * 0.3}" y2="${yy - f * 0.3}" stroke="${t.colour}" stroke-width="${Math.max(2, t.width ?? S.line)}"${t.dash ? ' stroke-dasharray="6,4"' : ''}/>`)
+      const lwid = Math.max(2, t.width ?? S.line)
+      const lda = dashArray(t.pattern ?? (t.dash ? '4 3' : ''), Math.min(lwid, 2))
+      if ((t.mode ?? 'line') !== 'points') out.push(`<line x1="${lxp + f * 0.4}" x2="${lxp + f * 1.9}" y1="${yy - f * 0.3}" y2="${yy - f * 0.3}" stroke="${t.colour}" stroke-width="${lwid}"${lda ? ` stroke-dasharray="${lda}"` : ''}/>`)
+      if ((t.mode ?? 'line') !== 'line' || (S.shapes && t.marker)) out.push(markerSvg(t.marker ?? 'circle', lxp + f * 1.15, yy - f * 0.3, f * 0.28, t.colour))
       out.push(`<text x="${lxp + f * 2.4}" y="${yy}" font-size="${f * 0.85}">${esc(t.name.length > 60 ? `${t.name.slice(0, 58)}…` : t.name)}</text>`)
     })
   }
