@@ -1,4 +1,4 @@
-# Biology: registry, plates and assays
+# Biology: registry, sequences, plates and assays
 
 ## Registry
 - **Plasmids** (`pCT0001`…):
@@ -32,6 +32,25 @@ Open a plasmid to see:
 ## Overview & freezer boxes
 - The **Overview** tab shows counts and charts: vector types, resistance markers, EC classes, biosafety levels, samples by type and per freezer, plus recent plasmid activity.
 - **Freezer boxes** draws a box as a grid (A1…I9). Each tube is coloured by type, and empty slots are easy to spot.
+
+## Sequence bench
+**Biology → Sequence bench** reads a sequence and tells you everything about it. Nothing is saved, so you can try anything. Paste a bare sequence, a FASTA record or a whole GenBank file, or open a file from disk. A plasmid or an oligo in the registry opens here with one click.
+
+CheMTlab guesses whether it is DNA or protein (you can set it yourself).
+
+**DNA**
+- Length, GC, base counts, double-stranded mass, and the Tm of anything up to 60 bp (nearest-neighbour, SantaLucia).
+- The sequence in numbered rows of 60, either strand, with cut positions marked; copy either strand.
+- **Reading frames**: all six, with stops shown as `*`.
+- **Open reading frames**: ATG to stop on both strands, longest first, with the mass and pI of the protein each one would make. Tick *circular* and ORFs that run across the join are found too.
+- **Restriction sites**: 70 enzymes, with a common set of 26 as the default. Per enzyme: how often it cuts, where, and what ends it leaves (blunt, 5′ or 3′ overhang). Type IIS enzymes (BsaI, BbsI, BsmBI, SapI) are marked, since they cut outside their site. The ones that cut exactly once are called out — those open a plasmid — and so are the ones that do not cut at all, which are the ones free to use in cloning.
+- **Virtual digest**: the fragments every cutter would give, drawn as bands the way they would run on an agarose gel.
+- **Primers**: paste a forward and a reverse primer to see where they bind. Only the last 15 bases must match, so a 5′ tail (a restriction site or a Gibson overhang) is fine and is reported as a tail. You get each primer's length, GC and Tm, every binding site with its 3′ end, the Tm difference of the pair, and the product size. A primer that binds in more than one place, or a pair that cannot make a product, is flagged.
+
+**Protein**
+- Mass, pI and net charge at pH 7 (EMBOSS pKa values).
+- ε₂₈₀ both reduced and with every cysteine pair oxidised (Pace: 5500 per Trp, 1490 per Tyr, 125 per cystine), and the A₂₈₀ of a 1 mg/mL solution — divide your reading by it to get mg/mL. A protein with no Trp or Tyr says so: A₂₈₀ cannot measure it.
+- GRAVY (Kyte–Doolittle), acidic and basic counts, and the full amino-acid composition.
 
 ## Well plates
 - Formats: 6, 12, 24, 48, 96, 384 or 1536 wells. A new plate can copy the layout of an earlier one.

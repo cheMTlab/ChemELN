@@ -11,6 +11,7 @@ import {
   IconCalendarTime,
   IconChartDots3,
   IconCube,
+  IconDna,
   IconDna2,
   IconFileImport,
   IconFlask,
@@ -137,12 +138,13 @@ export const SECTIONS: Section[] = [
     id: 'biology',
     label: 'Biology',
     icon: ic(IconDna2),
-    hint: 'Plasmids, enzymes and strains; plates and assays.',
+    hint: 'Plasmids, enzymes and strains; plates, assays and sequences.',
     research: true,
     home: '/bio',
     pages: [
       { to: '/bio', label: 'Plasmids, enzymes, strains', icon: ic(IconDna2), hint: 'The registry of biological materials.' },
       { to: '/plates', label: 'Plates & assays', icon: ic(IconGridDots), hint: 'Well plates and the assays run on them.' },
+      { to: '/bio/sequence', label: 'Sequence bench', icon: ic(IconDna), hint: 'Read a DNA or protein sequence: GC, Tm, reading frames, restriction sites, primers.' },
     ],
   },
   {

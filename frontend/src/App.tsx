@@ -14,6 +14,7 @@ const Users = lazy(() => import('./pages/admin/Users'))
 const PlateList = lazy(() => import('./pages/bio/Plates').then((m) => ({ default: m.PlateList })))
 const PlatePage = lazy(() => import('./pages/bio/Plates').then((m) => ({ default: m.PlatePage })))
 const Registry = lazy(() => import('./pages/bio/Registry'))
+const SequenceBench = lazy(() => import('./pages/bio/SequenceBench'))
 const ContainerDetail = lazy(() => import('./pages/ContainerDetail'))
 const ExperimentPage = lazy(() => import('./pages/eln/experiment/ExperimentPage'))
 const PathwayPage = lazy(() => import('./pages/eln/experiment/ExperimentPathway'))
@@ -105,6 +106,7 @@ export default function App() {
         <Route path="screening" element={<Campaigns />} />
         <Route path="screening/:id" element={<CampaignPage />} />
         <Route path="bio" element={<Registry />} />
+        <Route path="bio/sequence" element={<SequenceBench />} />
         <Route path="plates" element={<PlateList />} />
         <Route path="plates/:id" element={<PlatePage />} />
         <Route path="inventory" element={<Inventory />} />

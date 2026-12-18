@@ -26,7 +26,7 @@ import {
 import { useDebouncedValue } from '@mantine/hooks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { memo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, patch, post } from '../../api/client'
 import type { BioSample, Feature, Oligo, Plasmid, Strain } from '../../api/modules'
@@ -299,9 +299,14 @@ function PlasmidEditor({ id, onCreated }: { id: string | null; onCreated: (id: s
             <Field label="Strains carrying it">{p.strain_count}</Field>
             <Field label="Stocks">{p.sample_count}</Field>
             {p.sequence && (
-              <Anchor href={`/api/plasmids/${p.id}/fasta/`} size="sm">
-                Download FASTA
-              </Anchor>
+              <Group gap="md">
+                <Anchor href={`/api/plasmids/${p.id}/fasta/`} size="sm">
+                  Download FASTA
+                </Anchor>
+                <Anchor component={Link} to={`/bio/sequence?plasmid=${p.id}`} size="sm">
+                  Open in the sequence bench
+                </Anchor>
+              </Group>
             )}
           </Stack>
         )}
@@ -516,6 +521,7 @@ function Oligos() {
               <Table.Th>Tm</Table.Th>
               <Table.Th>GC</Table.Th>
               <Table.Th>Purpose / target</Table.Th>
+              <Table.Th />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -531,6 +537,11 @@ function Oligos() {
                 <Table.Td>{fmt(o.gc_content, 0)} %</Table.Td>
                 <Table.Td>
                   {o.purpose} {o.target && `· ${o.target}`}
+                </Table.Td>
+                <Table.Td>
+                  <Anchor component={Link} to={`/bio/sequence?oligo=${o.id}`} size="xs">
+                    Bench
+                  </Anchor>
                 </Table.Td>
               </Table.Tr>
             ))}
