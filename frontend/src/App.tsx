@@ -37,6 +37,7 @@ const Orders = lazy(() => import('./pages/orders/Orders'))
 const CampaignPage = lazy(() => import('./pages/screening/CampaignPage'))
 const Stocktake = lazy(() => import('./pages/Stocktake'))
 const Studio = lazy(() => import('./pages/Studio'))
+const PlotPage = lazy(() => import('./pages/plot/PlotPage'))
 const StructureSearch = lazy(() => import('./pages/StructureSearch'))
 const Messages = lazy(() => import('./pages/Messages'))
 const LabMaps = lazy(() => import('./pages/LabMaps'))
@@ -118,6 +119,7 @@ export default function App() {
         <Route path="stocktake" element={<Stocktake />} />
         <Route path="instruments" element={<Instruments />} />
         <Route path="studio" element={<Studio />} />
+        <Route path="plot" element={<PlotPage />} />
         <Route path="search" element={<StructureSearch />} />
         <Route path="messages" element={<Messages />} />
         <Route path="labs" element={<LabMaps />} />
