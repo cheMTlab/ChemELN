@@ -297,3 +297,21 @@ class ComputeMethod(BaseModel):
 
     def __str__(self):
         return self.name
+
+
+class PlotTemplate(BaseModel):
+    """A saved Plot setup: the view, its style and the processing steps per kind of data, to
+    apply to new files. setup = {"view", "style", "steps": {kind: [step, ...]}, ...}; the data
+    itself is never stored here."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="plot_templates"
+    )
+    name = models.CharField(max_length=120)
+    setup = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name

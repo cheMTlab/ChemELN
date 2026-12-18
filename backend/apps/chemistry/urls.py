@@ -1,13 +1,22 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import method_views, outview_views, property_views, refine_views, studio_views, views
+from . import (
+    method_views,
+    outview_views,
+    plot_views,
+    property_views,
+    refine_views,
+    studio_views,
+    views,
+)
 
 router = DefaultRouter()
 router.register("compounds", views.CompoundViewSet, basename="compound")
 router.register("sds", views.SafetyDataSheetViewSet, basename="sds")
 router.register("compute-jobs", studio_views.ComputeJobViewSet, basename="compute-job")
 router.register("mechanisms", studio_views.MechanismViewSet, basename="mechanism")
+router.register("plot-templates", plot_views.PlotTemplateViewSet, basename="plot-template")
 
 urlpatterns = [
     path("", include(router.urls)),
