@@ -140,5 +140,6 @@ export function useChartPalette() {
       // kept in this browser; the account is updated next time
     }
   }, [qc, ctx])
-  return { ...choice, setPalette: (palette: PaletteId) => save({ palette }), setShapes: (shapes: boolean) => save({ shapes }), style: (i: number, n = 0) => seriesStyle(choice.palette, i, n, choice.shapes) }
+  // greyscale always varies line styles and markers
+  return { ...choice, shapes: choice.shapes || PALETTES[choice.palette].kind === 'print', setPalette: (palette: PaletteId) => save({ palette }), setShapes: (shapes: boolean) => save({ shapes }), style: (i: number, n = 0) => seriesStyle(choice.palette, i, n, choice.shapes) }
 }
