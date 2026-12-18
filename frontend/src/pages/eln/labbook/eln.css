@@ -88,8 +88,8 @@
 .badge-status-discarded { background: #fdecec !important; color: #b42318 !important; }
 .badge-signed { background: #e3f6f3 !important; color: #0b7a6c !important; }
 /* Status dots: draft grey, in progress blue, completed green, discarded red; signed green with a tick. The colours
-   are CSS variables a palette (account settings, colour vision) may set on :root; with data-status-shapes="on" on
-   <html> each status also has its own shape, so colour is never the only cue. */
+   are CSS variables the chosen palette (account settings) sets on :root; colour-blind-safe palettes also set
+   data-status-shapes="on" on <html>, and each dot then carries a symbol. */
 :root {
   --ct-status-draft: #8e8e93;
   --ct-status-in_progress: #0a84ff;
@@ -134,23 +134,27 @@
   line-height: 11px;
   text-align: center;
 }
-/* shapes: draft a hollow ring, in progress a circle, completed a square, discarded a cross, signed a tick */
-[data-status-shapes='on'] .badge-status-draft::before {
-  background: transparent;
-  box-sizing: border-box;
-  border: 2px solid var(--ct-status-draft);
-}
-[data-status-shapes='on'] .badge-status-completed::before { border-radius: 1px; }
-[data-status-shapes='on'] .badge-status-discarded::before {
-  content: '✕';
-  width: auto;
-  height: auto;
-  background: none;
-  color: var(--ct-status-discarded);
-  font-size: 11px;
+/* Colour-blind and high-contrast palettes (data-status-shapes="on", set by the palette): each dot also carries a
+   symbol, so colour is never the only cue (the same cues as STATUS_CUES): draft a pencil, in progress a play mark,
+   completed a tick, discarded a cross, signed a pen */
+[data-status-shapes='on'] .badge-status-draft::before,
+[data-status-shapes='on'] .badge-status-in_progress::before,
+[data-status-shapes='on'] .badge-status-completed::before,
+[data-status-shapes='on'] .badge-status-discarded::before,
+[data-status-shapes='on'] .badge-signed::before {
+  width: 12px;
+  height: 12px;
+  color: #fff;
+  font-size: 8px;
   font-weight: 800;
-  line-height: 1;
+  line-height: 12px;
+  text-align: center;
 }
+[data-status-shapes='on'] .badge-status-draft::before { content: '✎'; }
+[data-status-shapes='on'] .badge-status-in_progress::before { content: '▸'; }
+[data-status-shapes='on'] .badge-status-completed::before { content: '✓'; }
+[data-status-shapes='on'] .badge-status-discarded::before { content: '✕'; }
+[data-status-shapes='on'] .badge-signed::before { content: '\270D\FE0E'; font-family: 'Segoe UI Symbol', 'Noto Sans Symbols', sans-serif; font-size: 9px; }
 .badge-final { background: #fff4d6 !important; color: #8a5a00 !important; }
 .badge-info { background: #eef2ff !important; color: #4338ca !important; }
 .badge-archived { background: #ececf0 !important; color: #6e6e73 !important; }
