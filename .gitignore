@@ -26,6 +26,7 @@ frontend/public/vendor/marvinjs/
 
 # Backups / data
 backups/
+!backend/apps/backups/
 data/
 !backend/apps/chemistry/tests/data/
 

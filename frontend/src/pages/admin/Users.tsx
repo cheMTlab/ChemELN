@@ -17,6 +17,7 @@ import {
 } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import { api, del, patch, post, type Role } from '../../api/client'
 import type { Group as ResearchGroup, Member, UserAdmin } from '../../api/modules'
@@ -62,7 +63,8 @@ export default function Users() {
 
 function UserList() {
   const qc = useQueryClient()
-  const [q, setQ] = useState('')
+  const [sp] = useSearchParams()
+  const [q, setQ] = useState(sp.get('q') ?? '')
   const [edit, setEdit] = useState<UserAdmin | 'new' | null>(null)
   const users = useQuery({
     queryKey: ['users', q],

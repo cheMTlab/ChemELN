@@ -43,7 +43,6 @@ import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-rout
 
 import { logout } from '../api/auth'
 import { api, type InstanceConfig, type Me } from '../api/client'
-import { looksLikeSmiles } from '../chem/smiles'
 import { NewcomerPrompt } from '../pages/LabMaps'
 import CommandPalette from './CommandPalette'
 import { openFinder } from './finderBus'
@@ -87,11 +86,9 @@ export default function Layout({ config }: { config: InstanceConfig }) {
     e.preventDefault()
     const s = q.trim()
     if (!s) return
-    // Experiment codes (NMT-1, AB-001) go to the lab book, SMILES to a structure search, everything else to
-    // the inventory search.
-    if (/^[A-Za-z][A-Za-z0-9]{0,7}-\d{1,6}$/.test(s)) navigate(`/eln?q=${encodeURIComponent(s)}`)
-    else if (looksLikeSmiles(s)) navigate(`/inventory?substructure=${encodeURIComponent(s)}`)
-    else navigate(`/inventory?q=${encodeURIComponent(s)}`)
+    // everything is searched at once: functions and pages first, then lab books, inventory,
+    // projects, people and tools; the finder lets the person pick a group
+    openFinder({ q: s })
     setQ('')
   }
 
@@ -135,7 +132,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
                 radius="xl"
                 size="sm"
                 leftSection={<IconSearch size={16} stroke={1.6} />}
-                placeholder={narrow ? 'Search…' : 'Search compounds, CAS, SMILES, codes…'}
+                placeholder={narrow ? 'Search…' : 'Search functions, lab books, chemicals…'}
                 aria-label="Search"
                 rightSection={
                   <Group gap={2} wrap="nowrap" pr={4}>
@@ -193,7 +190,7 @@ export default function Layout({ config }: { config: InstanceConfig }) {
           </Group>
         </Box>
       </AppShell.Header>
-      <CommandPalette editorKind={config.structure_editor} />
+      <CommandPalette editorKind={config.structure_editor} sections={sections} />
       <NewcomerPrompt />
 
       {/* the full menu: only when asked for, from the button next to the logo */}
