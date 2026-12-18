@@ -100,6 +100,7 @@ describe('the chosen palette and series styles', () => {
     expect(root.style.getPropertyValue('--ct-status-discarded')).toBe('#dc267f')
     expect(root.style.getPropertyValue('--ct-status-completed')).toBe('#3366cc')
     expect(root.style.getPropertyValue('--ct-status-warning')).toBe('#ffb000')
+    expect(root.style.getPropertyValue('--ct-status-did_not_work')).toBe('#ffb000')
     expect(root.style.getPropertyValue('--mantine-color-red-filled')).toBe('#dc267f')
     expect(root.dataset.statusShapes).toBe('on')
     applyTones(PALETTES[0])

@@ -195,8 +195,9 @@ export function applyTones(p: Palette) {
 }
 
 /** The lab book's statuses in a palette's tones (and `warning`: completed, did not work). */
-export const statusColors = (p: Palette): Record<'draft' | 'in_progress' | 'completed' | 'discarded' | 'signed' | 'warning', string> => ({
+export const statusColors = (p: Palette): Record<'draft' | 'in_progress' | 'completed' | 'discarded' | 'signed' | 'warning' | 'did_not_work', string> => ({
   draft: p.tones.neutral, in_progress: p.tones.info, completed: p.tones.success, discarded: p.tones.danger, signed: p.tones.success,
-  // completed, but it did not work
+  // completed, but it did not work (both names are read by the lab book)
   warning: p.tones.warning,
+  did_not_work: p.tones.warning,
 })
