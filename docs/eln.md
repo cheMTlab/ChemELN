@@ -6,6 +6,7 @@
 ## A synthesis, step by step
 1. **New experiment** opens the new page straight away as a **draft** in your lab book, with the next code (`AB-012`). Name it on the page and fill in Goal, Project and Type in the fields under the title. A draft's code floats: when a draft is deleted the later drafts move down a number, and an experiment takes its final number when it leaves Draft.
 2. **Draw the reaction** in the structure editor, or paste a reaction SMILES (`A.B>>C`). Reactants and products become rows of the stoichiometry table, with molar masses calculated by RDKit.
+   - **Salts and ion pairs**: draw the ions side by side, with no "+" between them (for example anilinium and chloride). They stay one species: one row with the molar mass of the whole salt, and one molecule in the scheme. In a pasted SMILES, put them in brackets: `([NH3+]c1ccccc1.[Cl-]).CC(=O)Cl>>…`. A dot without brackets still means two separate molecules.
 3. **Set the scale** on the limiting reagent by entering its mass, volume or mmol. The first starting material (or the one carried over from the previous step) is marked *limiting*; choose **make limiting** on another starting material to change it. For every other row, type whatever you know: **equivalents, mmol, mass or volume**. CheMTlab works out the rest from molar mass, density, purity and molarity:
    - typing equivalents fills in mmol, mass and volume;
    - typing a mass, volume or mmol works out the equivalents. For example, "I weighed 276 mg of K₂CO₃" becomes 2.0 equiv;
