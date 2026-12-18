@@ -194,7 +194,9 @@ export function applyTones(p: Palette) {
   else delete root.dataset.statusShapes
 }
 
-/** The lab book's five statuses in a palette's tones. */
-export const statusColors = (p: Palette): Record<'draft' | 'in_progress' | 'completed' | 'discarded' | 'signed', string> => ({
+/** The lab book's statuses in a palette's tones (and `warning`: completed, did not work). */
+export const statusColors = (p: Palette): Record<'draft' | 'in_progress' | 'completed' | 'discarded' | 'signed' | 'warning', string> => ({
   draft: p.tones.neutral, in_progress: p.tones.info, completed: p.tones.success, discarded: p.tones.danger, signed: p.tones.success,
+  // completed, but it did not work
+  warning: p.tones.warning,
 })
