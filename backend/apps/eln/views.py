@@ -544,6 +544,19 @@ def _bool(v) -> bool | None:
     return str(v).lower() in ("1", "true", "yes")
 
 
+def _chosen_group(user, group_id):
+    """The research group chosen for a new experiment by someone in several groups (one where
+    they may write), else None: the experiment then takes its lab book's group."""
+    if not group_id:
+        return None
+    from apps.orgs.models import ResearchGroup
+
+    labbook.check_id("group", group_id)
+    if not (user.is_staff or group_id in {str(g) for g in contributor_group_ids(user)}):
+        raise PermissionDenied("You cannot write experiments in that group.")
+    return get_object_or_404(ResearchGroup, pk=group_id)
+
+
 def waiting_to_sign(qs, user):
     """The user's own finished experiments that are not signed yet (Home: To sign)."""
     return qs.filter(owner=user, signed_at__isnull=True, status__in=["completed", "discarded"])
@@ -759,13 +772,14 @@ class ExperimentViewSet(RowsMixin, viewsets.ModelViewSet):
         nb = labbook.target_notebook(
             user, notebook_code=data.get("notebook_code"), notebook_id=data.get("notebook")
         )
-        s = self.get_serializer(data=data, context={"request": request, "group": nb.group})
+        group = _chosen_group(user, data.get("group")) or nb.group
+        s = self.get_serializer(data=data, context={"request": request, "group": group})
         s.is_valid(raise_exception=True)
         for k in ("signed", "counter_signed"):
             s.validated_data.pop(k, None)
         initial = _initial_rows(data, user)
         code = (data.get("code") or "").strip()
-        extra = {"owner": user, "notebook": nb, "group": nb.group}
+        extra = {"owner": user, "notebook": nb, "group": group}
         if code:
             labbook.check_manual_code(user, nb, code)
             with transaction.atomic():

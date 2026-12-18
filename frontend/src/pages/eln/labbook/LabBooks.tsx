@@ -17,7 +17,7 @@ import { BlurField, matchesText, SearchBox } from './fields'
 import { ImportBook, Onboard } from './LabBookExtras'
 
 const CODE_PATTERN = /^[A-Za-z0-9_-]+$/
-const EMPTY_FORM = { code: '', name: '', owner_name: '' }
+const EMPTY_FORM = { code: '', name: '', owner_name: '', group: '' }
 // Archiving: only researchers, supervising professors and administrators (the server checks it too)
 const ARCHIVER_ROLES = ['admin', 'manager', 'researcher']
 
@@ -180,6 +180,7 @@ export default function LabBooks() {
         code,
         name: emptyToNull(form.name),
         owner_name: emptyToNull(form.owner_name),
+        ...(form.group ? { group: form.group } : {}),
       })
       setNotebooks((prev) => [...(prev ?? []).filter((nb) => nb.code !== created.code), created].sort(byCode))
       setForm(null)
@@ -196,6 +197,8 @@ export default function LabBooks() {
     notebooksChanged()
   }
 
+  // A PI of several groups (or an administrator in several) chooses the group of a new lab book
+  const bookGroups = (user?.memberships ?? []).filter((m) => user?.is_staff || m.role === 'pi')
   const found = (notebooks ?? []).filter((nb) => matchesText(query, [nb.code, nb.name, nb.owner_name]))
   const active = found.filter((nb) => !nb.archived)
   const archived = found.filter((nb) => nb.archived)
@@ -251,6 +254,15 @@ export default function LabBooks() {
                 Owner (optional):
                 <input type="text" maxLength={100} {...field('owner_name')} />
               </label>
+              {bookGroups.length > 1 && (
+                <label>
+                  Group:
+                  <select required {...field('group')}>
+                    <option value="">Choose the group…</option>
+                    {bookGroups.map((g) => <option key={g.group_id} value={g.group_id}>{g.group_name}</option>)}
+                  </select>
+                </label>
+              )}
             </div>
             <div className="button-row">
               <button type="button" className="btn-secondary" onClick={() => setForm(null)} disabled={creating}>

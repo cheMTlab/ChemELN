@@ -48,7 +48,7 @@ export function experimentGroups(by: string, { groupId = null, mine = false, peo
   return api<ExperimentGroup[]>(`/api/eln/experiment-groups/?${params}`, options)
 }
 
-export const createNotebook = (payload: { code: string; name: string | null; owner_name: string | null }) =>
+export const createNotebook = (payload: { code: string; name: string | null; owner_name: string | null; group?: string | null }) =>
   post<Notebook>('/api/notebooks/', payload)
 export const updateNotebook = (code: string, changes: { name?: string; archived?: boolean }) =>
   patch<Notebook>(`/api/notebooks/${encodeURIComponent(code)}/`, changes)

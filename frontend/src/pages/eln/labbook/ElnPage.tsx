@@ -2,13 +2,13 @@
 // user's own, or of one project across the lab books; the side panel's quick filters narrow them), Search, the Lab
 // books overview, the trash; on phones and tablets the touch list.
 import { IconPaperclip } from '@tabler/icons-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 
 import { post } from '../../../api/client'
 import type { Notebook, Project } from '../../../api/modules'
-import type { AppContext } from '../../../components/context'
+import { type AppContext, contributorGroups } from '../../../components/context'
 import { SmilesImage } from '../../../components/SmilesImage'
 import StructureEditorModal from '../../../components/StructureEditorModal'
 import { useLayout } from '../../../eln/device'
@@ -23,6 +23,7 @@ import { useCreateSlot, useElnAuth } from './context'
 import ElnDashboard from './ElnDashboard'
 import ExperimentTrash from './ExperimentTrash'
 import LabBooks from './LabBooks'
+import Modal from './Modal'
 import { useNotebookList, useProjectList } from './lists'
 import TouchExperimentList from './TouchExperimentList'
 
@@ -176,12 +177,23 @@ function ExperimentList() {
     ...(scope.exploratory && scope.kind !== 'project' ? { exploratory: true } : {}),
   })
 
-  async function createNow(fromSection = false) {
+  // People in several research groups choose the group of a new experiment (remembered for next time)
+  const myGroups = contributorGroups(user)
+  const [choosingGroup, setChoosingGroup] = useState<{ fromSection: boolean } | null>(null)
+  async function createNow(fromSection = false, group: string | null = null) {
     if (creating) return
+    const inOthersBook = fromSection && 'notebook_code' in newExperimentFields()
+    if (!group && myGroups.length > 1 && !inOthersBook) {
+      setChoosingGroup({ fromSection })
+      return
+    }
+    setChoosingGroup(null)
     setCreating(true)
     setCreateError(null)
     try {
-      const created = await createExperiment({ started_on: todayLocalIso(), ...(fromSection ? newExperimentFields() : {}) })
+      const created = await createExperiment({
+        started_on: todayLocalIso(), ...(fromSection ? newExperimentFields() : {}), ...(group ? { group } : {}),
+      })
       navigate(`/eln/${created.id}`)
     } catch (err) {
       setCreateError(`Experiment not created: ${messageOf(err)}`)
@@ -256,6 +268,10 @@ function ExperimentList() {
     <section>
       <h1 className="visually-hidden">Lab Book (ELN)</h1>
       {createError && <p className="error" role="alert">{createError}</p>}
+      {choosingGroup && (
+        <GroupChoice groups={myGroups} busy={creating} onCancel={() => setChoosingGroup(null)}
+          onChoose={(group) => void createNow(choosingGroup.fromSection, group)} />
+      )}
 
       {!listView && (
         <>
@@ -432,4 +448,51 @@ function ExperimentList() {
   )
 }
 
+const LAST_GROUP_KEY = 'ct-eln-new-group'
 
+/** Which research group a new experiment belongs to (only asked of people in more than one) */
+function GroupChoice({ groups, busy, onChoose, onCancel }: {
+  groups: { group_id: string; group_name: string }[]
+  busy: boolean
+  onChoose: (group: string) => void
+  onCancel: () => void
+}) {
+  const [group, setGroup] = useState(() => {
+    let last: string | null = null
+    try {
+      last = localStorage.getItem(LAST_GROUP_KEY)
+    } catch {
+      // private mode
+    }
+    return groups.some((g) => g.group_id === last) ? last! : groups[0].group_id
+  })
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    try {
+      localStorage.setItem(LAST_GROUP_KEY, group)
+    } catch {
+      // private mode
+    }
+    onChoose(group)
+  }
+  return (
+    <Modal title="New experiment" onClose={onCancel} busy={busy} maxWidth="420px">
+      <form onSubmit={submit}>
+        <fieldset className="subform eln-group-choice">
+          <legend>Which group is it for?</legend>
+          {groups.map((g, i) => (
+            <label key={g.group_id} className="checkbox-row">
+              <input type="radio" name="group" value={g.group_id} checked={group === g.group_id}
+                data-autofocus={i === 0 ? true : undefined} onChange={() => setGroup(g.group_id)} />
+              {g.group_name}
+            </label>
+          ))}
+        </fieldset>
+        <div className="button-row">
+          <button type="button" className="btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Creating…' : 'Create'}</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
