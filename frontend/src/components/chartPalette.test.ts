@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { chartSvg, DEFAULT_STYLE } from '../pages/plot/Chart'
 import { colourAt, DASHES, MARKERS, markerSvg, ramp, RAMPS, seriesStyle } from './chartPalette'
-import { PALETTES, paletteById, paletteOf, STATUS_CUES } from './sectionColors'
+import { applyTones, PALETTES, paletteById, paletteOf, STATUS_CUES } from './sectionColors'
 
 // --- colour-vision simulation (Machado, Oliveira & Fernandes 2009, severity 1) and CIE Lab ----
 const SIM: Record<string, number[][]> = {
@@ -93,6 +93,18 @@ describe('the chosen palette and series styles', () => {
     expect(seriesStyle('contrast', 2).marker).toBe(MARKERS[2])
     const k = Array.from({ length: 8 }, (_, i) => seriesStyle('contrast', i)).map((s) => `${s.colour}|${s.dash}|${s.marker}`)
     expect(new Set(k).size).toBe(8)
+  })
+  it('applying a palette sets the status-dot colours and shapes, and the meaning colours', () => {
+    const root = document.documentElement
+    applyTones(paletteById('red-green')!)
+    expect(root.style.getPropertyValue('--ct-status-discarded')).toBe('#dc267f')
+    expect(root.style.getPropertyValue('--ct-status-completed')).toBe('#3366cc')
+    expect(root.style.getPropertyValue('--mantine-color-red-filled')).toBe('#dc267f')
+    expect(root.dataset.statusShapes).toBe('on')
+    applyTones(PALETTES[0])
+    expect(root.style.getPropertyValue('--ct-status-discarded')).toBe('')
+    expect(root.style.getPropertyValue('--mantine-color-red-filled')).toBe('')
+    expect(root.dataset.statusShapes).toBeUndefined()
   })
   it('every marker draws', () => {
     for (const m of MARKERS) expect(markerSvg(m, 10, 10, 3, '#000000')).toMatch(/^<(circle|rect|path)/)

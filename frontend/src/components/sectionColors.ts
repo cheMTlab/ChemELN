@@ -182,4 +182,19 @@ export function applyTones(p: Palette) {
     yellow: own ? null : p.tones.warning,
   }
   for (const [name, hex] of Object.entries(map)) applyScale(name, hex)
+  // the lab book's status dots (eln.css reads these; its defaults are today's colours), and
+  // their shapes (ring, circle, square, cross, tick) for the colour-blind safe palettes
+  const root = document.documentElement
+  const status = statusColors(p)
+  for (const [k, v] of Object.entries(status)) {
+    if (own) root.style.removeProperty(`--ct-status-${k}`)
+    else root.style.setProperty(`--ct-status-${k}`, v)
+  }
+  if (p.safe) root.dataset.statusShapes = 'on'
+  else delete root.dataset.statusShapes
 }
+
+/** The lab book's five statuses in a palette's tones. */
+export const statusColors = (p: Palette): Record<'draft' | 'in_progress' | 'completed' | 'discarded' | 'signed', string> => ({
+  draft: p.tones.neutral, in_progress: p.tones.info, completed: p.tones.success, discarded: p.tones.danger, signed: p.tones.success,
+})
