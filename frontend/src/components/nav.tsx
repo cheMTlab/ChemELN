@@ -2,6 +2,7 @@
  * drawer, the section landing pages and Home's quick functions. */
 import { Box } from '@mantine/core'
 import {
+  IconArchive,
   IconAtom2,
   IconBarcode,
   IconBook2,
@@ -51,7 +52,7 @@ export type Page = {
   /** paths under `to` that belong to another page */
   not?: string[]
   feature?: Feature
-  show?: 'root' | 'research'
+  show?: 'root' | 'research' | 'backups'
 }
 
 export type Section = {
@@ -165,13 +166,14 @@ export const SECTIONS: Section[] = [
     id: 'lab',
     label: 'Lab Management',
     icon: FlaskGear,
-    hint: 'Lab maps, people and permissions, partners, safety records, branding.',
+    hint: 'Lab maps, people and permissions, partners, safety records, backups, branding.',
     home: '/people',
     pages: [
       { to: '/people', label: 'People & permissions', icon: ic(IconUsers), hint: 'Accounts, groups and what each person may do.' },
       { to: '/labs', label: 'Lab maps', icon: ic(IconMap2), hint: 'Benches, fume hoods and who works where.', feature: 'lab_maps' },
       { to: '/safety/cmr', label: 'CMR exposure record', icon: ic(IconShieldHalfFilled), hint: 'Who worked with carcinogens, mutagens and reprotoxins.' },
       { to: '/network', label: 'Partner network', icon: ic(IconWorld), hint: 'Find chemicals at partner institutions.', feature: 'partner_network' },
+      { to: '/backups', label: 'Backups', icon: ic(IconArchive), hint: 'Scheduled copies of the lab books and inventory; test and restore.', show: 'backups' },
       { to: '/instance', label: 'Instance & branding', icon: ic(IconBrush), hint: 'Name, logo, colours and set-up profile.', show: 'root' },
     ],
   },
@@ -180,9 +182,15 @@ export const SECTIONS: Section[] = [
 /** Students get a simpler set of pages: their day, projects, lab book, chemicals. */
 const NOT_FOR_STUDENTS = new Set(['/screening', '/instruments', '/studio', '/viewer', '/bio', '/plates', '/locations', '/import', '/people', '/network', '/safety/cmr', '/instance'])
 
+/** Group backups are for PIs, IT technicians, lab managers and administrators. */
+export function canSeeBackups(me: Me | undefined): boolean {
+  return !!me && (me.is_staff || me.capabilities?.includes('lab_manager') || me.memberships.some((m) => m.role === 'pi' || m.role === 'it'))
+}
+
 export function showPage(p: Page, s: Section, config: InstanceConfig, me: Me | undefined): boolean {
   if (p.feature && config.features?.[p.feature] === false) return false
   if (p.show === 'root' && !(me?.is_staff || me?.capabilities?.includes('root'))) return false
+  if (p.show === 'backups' && !canSeeBackups(me)) return false
   if ((s.research || p.show === 'research') && !hasResearchAccess(me)) return false
   return !(isStudentOnly(me) && NOT_FOR_STUDENTS.has(p.to))
 }

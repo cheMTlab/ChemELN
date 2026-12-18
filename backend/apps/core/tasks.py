@@ -35,6 +35,11 @@ def tick(n: int) -> None:
 
     with contextlib.suppress(Exception):
         scan_folders_task()
+    if n % 5 == 0:  # group backups that are due (Lab Management → Backups)
+        from apps.backups.engine import run_due
+
+        with contextlib.suppress(Exception):
+            run_due()
     if n % 60 == 0:
         with contextlib.suppress(Exception):
             backup_if_due_task()

@@ -52,8 +52,10 @@ Capabilities are granted per person by a user manager or an instance admin. They
 | Safety officer | See all inventory and safety reports |
 | Inventory manager | Manage shared locations and any container |
 | Biosafety officer | See every group's strains and plasmids |
-| Lab manager | Draw the [lab maps](labs.md), place people at fume hoods and benches, handle reports |
+| Lab manager | Draw the [lab maps](labs.md), place people at fume hoods and benches, handle reports; see every group's [backups](data-safety.md#group-backups-lab-management--backups) and change their schedule when the group's rules allow |
 | Root (distributor) | Branding (name, logo, colour), set-up profile, announcements and a numbers-only overview; never the labs' records |
+
+**Group backups**: a group's PI and IT technician see its backups under Lab Management → Backups. The PI sets the group's rules there: who may change the schedule and who may restore.
 
 **Instance administrators** (Django staff) hold every capability except root (which must be given explicitly), can create sites and buildings, delete records, and open the Django admin.
 
