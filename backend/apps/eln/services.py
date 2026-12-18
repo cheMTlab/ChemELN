@@ -16,6 +16,7 @@ from apps.chemistry.models import Compound
 from apps.inventory.models import Container, ContainerEvent, EventKind
 from apps.orgs.models import Role
 
+from .chem import split_reaction
 from .models import ComponentRole, Experiment, ReactionComponent, Signature, SignatureKind
 
 
@@ -249,6 +250,24 @@ def _canon(smi: str) -> str:
     return Chem.MolToSmiles(m) if m else (smi or "")
 
 
+def _sides(reaction_smiles: str) -> list[list[str]]:
+    """Molecules of each side (reactants, agents, products) of a reaction SMILES. A salt or
+    other group drawn as one species, "(A.B)", stays one molecule "A.B"."""
+    parts = split_reaction(reaction_smiles or "")
+    if parts is None:
+        parts = split_reaction((reaction_smiles or "") + ">>") or {}
+    return [list(parts.get(role, [])) for role in ("reactant", "agent", "product")]
+
+
+def _join(molecules: list[str]) -> str:
+    """One side of a reaction SMILES; a species of several fragments is written "(A.B)"."""
+    return ".".join(f"({m})" if "." in m else m for m in molecules if m)
+
+
+def reaction_smiles_of(reactants: list[str], agents: list[str], products: list[str]) -> str:
+    return ">".join(_join(side) for side in (reactants, agents, products))
+
+
 def rxn_from_smiles(reaction_smiles: str) -> str:
     """MDL RXN (V2000, with 2D coordinates) for a reaction SMILES, so editors can load it
     without a conversion service. Laid out tidily on one line, starting materials left and
@@ -256,7 +275,7 @@ def rxn_from_smiles(reaction_smiles: str) -> str:
     catalysts stay out of the drawing (they are written above the arrow by name)."""
     from rdkit.Chem import AllChem
 
-    left, _, right = (reaction_smiles.split(">") + ["", "", ""])[:3]
+    reactants, _, products = _sides(reaction_smiles)
     rxn = rdChemReactions.ChemicalReaction()
     x = 0.0
 
@@ -276,12 +295,11 @@ def rxn_from_smiles(reaction_smiles: str) -> str:
         x += max(xs) - min(xs) + gap
         return m
 
-    reactants = [s for s in left.split(".") if s]
     for i, smi in enumerate(reactants):
         m = place(smi, 5.0 if i == len(reactants) - 1 else 2.0)
         if m is not None:
             rxn.AddReactantTemplate(m)
-    for smi in (s for s in right.split(".") if s):
+    for smi in products:
         m = place(smi, 2.0)
         if m is not None:
             rxn.AddProductTemplate(m)
@@ -333,7 +351,7 @@ def sync_scheme(experiment: Experiment, step: int, removed: tuple[str, str] | No
     if not 1 <= step <= step_count(experiment):
         return
     old_smiles, old_rxn = _step_reaction(experiment, step)
-    old = [[s for s in part.split(".") if s] for part in ((old_smiles or "") + ">>").split(">")[:3]]
+    old = _sides(old_smiles or "")
     rows: list[list[str]] = [[], [], []]
     for c in experiment.components.filter(step=step).exclude(smiles="").order_by("position"):
         if (side := SCHEME_SIDE.get(c.role)) is not None:
@@ -354,7 +372,7 @@ def sync_scheme(experiment: Experiment, step: int, removed: tuple[str, str] | No
             seen.add(k)
             out.append(smi)
         new.append(out)
-    smiles = ">".join(".".join(p) for p in new) if any(new) else ""
+    smiles = reaction_smiles_of(*new) if any(new) else ""
     if smiles == (old_smiles or ""):
         return
     same_drawing = all(
@@ -426,7 +444,7 @@ def import_reaction(experiment: Experiment, text: str, replace: bool = True, ste
                 first = False
             fill_from_compound(c)
             c.save()
-    smiles = ".".join(reactants) + ">" + ".".join(agents) + ">" + ".".join(products)
+    smiles = reaction_smiles_of(reactants, agents, products)
     rxn = text if "$RXN" in (text or "") else rxn_from_smiles(smiles)
     _set_step_reaction(experiment, step, smiles, rxn)
     sync_scheme(experiment, step)  # bottles and typed-in reagents that stayed are drawn too

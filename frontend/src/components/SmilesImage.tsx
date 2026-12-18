@@ -3,6 +3,7 @@ import { useElementSize } from '@mantine/hooks'
 import { useQuery } from '@tanstack/react-query'
 
 import { post } from '../api/client'
+import { partMolecules } from '../eln/groupedReactionSmiles'
 
 const stripSvg = (svg: string) =>
   svg
@@ -136,7 +137,8 @@ export function Scheme({ tokens, bond = 24 }: { tokens: SchemeToken[]; bond?: nu
   )
 }
 
-const split = (s: string) => (s ? s.split('.').filter(Boolean) : [])
+// a salt drawn as one species, "(A.B)", stays one molecule "A.B"
+const split = (s: string) => (s ? partMolecules(s) : [])
 
 /** Reaction scheme from a reaction SMILES "A.B>C>D", with optional labels and conditions.
  *  With `slots`, an empty side shows a dashed box instead, so the arrow is always there. */
