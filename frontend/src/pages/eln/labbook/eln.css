@@ -87,7 +87,16 @@
 .badge-status-completed { background: #e6f7ec !important; color: #1b7a3a !important; }
 .badge-status-discarded { background: #fdecec !important; color: #b42318 !important; }
 .badge-signed { background: #e3f6f3 !important; color: #0b7a6c !important; }
-/* Status dots: draft grey, in progress blue, completed green, discarded red; signed green with a tick */
+/* Status dots: draft grey, in progress blue, completed green, discarded red; signed green with a tick. The colours
+   are CSS variables a palette (account settings, colour vision) may set on :root; with data-status-shapes="on" on
+   <html> each status also has its own shape, so colour is never the only cue. */
+:root {
+  --ct-status-draft: #8e8e93;
+  --ct-status-in_progress: #0a84ff;
+  --ct-status-completed: #30a14e;
+  --ct-status-discarded: #e5484d;
+  --ct-status-signed: #30a14e;
+}
 .badge-status-draft,
 .badge-status-in_progress,
 .badge-status-completed,
@@ -107,23 +116,40 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #8e8e93;
+  background: var(--ct-status-draft);
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
-.badge-status-in_progress::before { background: #0a84ff; }
-.badge-status-completed::before { background: #30a14e; }
-.badge-status-discarded::before { background: #e5484d; }
+.badge-status-in_progress::before { background: var(--ct-status-in_progress); }
+.badge-status-completed::before { background: var(--ct-status-completed); }
+.badge-status-discarded::before { background: var(--ct-status-discarded); }
 .badge-signed::before {
   content: '✓';
   width: 11px;
   height: 11px;
-  background: #30a14e;
+  background: var(--ct-status-signed);
   color: #fff;
   font-size: 8px;
   font-weight: 800;
   line-height: 11px;
   text-align: center;
+}
+/* shapes: draft a hollow ring, in progress a circle, completed a square, discarded a cross, signed a tick */
+[data-status-shapes='on'] .badge-status-draft::before {
+  background: transparent;
+  box-sizing: border-box;
+  border: 2px solid var(--ct-status-draft);
+}
+[data-status-shapes='on'] .badge-status-completed::before { border-radius: 1px; }
+[data-status-shapes='on'] .badge-status-discarded::before {
+  content: '✕';
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--ct-status-discarded);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
 }
 .badge-final { background: #fff4d6 !important; color: #8a5a00 !important; }
 .badge-info { background: #eef2ff !important; color: #4338ca !important; }
