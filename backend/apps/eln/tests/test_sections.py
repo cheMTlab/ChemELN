@@ -255,16 +255,16 @@ def test_migration_links_project_names(make_user, group):
             code=code, group_id=group.id, owner_id=owner.id, project_name=name, **extra
         )
 
-    make("MIG-001", " alpha ")
-    make("MIG-002", "Gamma", tags=["x"])
-    make("MIG-003", "")
-    make("MIG-004", "Delta", project_id=alpha.id)
+    make("MIG-1", " alpha ")
+    make("MIG-2", "Gamma", tags=["x"])
+    make("MIG-3", "")
+    make("MIG-4", "Delta", project_id=alpha.id)
     executor = MigrationExecutor(connection)
     executor.loader.build_graph()
     executor.migrate(executor.loader.graph.leaf_nodes())
     got = {e.code: e for e in Experiment.objects.filter(code__startswith="MIG-")}
-    assert got["MIG-001"].project_id == alpha.id and got["MIG-001"].tags == []
-    assert got["MIG-002"].project_id is None and got["MIG-002"].tags == ["x", "Project: Gamma"]
-    assert got["MIG-003"].project_id is None and got["MIG-003"].tags == []
-    assert got["MIG-004"].project_id == alpha.id and got["MIG-004"].tags == ["Project: Delta"]
-    assert not hasattr(got["MIG-001"], "project_name")
+    assert got["MIG-1"].project_id == alpha.id and got["MIG-1"].tags == []
+    assert got["MIG-2"].project_id is None and got["MIG-2"].tags == ["x", "Project: Gamma"]
+    assert got["MIG-3"].project_id is None and got["MIG-3"].tags == []
+    assert got["MIG-4"].project_id == alpha.id and got["MIG-4"].tags == ["Project: Delta"]
+    assert not hasattr(got["MIG-1"], "project_name")
