@@ -36,7 +36,7 @@ Each research group can have its own backup plan, set by its PI, its IT technici
 - **Email**: to the PI, whoever started the run and whoever last changed the settings, when a backup or test fails (default), after every run, or never.
 - **Restore test**: *Test the latest backup* opens a backup as a restore would, checks every file's checksum and reads every record back without saving anything. A scheduled test runs after a scheduled backup when the last passing test is older than the group's rule (30 days by default).
 - **History**: every backup, test and restore with its status, size, how long it took and what it held.
-- **Back up now** and **Restore…**: a restore needs the group's name typed in to confirm. It always makes a fresh backup first and stops if that fails. It never overwrites anything: lab books come back as copies marked "restored", and only inventory records that are gone are recreated.
+- **Back up now** and **Restore…**: a restore needs the group's name typed in to confirm. It always makes a fresh backup first and stops if that fails. It never overwrites anything: lab books come back as copies marked "restored" with their own initials (AB becomes ABR, so entry codes never clash), and only inventory records that are gone are recreated.
 
 **Policies** (the PI and administrators edit these; everyone with access reads them in plain words): who may change the schedule (only the PI, or the PI plus lab managers and IT), who may restore and download, the minimum number of backups always kept, how often a backup must be test-restored, where the data must stay, and notes on personal data (GDPR).
 

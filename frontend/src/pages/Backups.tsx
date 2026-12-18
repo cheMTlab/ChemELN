@@ -426,7 +426,7 @@ function RestoreModal({ run, backups, policy, base, onClose, onDone }: { run: Ru
     <Modal opened onClose={onClose} title={<Group gap="xs"><IconRestore size={18} /><Text fw={600}>Restore from a backup</Text></Group>} size="lg">
       <Stack gap="sm">
         <Alert color="blue" icon={<IconArchive size={16} />}>
-          Nothing is overwritten. A fresh backup of how things are now is made first. Lab books come back as copies marked “restored”; inventory records come back only where they are gone.
+          Nothing is overwritten. A fresh backup of how things are now is made first. Lab books come back as copies marked “restored”, with their own initials (AB becomes ABR); inventory records come back only where they are gone.
         </Alert>
         <Select label="Backup" data={backups.map((b) => ({ value: b.id, label: `${fmtDateTime(b.created_at)} · ${fmtSize(b.size)}${b.format === 'incremental' ? ' · changes only' : ''}` }))} value={source} onChange={(v) => v && setSource(v)} allowDeselect={false} />
         {contents.error && <Alert color="red">{(contents.error as Error).message}</Alert>}

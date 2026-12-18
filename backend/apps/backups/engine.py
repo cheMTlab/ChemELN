@@ -660,7 +660,7 @@ def _restore_notebook(
     from django.core.files.base import ContentFile
 
     from apps.eln.models import Attachment
-    from apps.eln.transfer import ImportError_, import_notebook
+    from apps.eln.transfer import import_notebook
 
     group = run.policy.group
     owner = (
@@ -672,12 +672,13 @@ def _restore_notebook(
     data["notebook"]["title"] = (
         f"{data['notebook'].get('title', '')} (restored {timezone.localdate():%d %b %Y})"[:200]
     )
-    try:
-        book = import_notebook(
-            data, group=group, owner=owner, user=run.by or owner, prefix=nb.get("prefix") or None
-        )
-    except ImportError_:
-        book = import_notebook(data, group=group, owner=owner, user=run.by or owner, prefix=None)
+    book = import_notebook(
+        data,
+        group=group,
+        owner=owner,
+        user=run.by or owner,
+        prefix=_free_prefix(nb.get("prefix") or owner.notebook_prefix(), owner),
+    )
     files = 0
     exps = list(book.experiments.order_by("created_at"))
     for exp, entry in zip(exps, nb["experiments"], strict=False):
@@ -705,6 +706,22 @@ def _restore_notebook(
             att.save()
             files += 1
     return files
+
+
+def _free_prefix(prefix: str, owner) -> str:
+    """Initials for the restored copy: lab-book codes are unique on the instance, so the copy of
+    AB becomes ABR (then ABR2, ABR3…), never clashing with the live book's entry codes."""
+    from apps.eln.identity import prefix_taken
+    from apps.eln.models import Notebook
+
+    base = (prefix or "BOOK").upper()[:60] + "R"
+    for i in range(1, 1000):
+        cand = base if i == 1 else f"{base}{i}"
+        if not Notebook.objects.filter(prefix__iexact=cand).exists() and not prefix_taken(
+            cand, owner.id
+        ):
+            return cand
+    raise BackupError("No free initials for the restored lab book.")
 
 
 def m_stored(run: BackupRun, cache: dict) -> dict:

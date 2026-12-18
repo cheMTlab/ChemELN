@@ -130,12 +130,13 @@ def test_restore_adds_copies_after_a_fresh_backup(api, group, lab_group):
     assert api.post(url(group, "restore/"), body, format="json").status_code == 400
     body["confirm"] = group.name.upper()
     r = api.post(url(group, "restore/"), body, format="json")
-    assert r.status_code == 202 and r.json()["status"] == "ok", r.json()
+    assert r.status_code == 202 and r.json()["status"] == "ok", r.json()["message"]
     assert (
         r.json()["counts"]["restored_notebooks"] == 1 and r.json()["counts"]["restored_files"] == 1
     )
     books = Notebook.objects.filter(group=group).order_by("created_at")
     assert books.count() == 2 and "restored" in books.last().title
+    assert books.last().prefix == "ABR"  # codes are unique: the copy gets its own initials
     restored = books.last().experiments.get()
     assert restored.attachments.get().file.read() == b"##TITLE=spectrum\n"
     # the bottle is back; lab books are added as copies, the live one is untouched
