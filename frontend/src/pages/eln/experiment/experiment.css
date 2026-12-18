@@ -34,6 +34,17 @@
   font: inherit; width: 100%; box-sizing: border-box; padding: 4px 8px; border: 1px solid #d2d2d7; border-radius: 8px; background: #fff;
 }
 .experiment-fields .field-text { padding-top: 4px; }
+/* Labels about 2.5 times the old 12-13 px text, with larger fields, easy to read at the bench */
+.experiment-fields dl { gap: 12px 16px; align-items: center; }
+.experiment-fields dt { font-size: 30px; font-weight: 600; line-height: 1.2; color: #1d1d1f; }
+.experiment-fields dd { font-size: 18px; }
+.experiment-fields input, .experiment-fields textarea, .experiment-fields select { font-size: 18px; padding: 8px 12px; }
+.experiment-fields select { border: 1px solid #d2d2d7; border-radius: 8px; background: #fff; min-height: 42px; }
+.experiment-started { font-size: 18px; }
+@media print {
+  .experiment-fields dt { font-size: 13px; font-weight: 400; color: #6e6e73; }
+  .experiment-fields dd, .experiment-started { font-size: inherit; }
+}
 .experiment-started { margin: 2px 0; color: var(--mantine-color-dimmed, #6e6e73); }
 .experiment-started input { font: inherit; padding: 2px 6px; border: 1px solid #d2d2d7; border-radius: 6px; }
 .project-link { margin-left: 8px; font-size: 12px; }
@@ -279,3 +290,8 @@ div.scheme-mol { cursor: default; }
 .analysis-add { display: inline-block; margin-top: 0.5rem; }
 .characterisation-title { margin: 0; font-size: 14px; }
 @media (max-width: 600px) { .analysis-other { grid-column: auto; } }
+
+/* Start from a template (a new, still empty draft) */
+.experiment-template { margin: 10px 0 0; font-size: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.experiment-template label { font-size: 30px; font-weight: 600; }
+.experiment-template select { font-size: 18px; padding: 8px 12px; border: 1px solid #d2d2d7; border-radius: 8px; background: #fff; min-height: 42px; }

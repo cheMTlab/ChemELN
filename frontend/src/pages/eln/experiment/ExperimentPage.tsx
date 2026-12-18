@@ -43,6 +43,7 @@ import {
 } from './ChemelnExtras'
 import { AttachedFilesSection, ImagesSection } from './ExperimentFiles'
 import ExperimentHeaderFields from './ExperimentHeaderFields'
+import TemplatePicker from './TemplatePicker'
 import { PathwayBar } from './ExperimentPathway'
 import InventoryCell from './InventoryCell'
 import LinkInventoryDialog from './LinkInventoryDialog'
@@ -838,7 +839,7 @@ export default function ExperimentPage() {
                   </select>
                 </label>
               )}
-              {exp.signed && <span className="badge badge-signed">✓ Signed</span>}
+              {exp.signed && <span className="badge badge-signed">Signed</span>}
               {trashed && <span className="badge badge-trash">In trash</span>}
             </div>
             {!touchView && (
@@ -881,6 +882,9 @@ export default function ExperimentPage() {
           </div>
           <ExperimentHeaderFields exp={exp} locked={locked} onSave={saveFields}
             projectEditable={!trashed && Boolean(exp.can_write) && !printing && !touchView} />
+          {!locked && can('edit_eln') && exp.status === 'draft' && components.length === 0 && !exp.reaction_smiles && (
+            <TemplatePicker experimentId={String(exp.id)} onApplied={() => refreshScheme()} />
+          )}
           {exp.project && <div className="experiment-tasks no-print"><TasksAbout experiment={String(exp.id)} /></div>}
           {!trashed && <PathwayBar exp={exp} locked={locked} onUpdated={showUpdated} />}
           <div className="experiment-nav no-print">{backLink}</div>

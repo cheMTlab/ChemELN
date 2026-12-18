@@ -48,10 +48,12 @@ export function experimentGroups(by: string, { groupId = null, mine = false, peo
   return api<ExperimentGroup[]>(`/api/eln/experiment-groups/?${params}`, options)
 }
 
-export const createNotebook = (payload: { code: string; name: string | null; owner_name: string | null }) =>
+export const createNotebook = (payload: { code: string; name: string | null; owner_name: string | null; group?: string | null }) =>
   post<Notebook>('/api/notebooks/', payload)
-export const updateNotebook = (code: string, changes: { name?: string; archived?: boolean }) =>
+export const updateNotebook = (code: string, changes: { name?: string; archived?: boolean; description?: string; visibility?: string }) =>
   patch<Notebook>(`/api/notebooks/${encodeURIComponent(code)}/`, changes)
+export const getNotebook = (code: string, options: Options = {}) =>
+  api<Notebook>(`/api/notebooks/${encodeURIComponent(code)}/`, options)
 export const deleteNotebook = (code: string) => del(`/api/notebooks/${encodeURIComponent(code)}/`)
 
 export interface SearchParams {
@@ -62,6 +64,10 @@ export interface SearchParams {
   status?: string
   signed?: string
   structure?: string
+  /** where the structure must be: 'product', 'starting' (starting materials, reagents, catalysts) or any */
+  subRole?: string
+  /** what waits for the user: 'sign' (their finished experiments) or 'witness' (colleagues' signed ones) */
+  waiting?: string
   page?: number
   pageSize?: number
   projectIs?: string | null
@@ -76,7 +82,7 @@ export interface SearchParams {
 /** signed: '' (all), 'true' (signed only) or 'false' (unsigned only); projectIs / typeIs exact ('' = not set) */
 export function searchExperiments(
   {
-    q = '', notebook = '', project = '', status = '', signed = '', structure = '', page = 1, pageSize = 50,
+    q = '', notebook = '', project = '', status = '', signed = '', structure = '', subRole = '', waiting = '', page = 1, pageSize = 50,
     projectIs = null, typeIs = null, groupId = null, mine = false, people = null, board = false, sort = '',
     exploratory = null,
   }: SearchParams = {},
@@ -97,6 +103,8 @@ export function searchExperiments(
   if (status.trim()) params.set('status', status.trim())
   if (signed === 'true' || signed === 'false') params.set('signed', signed)
   if (structure.trim()) params.set('structure', structure.trim())
+  if (structure.trim() && (subRole === 'product' || subRole === 'starting')) params.set('sub_role', subRole)
+  if (waiting === 'sign' || waiting === 'witness') params.set('waiting', waiting)
   return api<Page<ExperimentSummary>>(`/api/experiments/?${params}`, options).then(pageOf)
 }
 

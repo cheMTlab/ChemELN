@@ -1,25 +1,31 @@
-// /eln/print?ids=…&mode=short|full (Print / PDF from the dashboard, Print from the experiment): the experiments as
+// /eln/print?ids=…&mode=short|full (Print / PDF from the dashboard, Print from the experiment), or ?books=CODE,CODE
+// (whole lab books, each after a cover page, entries oldest first): the experiments as
 // read-only records, one per page, then the browser's print dialog, which also saves them as PDF (port of abspace
 // ExperimentsPrint.jsx). Short: two pages at most each (scheme, tables, procedure, products); full: the whole record
 // with analyses and signatures. "Download PDF" asks the server for the full record as one file.
 import { type ReactNode, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
-import type { Experiment } from '../../../api/modules'
+import type { Experiment, Notebook } from '../../../api/modules'
 import { ReactionScheme } from '../../../components/SmilesImage'
-import { formatDate, formatNumber, isBlank, withUnit } from '../../../eln/format'
+import { formatDate, formatNumber, isBlank, todayLocalIso, withUnit } from '../../../eln/format'
 import { statusLabel } from '../../../eln/labels'
 import { isExperimentId } from '../../../eln/views'
 import { downloadPdf } from '../print/pdf'
-import { getExperiment, messageOf } from './api'
+import { getExperiment, getNotebook, messageOf, searchExperiments } from './api'
 
 export const PRINT_MAX = 50 // experiments in one print
+export const PRINT_BOOKS_MAX = 300 // entries in one print of whole lab books
 const PRINT_WAIT_MS = 5000 // images not loaded by then are printed as they are
 
 export type PrintMode = 'short' | 'full'
 
 export function printUrl(ids: string[], mode: PrintMode = 'full') {
   return `/eln/print?ids=${ids.slice(0, PRINT_MAX).join(',')}${mode === 'short' ? '&mode=short' : ''}`
+}
+
+export function booksPrintUrl(codes: string[], mode: PrintMode = 'full') {
+  return `/eln/print?books=${codes.map(encodeURIComponent).join(',')}${mode === 'short' ? '&mode=short' : ''}`
 }
 
 /** The ids of the address: experiment ids only, each once, at most PRINT_MAX */
@@ -182,13 +188,49 @@ export function ExperimentRecord({ exp, mode = 'full' }: { exp: Experiment; mode
   )
 }
 
-type PrintRecord = { id: string; exp?: Experiment; error?: string; aborted?: boolean }
+type PrintRecord = { id: string; exp?: Experiment; error?: string; aborted?: boolean; book?: Notebook }
+
+// The first page of a lab book in a printout
+function BookCover({ book, count }: { book: Notebook; count: number }) {
+  return (
+    <section className="labbook-cover">
+      <h1>{book.name || book.title || book.code}</h1>
+      <p>
+        Lab book <strong className="mono">{book.code}</strong>
+        {book.owner_name ? <> · {book.owner_name}</> : null}
+        {book.group_name ? <> · {book.group_name}</> : null}
+        {book.archived ? ' · archived' : ''}
+      </p>
+      <p className="muted">{count} {count === 1 ? 'entry' : 'entries'} · printed {formatDate(todayLocalIso())}</p>
+      {book.description && <p className="pre-wrap">{book.description}</p>}
+    </section>
+  )
+}
+
+/** Whole lab books: for each, its record (the cover) and its entries, oldest first */
+async function bookRecords(codes: string[], signal: AbortSignal): Promise<PrintRecord[]> {
+  const out: PrintRecord[] = []
+  let left = PRINT_BOOKS_MAX
+  for (const code of codes) {
+    const book = await getNotebook(code, { signal })
+    out.push({ id: `book-${book.code}`, book })
+    if (left <= 0) continue
+    const page = await searchExperiments({ notebook: book.code, page: 1, pageSize: Math.min(left, 1000), sort: 'code' }, { signal })
+    const ids = page.items.map((e) => String(e.id)).reverse() // the list is newest first
+    left -= ids.length
+    out.push(...await Promise.all(ids.map((id) => getExperiment(id, { signal })
+      .then((exp): PrintRecord => ({ id, exp }))
+      .catch((err): PrintRecord => ({ id, error: messageOf(err), aborted: signal.aborted })))))
+  }
+  return out
+}
 
 export default function ExperimentsPrint() {
   const [params] = useSearchParams()
   const ids = printIds(params.get('ids'))
+  const books = [...new Set((params.get('books') ?? '').split(',').map((s) => s.trim()).filter(Boolean))]
   const mode: PrintMode = params.get('mode') === 'short' ? 'short' : 'full'
-  const key = ids.join(',')
+  const key = books.length ? `books:${books.join(',')}` : ids.join(',')
   const [pdfBusy, setPdfBusy] = useState(false)
   const [pdfError, setPdfError] = useState<string | null>(null)
   const [records, setRecords] = useState<PrintRecord[] | null>(null) // in the order asked
@@ -198,11 +240,17 @@ export default function ExperimentsPrint() {
     const controller = new AbortController()
     setRecords(null)
     setPrinted(false)
-    Promise.all(key.split(',').filter(Boolean).map((id) => getExperiment(id, { signal: controller.signal })
-      .then((exp): PrintRecord => ({ id, exp }))
-      .catch((err): PrintRecord => ({ id, error: messageOf(err), aborted: controller.signal.aborted }))))
+    const load = key.startsWith('books:')
+      ? bookRecords(key.slice(6).split(','), controller.signal)
+      : Promise.all(key.split(',').filter(Boolean).map((id) => getExperiment(id, { signal: controller.signal })
+        .then((exp): PrintRecord => ({ id, exp }))
+        .catch((err): PrintRecord => ({ id, error: messageOf(err), aborted: controller.signal.aborted }))))
+    load
       .then((result) => {
         if (!result.some((r) => r.aborted)) setRecords(result)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setRecords([{ id: 'books', error: messageOf(err) }])
       })
     return () => controller.abort()
   }, [key])
@@ -226,6 +274,15 @@ export default function ExperimentsPrint() {
   }, [records, printed])
 
   const failed = (records ?? []).filter((r) => r.error)
+  const bookIds = (records ?? []).filter((r) => r.book).map((r) => String(r.book!.id))
+  // entries printed after each cover (what the user may read)
+  const entriesOf = (book: Notebook) => {
+    const list = records ?? []
+    const start = list.findIndex((r) => r.book?.id === book.id)
+    let n = 0
+    for (let i = start + 1; i < list.length && !list[i].book; i += 1) if (list[i].exp) n += 1
+    return n
+  }
   return (
     <div className="experiments-print">
       <div className="button-row no-print">
@@ -233,26 +290,30 @@ export default function ExperimentsPrint() {
         <button type="button" className="btn-secondary" onClick={() => window.print()} disabled={!records}>
           Print / PDF
         </button>
-        <button type="button" className="btn-secondary" disabled={!ids.length || pdfBusy}
+        <button type="button" className="btn-secondary" disabled={(books.length ? !bookIds.length : !ids.length) || pdfBusy}
           title="The full record of each experiment as one PDF file made by the server"
           onClick={() => {
             setPdfBusy(true)
             setPdfError(null)
-            downloadPdf('experiments', ids).catch((err) => setPdfError(messageOf(err))).finally(() => setPdfBusy(false))
+            const made = books.length ? downloadPdf('notebooks', bookIds) : downloadPdf('experiments', ids)
+            made.catch((err) => setPdfError(messageOf(err))).finally(() => setPdfBusy(false))
           }}>
           {pdfBusy ? 'Making the PDF…' : 'Download PDF (full record)'}
         </button>
         <span className="muted">{mode === 'short' ? 'Short: two pages at most each' : 'Full record'}</span>
       </div>
-      {!ids.length && <p>No experiments chosen.</p>}
-      {ids.length > 0 && !records && <p className="status">Preparing {ids.length} experiments…</p>}
+      {!ids.length && !books.length && <p>No experiments chosen.</p>}
+      {(ids.length > 0 || books.length > 0) && !records && (
+        <p className="status">{books.length ? `Preparing ${books.length} lab book${books.length === 1 ? '' : 's'}…` : `Preparing ${ids.length} experiments…`}</p>
+      )}
       {pdfError && <p className="error no-print" role="alert">PDF not made: {pdfError}</p>}
       {failed.length > 0 && (
         <p className="error no-print" role="alert">
           Not included: {failed.map((r) => `#${r.id} (${r.error})`).join(', ')}
         </p>
       )}
-      {(records ?? []).filter((r) => r.exp).map((r) => <ExperimentRecord key={r.id} exp={r.exp!} mode={mode} />)}
+      {(records ?? []).map((r) => (r.book ? <BookCover key={r.id} book={r.book} count={entriesOf(r.book)} />
+        : r.exp ? <ExperimentRecord key={r.id} exp={r.exp} mode={mode} /> : null))}
     </div>
   )
 }

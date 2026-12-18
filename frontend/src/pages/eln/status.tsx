@@ -34,7 +34,10 @@ export function StatusDot({
   label?: boolean
 }) {
   const signed = !!e.signed_at
-  const color = signed ? SIGNED : e.outcome === 'failed' && e.status === 'completed' ? DID_NOT_WORK : STATUS_DOT[e.status]?.color ?? '#8e8e93'
+  // the same colours as the lab book's dots: CSS variables a colour-vision palette may set (these are the defaults)
+  const color = signed ? `var(--ct-status-signed, ${SIGNED})`
+    : e.outcome === 'failed' && e.status === 'completed' ? DID_NOT_WORK
+      : `var(--ct-status-${e.status}, ${STATUS_DOT[e.status]?.color ?? '#8e8e93'})`
   const px = size === 'xs' ? 10 : size === 'md' ? 16 : 12
   const word = statusWord(e)
   const dot = (

@@ -118,7 +118,7 @@ export default function TouchExperimentList() {
                   <span className="touch-result-badges">
                     <strong>{e.code}</strong>
                     <span className={`badge badge-status-${e.status}`}>{statusLabel(e.status)}</span>
-                    {e.signed && <span className="badge badge-signed">✓ Signed</span>}
+                    {e.signed && <span className="badge badge-signed">Signed</span>}
                   </span>
                   <span>{e.title}</span>
                   <span className="muted">

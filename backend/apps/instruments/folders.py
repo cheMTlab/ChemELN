@@ -40,11 +40,19 @@ KIND_BY_EXT = {
 }
 
 
+def _code_forms(code: str) -> list[str]:
+    """The code as written and without zero padding: a file named AA-009 finds AA-9."""
+    prefix, _, number = code.rpartition("-")
+    plain = f"{prefix}-{int(number)}"
+    return [code] if plain == code else [code, plain]
+
+
 def find_experiment(text: str, group_id=None) -> Experiment | None:
     for m in CODE.finditer(text):
-        exp = Experiment.objects.filter(code__iexact=m.group(1)).first()
-        if exp and not exp.is_locked and (group_id is None or exp.group_id == group_id):
-            return exp
+        for code in _code_forms(m.group(1)):
+            exp = Experiment.objects.filter(code__iexact=code).first()
+            if exp and not exp.is_locked and (group_id is None or exp.group_id == group_id):
+                return exp
     return None
 
 

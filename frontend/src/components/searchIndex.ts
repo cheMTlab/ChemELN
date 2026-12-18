@@ -11,8 +11,6 @@ export const SYNONYMS: Record<string, string> = {
   '/projects/today': 'daily work today to do tasks plan agenda',
   '/projects': 'projects dashboard goals progress organizer deadlines',
   '/projects/ideas': 'ideas suggestions proposals brainstorm',
-  '/projects/characterisation': 'characterisation characterization analysis nmr hrms queue samples',
-  '/projects/training': 'training safety induction courses certificates',
   '/eln': 'lab book experiments entries reactions eln electronic lab notebook procedures dashboard',
   '/eln?view=labbooks': 'lab books notebooks students journal codes archive',
   '/screening': 'screening campaigns hte high throughput doe optimisation optimization bayesian',

@@ -15,7 +15,7 @@ import { ElnUserContext } from '../../labbook/context'
 import { fakeUser, json, mockFetch, page } from '../../labbook/tests/testUtils'
 import ExperimentPage, { HazardSummary } from '../ExperimentPage'
 import { noteArrived } from '../QuickNote'
-import { partMolecules } from '../ReactionScheme'
+import { partMolecules } from '../../../../eln/groupedReactionSmiles'
 import { textFingerprint } from '../api'
 import type { Row } from '../types'
 

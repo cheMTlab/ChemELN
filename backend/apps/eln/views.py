@@ -544,6 +544,40 @@ def _bool(v) -> bool | None:
     return str(v).lower() in ("1", "true", "yes")
 
 
+def _chosen_group(user, group_id):
+    """The research group chosen for a new experiment by someone in several groups (one where
+    they may write), else None: the experiment then takes its lab book's group."""
+    if not group_id:
+        return None
+    from apps.orgs.models import ResearchGroup
+
+    labbook.check_id("group", group_id)
+    if not (user.is_staff or group_id in {str(g) for g in contributor_group_ids(user)}):
+        raise PermissionDenied("You cannot write experiments in that group.")
+    return get_object_or_404(ResearchGroup, pk=group_id)
+
+
+def waiting_to_sign(qs, user):
+    """The user's own finished experiments that are not signed yet (Home: To sign)."""
+    return qs.filter(owner=user, signed_at__isnull=True, status__in=["completed", "discarded"])
+
+
+def waiting_to_witness(qs, user):
+    """Signed records of colleagues that wait for the user's countersignature (Home: To
+    witness): any for staff, otherwise those of the members of the groups the user leads."""
+    qs = qs.filter(signed_at__isnull=False, witnessed_at__isnull=True).exclude(owner=user)
+    if user.is_staff:
+        return qs
+    from apps.orgs.models import Membership
+
+    from .permissions import led_group_ids
+
+    led = led_group_ids(user)
+    return qs.filter(owner__in=Membership.objects.filter(group__in=led).values("user_id")).exclude(
+        signed_by=user
+    )
+
+
 def filter_experiments(qs, request):
     """abspace search_experiments filters (and the ChemELN ones)."""
     from .permissions import visible_author_q  # noqa: F401 - documented dependency
@@ -585,6 +619,13 @@ def filter_experiments(qs, request):
             raise ValidationError({"outcome": "worked, failed or none"})
     if (signed := _bool(p.get("signed"))) is not None:
         qs = qs.filter(signed_at__isnull=not signed)
+    if waiting := (p.get("waiting") or "").strip():
+        if waiting == "sign":
+            qs = waiting_to_sign(qs, user)
+        elif waiting == "witness":
+            qs = waiting_to_witness(qs, user)
+        else:
+            raise ValidationError({"waiting": "sign or witness"})
     if "project_is" in p:
         qs = _project_is(qs, p.get("project_is"))
     if "type_is" in p:
@@ -670,6 +711,7 @@ def _sort(qs, sort: str):
         OpenApiParameter("status", str),
         OpenApiParameter("outcome", str, description="worked | failed | none"),
         OpenApiParameter("signed", bool),
+        OpenApiParameter("waiting", str, description="sign or witness: what waits for you"),
         OpenApiParameter("group_id", str, description="Authors who are members of the group"),
         OpenApiParameter("group", str, description="The experiment's group"),
         OpenApiParameter("mine", bool),
@@ -730,13 +772,14 @@ class ExperimentViewSet(RowsMixin, viewsets.ModelViewSet):
         nb = labbook.target_notebook(
             user, notebook_code=data.get("notebook_code"), notebook_id=data.get("notebook")
         )
-        s = self.get_serializer(data=data, context={"request": request, "group": nb.group})
+        group = _chosen_group(user, data.get("group")) or nb.group
+        s = self.get_serializer(data=data, context={"request": request, "group": group})
         s.is_valid(raise_exception=True)
         for k in ("signed", "counter_signed"):
             s.validated_data.pop(k, None)
         initial = _initial_rows(data, user)
         code = (data.get("code") or "").strip()
-        extra = {"owner": user, "notebook": nb, "group": nb.group}
+        extra = {"owner": user, "notebook": nb, "group": group}
         if code:
             labbook.check_manual_code(user, nb, code)
             with transaction.atomic():
@@ -1443,17 +1486,8 @@ def dashboard(request):
     groups = contributor_group_ids(user)
     exps = readable_experiments(Experiment.objects.all(), user)
     mine = exps.filter(owner=user)
-    to_witness = exps.filter(signed_at__isnull=False, witnessed_at__isnull=True).exclude(owner=user)
-    if not user.is_staff:
-        from apps.orgs.models import Membership
-
-        from .permissions import led_group_ids
-
-        led = led_group_ids(user)
-        to_witness = to_witness.filter(
-            owner__in=Membership.objects.filter(group__in=led).values("user_id")
-        ).exclude(signed_by=user)
-    to_sign = mine.filter(signed_at__isnull=True, status__in=["completed", "discarded"])
+    to_witness = waiting_to_witness(exps, user)
+    to_sign = waiting_to_sign(exps, user)
     orders = Order.objects.filter(group__in=inventory_group_ids(user))
 
     approvable = Order.objects.filter(status=OrderStatus.SUBMITTED)

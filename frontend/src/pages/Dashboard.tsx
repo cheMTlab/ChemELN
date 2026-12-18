@@ -49,8 +49,8 @@ export default function Dashboard() {
       <div>
         <Text fz={22} fw={600} mb="md">Waiting for you</Text>
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
-          <Waiting to="/eln" icon={<IconSignature size={20} />} color="apple" n={c?.to_sign} label="To sign" hint="Your finished experiments" />
-          <Waiting to="/eln" icon={<IconSignature size={20} />} color="teal" n={c?.to_witness} label="To witness" hint="Colleagues' signed records" />
+          <Waiting to="/eln?view=list&waiting=sign" icon={<IconSignature size={20} />} color="apple" n={c?.to_sign} label="To sign" hint="Your finished experiments" />
+          <Waiting to="/eln?view=list&waiting=witness" icon={<IconSignature size={20} />} color="teal" n={c?.to_witness} label="To witness" hint="Colleagues' signed records" />
           <Waiting to="/orders" icon={<IconShoppingCart size={20} />} color="orange" n={c?.orders_to_approve} label="Orders to approve" hint={`${c?.deliveries ?? 0} deliveries expected`} />
           <Waiting to="/instruments" icon={<IconInbox size={20} />} color="cyan" n={c?.inbox} label="Instrument files" hint="Not yet attached" />
         </SimpleGrid>

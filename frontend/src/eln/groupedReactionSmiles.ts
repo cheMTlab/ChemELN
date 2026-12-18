@@ -177,3 +177,36 @@ export function ionsOnlyGroups(smiles: string | null | undefined): string {
   if (!groups.length) return rebuilt
   return `${rebuilt} |f:${groups.map((g) => g.map((n) => position.get(n)).join('.')).join(',')}|`
 }
+
+/** The molecules of one side of a reaction SMILES: top-level dots split, a "(A.B)" group is one molecule */
+export function partMolecules(part: string): string[] {
+  const pieces: string[] = []
+  let depth = 0
+  let start = 0
+  let inAtom = false
+  for (let i = 0; i < part.length; i += 1) {
+    const char = part[i]
+    if (char === '[') inAtom = true
+    else if (char === ']') inAtom = false
+    else if (inAtom) continue
+    else if (char === '(') depth += 1
+    else if (char === ')') depth -= 1
+    else if (char === '.' && depth === 0) {
+      pieces.push(part.slice(start, i))
+      start = i + 1
+    }
+  }
+  pieces.push(part.slice(start))
+  return pieces.map((p) => ungroup(p.trim())).filter(Boolean)
+}
+
+function ungroup(piece: string) {
+  if (!piece.startsWith('(') || !piece.endsWith(')')) return piece
+  let depth = 0
+  for (let i = 0; i < piece.length; i += 1) {
+    if (piece[i] === '(') depth += 1
+    else if (piece[i] === ')') depth -= 1
+    if (depth === 0) return i === piece.length - 1 ? piece.slice(1, -1) : piece
+  }
+  return piece
+}

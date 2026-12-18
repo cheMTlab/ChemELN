@@ -54,7 +54,7 @@ class NotebookVisibility(models.TextChoices):
 class Notebook(BaseModel):
     """A lab book. Personal (owned by a user, code = their initials, created lazily at their first
     entry) or shared (no owner, created by a PI or staff). `prefix` is the lab book's code: the
-    prefix of its entries' codes (MR → MR-001), stored upper-case and unique, never renamed."""
+    prefix of its entries' codes (MR → MR-1), stored upper-case and unique, never renamed."""
 
     group = models.ForeignKey(
         "orgs.ResearchGroup", on_delete=models.PROTECT, related_name="notebooks"
@@ -69,7 +69,7 @@ class Notebook(BaseModel):
     )
     owner_name = models.CharField(max_length=100, blank=True)
     title = models.CharField(max_length=200)
-    prefix = models.CharField(max_length=64, help_text="Code prefix of entries, e.g. MR → MR-001")
+    prefix = models.CharField(max_length=64, help_text="Code prefix of entries, e.g. MR → MR-1")
     start_number = models.PositiveIntegerField(
         default=1, help_text="Number of the first entry (e.g. 51 to continue a paper lab book)"
     )
@@ -319,8 +319,8 @@ def code_number(prefix: str, code: str) -> int | None:
 
 def next_code_for_prefix(prefix: str, start: int = 1) -> str:
     """abspace next_experiment_code: the highest number among the codes PREFIX-N that are not in
-    the trash, + 1 (at least `start`), skipping numbers held by trashed codes. Three digits at
-    least: MR-001 … MR-999, MR-1000. Every experiment with the prefix counts, in any lab book;
+    the trash, + 1 (at least `start`), skipping numbers held by trashed codes. No zero padding:
+    MR-1, MR-2 … MR-10. Every experiment with the prefix counts, in any lab book;
     codes with suffixes (MR-12b) are ignored, gaps below the maximum are not refilled."""
     prefix = prefix.upper()
     active, taken = [], set()
@@ -336,7 +336,7 @@ def next_code_for_prefix(prefix: str, start: int = 1) -> str:
     number = max(max(active, default=0) + 1, start or 1)
     while number in taken:
         number += 1
-    return f"{prefix}-{number:03d}"
+    return f"{prefix}-{number}"
 
 
 def next_experiment_code(notebook: "Notebook") -> str:

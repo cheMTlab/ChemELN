@@ -85,10 +85,10 @@ def _upload(client, token, name, content=JCAMP_AFFN):
 
 def test_upload_matching_and_inbox(api, setup):
     exp = setup["exp"]
-    assert exp.code == "AB-001"
+    assert exp.code == "AB-1"
     r = _upload(api, setup["token"], "AB-001_1H.jdx")
     assert r.status_code == 201, r.json()
-    assert r.json()["status"] == "assigned" and r.json()["experiment_code"] == "AB-001"
+    assert r.json()["status"] == "assigned" and r.json()["experiment_code"] == "AB-1"
     att = exp.attachments.get()
     assert att.kind.startswith("NMR")
     # duplicate content is de-duplicated
@@ -178,7 +178,7 @@ def test_lookup_stocktake_and_dashboard(api, setup, group, compound, lab):
         compound=compound("D", "CCC"), group=group, amount=1, unit="g", location=lab["flam"]
     )
     assert api.get("/api/lookup/", {"code": c1.barcode}).json()["type"] == "container"
-    assert api.get("/api/lookup/", {"code": "AB-001"}).json()["url"].startswith("/eln/")
+    assert api.get("/api/lookup/", {"code": "AB-1"}).json()["url"].startswith("/eln/")
     r = api.post(
         "/api/stocktake/",
         {"location": str(lab["shelf"].id), "barcodes": [c1.barcode, c3.barcode.lower(), "NOPE"]},

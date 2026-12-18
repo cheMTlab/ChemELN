@@ -10649,7 +10649,7 @@ export interface components {
             /** @default  */
             readonly owner_email: string;
             title: string;
-            /** @description Code prefix of entries, e.g. MR → MR-001 */
+            /** @description Code prefix of entries, e.g. MR → MR-1 */
             prefix: string;
             /**
              * Format: int64
@@ -10695,7 +10695,7 @@ export interface components {
              */
             owner?: string | null;
             title: string;
-            /** @description Code prefix of entries, e.g. MR → MR-001 */
+            /** @description Code prefix of entries, e.g. MR → MR-1 */
             prefix: string;
             /**
              * Format: int64
@@ -12720,7 +12720,7 @@ export interface components {
              */
             owner?: string | null;
             title?: string;
-            /** @description Code prefix of entries, e.g. MR → MR-001 */
+            /** @description Code prefix of entries, e.g. MR → MR-1 */
             prefix?: string;
             /**
              * Format: int64

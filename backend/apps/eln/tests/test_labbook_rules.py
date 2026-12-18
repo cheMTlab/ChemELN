@@ -62,10 +62,10 @@ def test_initials_are_unique_and_numbering_starts_where_asked(api, pi, group, ma
         ]
         is True
     )
-    # sequential from the chosen start, three digits (abspace CODE-NNN)
+    # sequential from the chosen start, no zero padding
     api.force_authenticate(a)
-    assert _entry(api, nb, group)["code"] == "NMT-051"
-    assert _entry(api, nb, group)["code"] == "NMT-052"
+    assert _entry(api, nb, group)["code"] == "NMT-51"
+    assert _entry(api, nb, group)["code"] == "NMT-52"
     # the start can no longer change once there are entries
     api.force_authenticate(pi)
     r = api.patch(f"/api/notebooks/{nb['id']}/", {"start_number": 1}, format="json")
@@ -136,7 +136,7 @@ def test_export_and_import_a_lab_book(api, pi, group, make_user, member_of):
     entries = api.get("/api/experiments/", {"notebook": ok.json()["id"]}).json()["results"]
     assert (
         len(entries) == 1
-        and entries[0]["code"] == "NB-001"
+        and entries[0]["code"] == "NB-1"
         and entries[0]["title"] == "Suzuki coupling"
     )
     full = api.get(f"/api/experiments/{entries[0]['id']}/").json()
