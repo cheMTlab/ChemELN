@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import extra_views, lab_views, views
+from . import extra_views, lab_views, seq_views, views
 
 extra_views.add_plasmid_actions(views.PlasmidViewSet)
 
@@ -21,6 +21,8 @@ router.register("wells", views.WellViewSet, basename="well")
 
 urlpatterns = [
     path("bio/oligo-tools/", views.oligo_tools, name="oligo-tools"),
+    path("bio/sequence-tools/", seq_views.sequence_tools, name="sequence-tools"),
+    path("bio/enzymes/", seq_views.enzyme_list, name="restriction-enzymes"),
     path("bio/ec/", extra_views.ec_lookup, name="ec-lookup"),
     path("bio/box-map/", extra_views.box_map, name="box-map"),
     path("bio/overview/", extra_views.bio_overview, name="bio-overview"),
