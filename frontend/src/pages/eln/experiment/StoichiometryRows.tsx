@@ -10,7 +10,9 @@ import {
   mmolFromEquivalents, recalcAmounts, tidyUnit, VOLUME_UNITS, yieldFromMass,
 } from '../../../eln/stoichiometry'
 import type { ComponentRow, Numeric } from '../../../eln/types'
+import { rowSmiles } from '../../../eln/schemeBoard'
 import ProductOutcomes from './ProductOutcomes'
+import SpeciesNote from './SpeciesNote'
 import type { Row } from './types'
 import { messageOf } from './ui'
 
@@ -308,6 +310,7 @@ export function ReactantRow({
       <td className="muted" {...handleProps}>{index + 1}</td>
       <td>
         {nameCell}
+        <SpeciesNote smiles={rowSmiles(row)} />
         <div className="row-flags">
           <label className="catalyst-toggle" title={catalystTitle}>
             <input type="checkbox" aria-label={`Catalyst: ${row.name}`} checked={row.role === 'catalyst'}
@@ -490,6 +493,7 @@ export function ProductRow({
       {codeCell}
       <td>
         {nameCell}
+        <SpeciesNote smiles={rowSmiles(row)} />
         {error && <span className="inline-error" role="alert">{error}</span>}
       </td>
       <td>{inventory}</td>
