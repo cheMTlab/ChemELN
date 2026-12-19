@@ -92,6 +92,7 @@ export function PlateList() {
           <Button onClick={() => setCreating(true)}>New plate</Button>
         </Group>
       </Group>
+      <Table.ScrollContainer minWidth={560}>
       <Table striped highlightOnHover>
         <Table.Thead>
           <Table.Tr>
@@ -121,6 +122,7 @@ export function PlateList() {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       <Modal opened={creating} onClose={() => setCreating(false)} title="New plate">
         <Stack>
           <GroupPicker value={v.group} onChange={(g) => setV({ ...v, group: g })} />
@@ -554,6 +556,7 @@ function Results({ plate, wells }: { plate: Plate; wells: Well[] }) {
                   <List.Item key={i}>{p}</List.Item>
                 ))}
               </List>
+              <Table.ScrollContainer minWidth={420}>
               <Table fz="xs" mt="xs">
                 <Table.Tbody>
                   {Object.entries(d.controls).map(([k, s]) =>
@@ -568,6 +571,7 @@ function Results({ plate, wells }: { plate: Plate; wells: Well[] }) {
                   )}
                 </Table.Tbody>
               </Table>
+              </Table.ScrollContainer>
             </Card>
             {d.hits && d.hits.length > 0 && (
               <Card withBorder>

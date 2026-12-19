@@ -115,6 +115,7 @@ export function CloneDialog({ e, opened, onClose }: { e: Experiment; opened: boo
               <TextInput label="Atmosphere" value={cond.atmosphere} onChange={(ev) => setCond({ ...cond, atmosphere: ev.target.value })} />
               <TextInput label="Solvent / conc." value={cond.solvent} onChange={(ev) => setCond({ ...cond, solvent: ev.target.value })} />
             </SimpleGrid>
+            <Table.ScrollContainer minWidth={560}>
             <Table>
               <Table.Thead>
                 <Table.Tr><Table.Th>Reagent</Table.Th><Table.Th>Now</Table.Th><Table.Th>New equivalents</Table.Th><Table.Th>Replace with</Table.Th></Table.Tr>
@@ -136,6 +137,7 @@ export function CloneDialog({ e, opened, onClose }: { e: Experiment; opened: boo
                 ))}
               </Table.Tbody>
             </Table>
+            </Table.ScrollContainer>
           </>
         )}
         {mode === 'series' && (

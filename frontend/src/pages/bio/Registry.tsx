@@ -111,6 +111,7 @@ function Plasmids() {
         <TextInput placeholder="Contains sequence (either strand)" value={seq} onChange={(e) => setSeq(e.target.value)} w={260} />
         <Button onClick={() => setOpen('new')}>New plasmid</Button>
       </Group>
+      <Table.ScrollContainer minWidth={560}>
       <Table striped highlightOnHover>
         <Table.Thead>
           <Table.Tr>
@@ -157,6 +158,7 @@ function Plasmids() {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       <Drawer opened={open !== null} onClose={() => setOpen(null)} position="right" size="xl" title={open === 'new' ? 'New plasmid' : 'Plasmid'}>
         {open !== null && (open === 'new' ? (
           <PlasmidEditor id={null} onCreated={(id) => setOpen(id)} />
@@ -235,6 +237,7 @@ const FeatureTable = memo(function FeatureTable({ features }: { features: Featur
   const shown = all ? features : features.slice(0, 100)
   return (
     <>
+      <Table.ScrollContainer minWidth={420}>
       <Table fz="xs" mt="sm">
         <Table.Tbody>
           {shown.map((f, i) => (
@@ -248,6 +251,7 @@ const FeatureTable = memo(function FeatureTable({ features }: { features: Featur
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       {features.length > shown.length && <Button size="compact-xs" variant="subtle" onClick={() => setAll(true)}>Show all {features.length.toLocaleString()} features</Button>}
     </>
   )
@@ -400,6 +404,7 @@ function Strains() {
         <Select placeholder="Any type" clearable data={Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))} value={kind} onChange={setKind} w={150} />
         <Button onClick={() => setAdding(true)}>New strain / cell line</Button>
       </Group>
+      <Table.ScrollContainer minWidth={560}>
       <Table striped>
         <Table.Thead>
           <Table.Tr>
@@ -436,6 +441,7 @@ function Strains() {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       <Drawer opened={adding} onClose={() => setAdding(false)} position="right" size="md" title="New strain / cell line">
         <Stack>
           <GroupPicker value={v.group} onChange={(g) => setV({ ...v, group: g })} />
@@ -511,6 +517,7 @@ function Oligos() {
       </Card>
       <TextInput placeholder="Search name, sequence, target" value={l.q} onChange={(e) => l.setQ(e.target.value)} w={300} />
       <ScrollArea>
+        <Table.ScrollContainer minWidth={560}>
         <Table striped fz="sm">
           <Table.Thead>
             <Table.Tr>
@@ -547,6 +554,7 @@ function Oligos() {
             ))}
           </Table.Tbody>
         </Table>
+        </Table.ScrollContainer>
       </ScrollArea>
     </Stack>
   )
@@ -605,6 +613,7 @@ function Samples() {
         </Stack>
       </Card>
       <TextInput placeholder="Search barcode, name, position" value={l.q} onChange={(e) => l.setQ(e.target.value)} w={300} />
+      <Table.ScrollContainer minWidth={560}>
       <Table striped fz="sm">
         <Table.Thead>
           <Table.Tr>
@@ -634,6 +643,7 @@ function Samples() {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
     </Stack>
   )
 }

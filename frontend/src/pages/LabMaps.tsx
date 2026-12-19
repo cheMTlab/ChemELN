@@ -300,6 +300,7 @@ function People({ map }: { map: MapDetail }) {
   return (
     <Card withBorder>
       <Text fw={600} mb="xs">People in {map.name}</Text>
+      <Table.ScrollContainer minWidth={560}>
       <Table fz="sm">
         <Table.Tbody>
           {seats.data?.map((s) => (
@@ -311,6 +312,7 @@ function People({ map }: { map: MapDetail }) {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       <Group mt="xs" gap="xs" align="end">
         <Select size="xs" w={260} searchable label="Add someone to this lab" placeholder={unplaced.data?.length ? 'People without a place' : 'Everyone has a place'} data={(unplaced.data ?? []).map((p) => ({ value: p.id, label: `${p.name} (${p.email})` }))} value={who} onChange={setWho} />
         <Button size="xs" disabled={!who} onClick={() => add.mutate()}>Add</Button>

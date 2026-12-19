@@ -71,6 +71,7 @@ export function ExcitedOptResults({ workflow }: { workflow: string }) {
   const level = d.gxtb ? 'excited-state g-xTB (ΔSCF)' : 'GFN2-xTB'
   return (
     <Stack gap="xs">
+      <Table.ScrollContainer minWidth={420}>
       <Table fz="xs" verticalSpacing={2}>
         <Table.Thead><Table.Tr><Table.Th>State</Table.Th><Table.Th>Status</Table.Th><Table.Th>Adiabatic</Table.Th><Table.Th>Emission</Table.Th></Table.Tr></Table.Thead>
         <Table.Tbody>
@@ -84,6 +85,7 @@ export function ExcitedOptResults({ workflow }: { workflow: string }) {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       {d.delta_st_ev != null && <Text size="sm">ΔE(S₁−T₁), adiabatic: <b>{d.delta_st_ev.toFixed(2)} eV</b>{d.delta_st_ev < 0 ? ' (inverted: S₁ below T₁)' : ''}</Text>}
       <Text size="xs" c="dimmed">
         {level}. Adiabatic: from the S₀ minimum to each state's own minimum, electronic energies (no zero-point energy). Emission: vertical, back down to S₀ at that minimum. Each optimisation starts from the S₀ minimum and

@@ -44,6 +44,7 @@ export function BdeResults({ workflow }: { workflow: string }) {
   const weakest = done.length ? done.reduce((a, b) => (b.dH! < a.dH! ? b : a)) : null
   return (
     <Stack gap="xs">
+      <Table.ScrollContainer minWidth={560}>
       <Table fz="sm" verticalSpacing={4}>
         <Table.Thead><Table.Tr><Table.Th>Bond</Table.Th><Table.Th>Radicals</Table.Th><Table.Th ta="right">BDE ΔH₂₉₈</Table.Th><Table.Th ta="right">ΔG₂₉₈</Table.Th><Table.Th ta="right">ΔE</Table.Th></Table.Tr></Table.Thead>
         <Table.Tbody>
@@ -62,6 +63,7 @@ export function BdeResults({ workflow }: { workflow: string }) {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       {weakest && done.length > 1 && <Text size="sm">Weakest: <b>{weakest.bond}</b> ({weakest.dH!.toFixed(1)} kcal/mol): the preferred site for H-atom abstraction or homolysis.</Text>}
       {d.failed.length > 0 && <Alert color="red" p="xs">{d.failed.join('; ')}</Alert>}
       <Text size="10px" c="dimmed">kcal/mol, gas phase, 1 atm, {d.temperature} K. Radicals are spin-polarised doublets, each optimised with frequencies. GFN2-xTB BDEs carry systematic errors of several kcal/mol: compare bonds within a molecule or a series, and refine key values with DFT.</Text>
