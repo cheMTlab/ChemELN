@@ -105,6 +105,7 @@ export default function ContainerDetail() {
                 <Image src={`/api/compounds/${comp.id}/depict/`} w={220} h={150} fit="contain"
                   alt={comp.name} />
               )}
+              <Table.ScrollContainer minWidth={560}>
               <Table>
                 <Table.Tbody>
                   <Row label="Amount" value={`${formatAmount(c.amount, c.unit)} of ${formatAmount(c.initial_amount, c.unit)}`} />
@@ -124,6 +125,7 @@ export default function ContainerDetail() {
                   <Row label="Hazards" value={<Hazards pictograms={comp.ghs_pictograms} signalWord={comp.signal_word} />} />
                 </Table.Tbody>
               </Table>
+              </Table.ScrollContainer>
             </Group>
           </Card>
         </Grid.Col>

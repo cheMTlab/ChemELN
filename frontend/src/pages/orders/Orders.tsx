@@ -2,6 +2,7 @@ import {
   Alert,
   Anchor,
   Badge,
+  Box,
   Button,
   Card,
   Checkbox,
@@ -72,7 +73,10 @@ export default function Orders() {
   const { me } = useApp()
   const [view, setView] = useState('open')
   const [q, setQ] = useState('')
-  const [sp] = useSearchParams()
+  const [sp, setSp] = useSearchParams()
+  // the open tab lives in the address, so a link (or the search) can open Budgets: /orders?tab=budgets
+  const tab = ['orders', 'budgets', 'suppliers'].includes(sp.get('tab') ?? '') ? (sp.get('tab') as string) : 'orders'
+  const setTab = (t: string | null) => setSp((cur) => { const n = new URLSearchParams(cur); if (!t || t === 'orders') n.delete('tab'); else n.set('tab', t); return n }, { replace: true })
   const [creating, setCreating] = useState(sp.get('new') === '1')
   const [openId, setOpenId] = useState<string | null>(null)
   const summary = useQuery({
@@ -99,7 +103,7 @@ export default function Orders() {
         <Stat label="Expected deliveries" value={summary.data?.to_receive ?? 0} />
         <Stat label="Committed, not yet received" value={money(summary.data?.open_spend ?? '0')} />
       </SimpleGrid>
-      <Tabs defaultValue="orders">
+      <Tabs value={tab} onChange={setTab}>
         <Tabs.List>
           <Tabs.Tab value="orders">Orders</Tabs.Tab>
           <Tabs.Tab value="budgets">Budgets</Tabs.Tab>
@@ -107,6 +111,7 @@ export default function Orders() {
         </Tabs.List>
         <Tabs.Panel value="orders" pt="md">
           <Group mb="sm">
+            <Box maw="100%" style={{ overflowX: 'auto' }}>
             <SegmentedControl
               value={view}
               onChange={setView}
@@ -118,8 +123,10 @@ export default function Orders() {
                 { value: 'history', label: 'History' },
               ]}
             />
-            <TextInput placeholder="Order no., item, CAS, cat. no., PO" value={q} onChange={(e) => setQ(e.target.value)} w={300} />
+            </Box>
+            <TextInput placeholder="Order no., item, CAS, cat. no., PO" value={q} onChange={(e) => setQ(e.target.value)} w={{ base: '100%', sm: 300 }} />
           </Group>
+          <Table.ScrollContainer minWidth={860}>
           <Table striped highlightOnHover>
             <Table.Thead>
               <Table.Tr>
@@ -165,6 +172,7 @@ export default function Orders() {
               ))}
             </Table.Tbody>
           </Table>
+          </Table.ScrollContainer>
           {orders.data?.results.length === 0 && <Text c="dimmed">No orders here.</Text>}
         </Tabs.Panel>
         <Tabs.Panel value="budgets" pt="md">
@@ -577,6 +585,7 @@ function Budgets() {
   })
   return (
     <Stack>
+      <Table.ScrollContainer minWidth={640}>
       <Table>
         <Table.Thead>
           <Table.Tr>
@@ -608,6 +617,7 @@ function Budgets() {
           })}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       {isPiAnywhere(me) && (
         <Card withBorder>
           <Text fw={600} mb="xs">New cost centre (PIs)</Text>
@@ -648,6 +658,7 @@ function Suppliers() {
         <TextInput placeholder="Filter suppliers" value={q} onChange={(e) => setQ(e.target.value)} w={260} />
         <Text size="sm" c="dimmed">{list.data?.count ?? 0} suppliers{canEdit ? ' · click a field to edit it' : ''}</Text>
       </Group>
+      <Table.ScrollContainer minWidth={560}>
       <Table verticalSpacing={4}>
         <Table.Thead>
           <Table.Tr>
@@ -677,6 +688,7 @@ function Suppliers() {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       {canEdit && (
         <Group align="end">
           <TextInput label="Name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />

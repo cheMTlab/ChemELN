@@ -138,6 +138,7 @@ function OverviewCard() {
           <div key={k}><Text fz={22} fw={600}>{v}</Text><Text size="xs" c="dimmed">{COUNT_LABELS[k] ?? k}</Text></div>
         ))}
       </SimpleGrid>
+      <Table.ScrollContainer minWidth={560}>
       <Table mt="md" fz="sm">
         <Table.Tbody>
           <Table.Tr><Table.Td w={220}>Version</Table.Td><Table.Td>{d.version} · {d.database}</Table.Td></Table.Tr>
@@ -147,6 +148,7 @@ function OverviewCard() {
           <Table.Tr><Table.Td>Checks</Table.Td><Table.Td>{d.checks.map((c) => <Badge key={c.name} mr={4} size="sm" color={c.ok ? 'teal' : 'orange'} variant="light" title={c.detail}>{c.name}</Badge>)}</Table.Td></Table.Tr>
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
     </Card>
   )
 }

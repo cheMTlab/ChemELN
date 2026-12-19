@@ -211,6 +211,7 @@ export default function Stocktake() {
             g.rows.length ? (
               <Card key={g.title} padding="md">
                 <Text fw={600} mb="xs">{g.title}</Text>
+                <Table.ScrollContainer minWidth={560}>
                 <Table>
                   <Table.Tbody>
                     {g.rows.map((r) => (
@@ -223,6 +224,7 @@ export default function Stocktake() {
                     ))}
                   </Table.Tbody>
                 </Table>
+                </Table.ScrollContainer>
               </Card>
             ) : null,
           )}

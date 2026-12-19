@@ -19,6 +19,7 @@ export const useFederationStatus = () =>
 function Hits({ hits }: { hits: Hit[] }) {
   if (!hits.length) return <Text size="sm" c="dimmed">No shared stock matches.</Text>
   return (
+    <Table.ScrollContainer minWidth={560}>
     <Table>
       <Table.Thead><Table.Tr><Table.Th>Compound</Table.Th><Table.Th>CAS</Table.Th><Table.Th>Group</Table.Th><Table.Th>Available</Table.Th><Table.Th>Contact</Table.Th></Table.Tr></Table.Thead>
       <Table.Tbody>
@@ -33,6 +34,7 @@ function Hits({ hits }: { hits: Hit[] }) {
         ))}
       </Table.Tbody>
     </Table>
+    </Table.ScrollContainer>
   )
 }
 
@@ -68,6 +70,7 @@ function Partners() {
       <Text size="xs" c="dimmed" mb="sm">
         Each side creates the other as a partner. Give your partner the token CheMTlab shows you (it is shown once); paste the token they give you as “their token”.
       </Text>
+      <Table.ScrollContainer minWidth={560}>
       <Table mb="md">
         <Table.Thead><Table.Tr><Table.Th>Name</Table.Th><Table.Th>Address</Table.Th><Table.Th>Their token</Table.Th><Table.Th>Last contact</Table.Th><Table.Th>Active</Table.Th><Table.Th /></Table.Tr></Table.Thead>
         <Table.Tbody>
@@ -89,6 +92,7 @@ function Partners() {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       <Group align="end" grow>
         <TextInput label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         <TextInput label="Address" placeholder="https://chemtlab.partner.edu" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} />
