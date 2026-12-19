@@ -107,7 +107,9 @@ class StructureInfo:
 
 def analyse(text: str) -> StructureInfo:
     mol = mol_from_input(text)
-    inchi = Chem.MolToInchi(mol) or ""
+    from . import metals
+
+    inchi = metals.inchi(mol)
     return StructureInfo(
         smiles=Chem.MolToSmiles(mol),
         inchi=inchi,

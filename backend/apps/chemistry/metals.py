@@ -509,3 +509,41 @@ def prepare(text_or_mol) -> Reading:
     reading = read(mol)
     reading.notes = notes + reading.notes
     return reading
+
+
+def disconnected(mol: Chem.Mol) -> Chem.Mol:
+    """The ionic form standard InChI uses for complexes: every bond to a metal removed; a
+    covalent (X) bond leaves its electron pair on the ligand (ligand −1, metal +1). This is
+    also how PubChem stores complexes, so the InChIKey matches PubChem's."""
+    rw = Chem.RWMol(mol)
+    for b in sorted(
+        (b for b in mol.GetBonds() if is_metal(b.GetBeginAtom()) != is_metal(b.GetEndAtom())),
+        key=lambda b: -b.GetIdx(),
+    ):
+        i, j = b.GetBeginAtomIdx(), b.GetEndAtomIdx()
+        metal, lig = (i, j) if is_metal(rw.GetAtomWithIdx(i)) else (j, i)
+        if b.GetBondType() != Chem.BondType.DATIVE:
+            if b.GetBondType() == Chem.BondType.DOUBLE and _neutral_carbene(
+                rw.GetAtomWithIdx(metal), rw.GetAtomWithIdx(lig)
+            ):
+                order = 0
+            else:
+                order = int(round(b.GetBondTypeAsDouble()))
+            la, ma = rw.GetAtomWithIdx(lig), rw.GetAtomWithIdx(metal)
+            la.SetFormalCharge(la.GetFormalCharge() - order)
+            ma.SetFormalCharge(ma.GetFormalCharge() + order)
+        rw.RemoveBond(i, j)
+    out = rw.GetMol()
+    out.UpdatePropertyCache(strict=False)
+    return out
+
+
+def inchi(mol: Chem.Mol) -> str:
+    """Standard InChI, also for a complex with dative bonds (RDKit gives up on those)."""
+    text = Chem.MolToInchi(mol) or ""
+    if text or not has_metal_bonds(mol):
+        return text
+    try:
+        return Chem.MolToInchi(disconnected(mol)) or ""
+    except Exception:  # noqa: BLE001
+        return ""

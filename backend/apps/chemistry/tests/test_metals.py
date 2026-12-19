@@ -167,3 +167,12 @@ def test_endpoints(api, make_user):
         api.post("/api/chem/species/", {"structure": "not a molecule"}, format="json").status_code
         == 400
     )
+
+
+def test_inchikey_of_a_complex_matches_the_pubchem_record():
+    """Dative bonds would leave the InChI empty (no duplicate check in the inventory)."""
+    rec = next(r for r in pubchem_set() if r["cas"] == "94928-86-6")
+    info = rdkit_utils.analyse(rec["smiles"])
+    assert info.inchikey
+    assert info.inchikey == Chem.MolToInchiKey(Chem.MolFromSmiles(rec["smiles"]))
+    assert rdkit_utils.analyse("N[Pt](N)(Cl)Cl").inchikey

@@ -358,6 +358,12 @@ def crest_command(charge: int, mult: int, opts: dict) -> str:
     return f"crest molecule.xyz --gfn2 --chrg {charge} --uhf {uhf}{solv} --ewin {ewin} -T {nprocs}"
 
 
+def _metals_mod():
+    from . import metals
+
+    return metals
+
+
 def _metal_and_species(m: Chem.Mol) -> dict:
     """Metals (oxidation state, coordination) and, for a salt, the one-species description."""
     from . import metals, species
@@ -413,8 +419,8 @@ def describe(
                 "smiles": Chem.MolToSmiles(m),
                 "isomeric_smiles": Chem.MolToSmiles(m, isomericSmiles=True),
                 "kekule_smiles": Chem.MolToSmiles(Chem.Mol(m), kekuleSmiles=True),
-                "inchi": Chem.MolToInchi(m),
-                "inchikey": Chem.MolToInchiKey(m),
+                "inchi": _metals_mod().inchi(m),
+                "inchikey": Chem.InchiToInchiKey(_metals_mod().inchi(m) or "") or "",
                 "formula": rdMolDescriptors.CalcMolFormula(m),
                 "mw": round(Descriptors.MolWt(m), 4),
                 "exact_mass": round(Descriptors.ExactMolWt(m), 5),

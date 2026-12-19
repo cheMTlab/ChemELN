@@ -32,12 +32,15 @@ Ctrl/Cmd+V adds the pasted structure to the drawing; it no longer replaces what 
 ## Benchmark
 `python manage.py metal_benchmark --write docs/metal-complexes.md` rebuilds this table: 72 complexes drawn the way an editor exports them (every geometry above, chelates, sandwich and piano-stool complexes, an η²-alkene, clusters, charged and two-metal complexes) and 23 catalysts as PubChem returns them for their CAS number (Ir photocatalysts, Ru(bpy)₃Cl₂, Pd(PPh₃)₄, Pd(OAc)₂, Grubbs II, Wilkinson's catalyst, ferrocene, Cu, Ni and Co complexes). *Before* is the plain RDKit reading with ETKDG/MMFF, as CheMTlab did until December 2026; *after* is the method above. Distances are compared with a GFN2-xTB optimisation of each complex (metal–donor atoms; the centre of an η-ring).
 
+
+In short (December 2026): of the 72 drawn complexes, 18 came out right in 3D before and 72 after; the median metal–donor distance error against GFN2-xTB went from 0.30 Å to 0.07 Å (largest 0.50 Å). Of the 23 PubChem records, none had its metal bonded to its ligands before (median error 8.7 Å: the ligands floated away) and all 23 are built correctly after (median 0.09 Å, largest 0.33 Å). Formula and charge were right for 55 of 95 before (neutral donors read as anions) and for all 95 after.
+
 <!-- benchmark table -->
 | | Before | After |
 |---|---|---|
 | Formula and charge right (of 95) | 55 | 95 |
-| 3D: metal inside its ligands, right coordination number and geometry | 18 | 94 |
-| Mean metal–donor distance error vs GFN2-xTB | 11.048 Å (n=65) | 0.097 Å (n=91) |
+| 3D: metal inside its ligands, right coordination number and geometry | 18 | 95 |
+| Mean metal–donor distance error vs GFN2-xTB | 11.048 Å (n=65) | 0.097 Å (n=92) |
 
 | Complex | Source | Geometry (found in 3D) | Oxidation state | Before: formula / 3D | After: 3D | MAD before → after (Å) | Method |
 |---|---|---|---|---|---|---|---|
@@ -112,7 +115,7 @@ Ctrl/Cmd+V adds the pasted structure to the drawing; it no longer replaces what 
 | octachlorodirhenate(III) | multinuclear | square pyramidal | 3 | ✓ / ✗ | ✓ | 0.003 → 0.18 | coordination template + GFN-FF, metal core held |
 | rhodium(II) acetate | multinuclear, paddlewheel | square pyramidal | 2 | ✓ / ✗ | ✓ | 18.097 → 0.099 | coordination template + GFN-FF (xtb) |
 | copper(II) acetate hydrate | multinuclear, paddlewheel | octahedral | 2 | ✗ / ✗ | ✓ | 147.012 → 0.101 | coordination template + GFN-FF (xtb) |
-| dicobalt octacarbonyl (bridged) | multinuclear, μ-CO |  | 0 | – / – | ✗ | – → – | Could not build 3D coordinates for this complex. |
+| dicobalt octacarbonyl (bridged) | multinuclear, μ-CO | octahedral | 0 | ✗ / – | ✓ | None → 0.102 | coordination template + GFN-FF (xtb) |
 | Bis(eta-cyclopentadienyl) iron | PubChem CAS 102-54-5 | linear | 2 | ✓ / ✗ | ✓ | 7.085 → 0.103 | coordination template + GFN-FF (xtb) |
 | Zirconocene, dichloride | PubChem CAS 1291-32-3 | tetrahedral | 4 | ✓ / ✗ | ✓ | 5.11 → 0.035 | coordination template + GFN-FF (xtb) |
 | Bis(1,5-cyclooctadiene)nickel | PubChem CAS 1295-35-8 | tetrahedral | 0 | ✓ / ✗ | ✓ | 7.972 → 0.088 | coordination template + GFN-FF (xtb) |
@@ -129,9 +132,9 @@ Ctrl/Cmd+V adds the pasted structure to the drawing; it no longer replaces what 
 | tris(Acetylacetonato)cobalt | PubChem CAS 21679-46-9 | octahedral | 3 | ✓ / ✗ | ✓ | 14.519 → 0.024 | coordination template + GFN-FF (xtb) |
 | (1,3-Dimesitylimidazolidin-2-ylidene)(tricyclohexylphosphine)benzylidene ruthenium dichloride | PubChem CAS 246047-72-3 | square pyramidal | 2 | ✓ / ✗ | ✓ | 3.75 → 0.094 | coordination template + GFN-FF (xtb) |
 | palladium(II) acetate | PubChem CAS 3375-31-3 | square planar | 2 | ✓ / ✗ | ✓ | 4.021 → 0.332 | coordination template + GFN-FF, metal core held |
-| Bis(dibenzylideneacetone)palladium | PubChem CAS 51364-51-3 | tetrahedral | 0 | ✓ / ✗ | ✓ | 26.549 → 0.289 | coordination template + GFN-FF (xtb) |
+| Bis(dibenzylideneacetone)palladium | PubChem CAS 51364-51-3 | tetrahedral | 0 | ✓ / ✗ | ✓ | 26.552 → 0.282 | coordination template + GFN-FF (xtb) |
 | Dichloro(p-cymene)ruthenium(II) dimer | PubChem CAS 52462-29-0 | trigonal planar | 2 | ✓ / ✗ | ✓ | 5.577 → 0.043 | coordination template + GFN-FF (xtb) |
-| tetrakis(acetonitrile)copper(I) hexafluorophosphate | PubChem CAS 64443-05-6 | tetrahedral | 1 | ✓ / ✗ | ✓ | 16.158 → 0.138 | coordination template + GFN-FF (xtb) |
+| tetrakis(acetonitrile)copper(I) hexafluorophosphate | PubChem CAS 64443-05-6 | tetrahedral | 1 | ✓ / ✗ | ✓ | 16.157 → 0.137 | coordination template + GFN-FF (xtb) |
 | (4,4'-Di-tert-butyl-2,2'-bipyridine)bis((2-pyridinyl)phenyl)iridium(III) Hexafluorophosphate | PubChem CAS 676525-77-2 | octahedral | 3 | ✓ / ✗ | ✓ | 24.145 → 0.024 | coordination template + GFN-FF (xtb) |
 | (1,1'-Bis(diphenylphosphino)ferrocene)dichloropalladium | PubChem CAS 72287-26-4 | square planar | 2 | ✓ / ✗ | ✓ | 10.875 → 0.17 | coordination template + GFN-FF, metal core held |
 | (4,4'-Di-tert-butyl-2,2'-bipyridine)bis[3,5-difluoro-2-[5-trifluoromethyl-2-pyridinyl-kappaN)phenyl-kappaC]iridium(III) Hexafluorophosphate | PubChem CAS 870987-63-6 | octahedral | 3 | ✓ / ✗ | ✓ | – → – | coordination template + GFN-FF (xtb) |
