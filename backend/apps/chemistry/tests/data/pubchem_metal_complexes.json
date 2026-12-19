@@ -1,0 +1,163 @@
+[
+ {
+  "cas": "102-54-5",
+  "cid": 7611,
+  "title": "Bis(eta-cyclopentadienyl) iron",
+  "formula": "C10H10Fe",
+  "smiles": "[CH-]1C=CC=C1.[CH-]1C=CC=C1.[Fe+2]"
+ },
+ {
+  "cas": "1291-32-3",
+  "cid": 102092,
+  "title": "Zirconocene, dichloride",
+  "formula": "C10H10Cl2Zr",
+  "smiles": "[CH-]1C=CC=C1.[CH-]1C=CC=C1.Cl[Zr+2]Cl"
+ },
+ {
+  "cas": "1295-35-8",
+  "cid": 6433264,
+  "title": "Bis(1,5-cyclooctadiene)nickel",
+  "formula": "C16H24Ni",
+  "smiles": "C1/C=C\\CC/C=C\\C1.C1/C=C\\CC/C=C\\C1.[Ni]"
+ },
+ {
+  "cas": "13395-16-9",
+  "cid": 13669119,
+  "title": "Copper(II) acetylacetonate",
+  "formula": "C10H14CuO4",
+  "smiles": "CC(=O)[CH-]C(=O)C.CC(=O)[CH-]C(=O)C.[Cu+2]"
+ },
+ {
+  "cas": "14024-18-1",
+  "cid": 5483663,
+  "title": "Ferric acetylacetonate",
+  "formula": "C15H21FeO6",
+  "smiles": "C/C(=C/C(=O)C)/[O-].C/C(=C/C(=O)C)/[O-].C/C(=C/C(=O)C)/[O-].[Fe+3]"
+ },
+ {
+  "cas": "14126-40-0",
+  "cid": 6102222,
+  "title": "(T-4)-Dichlorobis(triphenylphosphine)cobalt",
+  "formula": "C36H30Cl2CoP2",
+  "smiles": "C1=CC=C(C=C1)P(C2=CC=CC=C2)C3=CC=CC=C3.C1=CC=C(C=C1)P(C2=CC=CC=C2)C3=CC=CC=C3.Cl[Co]Cl"
+ },
+ {
+  "cas": "14221-01-3",
+  "cid": 11979704,
+  "title": "Tetrakis(triphenylphosphine)palladium",
+  "formula": "C72H60P4Pd",
+  "smiles": "C1=CC=C(C=C1)P(C2=CC=CC=C2)C3=CC=CC=C3.C1=CC=C(C=C1)P(C2=CC=CC=C2)C3=CC=CC=C3.C1=CC=C(C=C1)P(C2=CC=CC=C2)C3=CC=CC=C3.C1=CC=C(C=C1)P(C2=CC=CC=C2)C3=CC=CC=C3.[Pd]"
+ },
+ {
+  "cas": "14323-06-9",
+  "cid": 84353,
+  "title": "Tris[2,2'-bipyridine]ruthenium dichloride",
+  "formula": "C30H24Cl2N6Ru",
+  "smiles": "C1=CC=NC(=C1)C2=CC=CC=N2.C1=CC=NC(=C1)C2=CC=CC=N2.C1=CC=NC(=C1)C2=CC=CC=N2.[Cl-].[Cl-].[Ru+2]"
+ },
+ {
+  "cas": "14516-54-2",
+  "cid": 10978692,
+  "title": "Bromopentacarbonylmanganese",
+  "formula": "C5BrMnO5-",
+  "smiles": "[C-]#[O+].[C-]#[O+].[C-]#[O+].[C-]#[O+].[C-]#[O+].[Mn].[Br-]"
+ },
+ {
+  "cas": "14647-23-5",
+  "cid": 9871585,
+  "title": "1,2-Bis(diphenylphosphino)ethane nickel(II) chloride",
+  "formula": "C26H24Cl2NiP2",
+  "smiles": "C1=CC=C(C=C1)P(CCP(C2=CC=CC=C2)C3=CC=CC=C3)C4=CC=CC=C4.[Cl-].[Cl-].[Ni+2]"
+ },
+ {
+  "cas": "14694-95-2",
+  "cid": 84599,
+  "title": "Chlorotris(triphenylphosphine)rhodium(I)",
+  "formula": "C54H45ClP3Rh-",
+  "smiles": "C1=CC=C(C=C1)P(C2=CC=CC=C2)C3=CC=CC=C3.C1=CC=C(C=C1)P(C2=CC=CC=C2)C3=CC=CC=C3.C1=CC=C(C=C1)P(C2=CC=CC=C2)C3=CC=CC=C3.[Cl-].[Rh]"
+ },
+ {
+  "cas": "15629-92-2",
+  "cid": 2724937,
+  "title": "Dichloro(1,1'-(1,3-propanediyl)bis(1,1-diphenylphosphine-kappaP))nickel",
+  "formula": "C27H26Cl2NiP2",
+  "smiles": "C1=CC=C(C=C1)P(CCCP(C2=CC=CC=C2)C3=CC=CC=C3)C4=CC=CC=C4.Cl[Ni]Cl"
+ },
+ {
+  "cas": "15663-27-1",
+  "cid": 5460033,
+  "title": "Cisplatin",
+  "formula": "Cl2H6N2Pt",
+  "smiles": "N.N.Cl[Pt]Cl"
+ },
+ {
+  "cas": "21679-46-9",
+  "cid": 56840974,
+  "title": "tris(Acetylacetonato)cobalt",
+  "formula": "C15H21CoO6",
+  "smiles": "CC(=O)[CH-]C(=O)C.CC(=O)[CH-]C(=O)C.CC(=O)[CH-]C(=O)C.[Co+3]"
+ },
+ {
+  "cas": "246047-72-3",
+  "cid": 11147261,
+  "title": "(1,3-Dimesitylimidazolidin-2-ylidene)(tricyclohexylphosphine)benzylidene ruthenium dichloride",
+  "formula": "C46H65Cl2N2PRu",
+  "smiles": "CC1=CC(=C(C(=C1)C)N2CCN(C2=[Ru](=CC3=CC=CC=C3)(Cl)Cl)C4=C(C=C(C=C4C)C)C)C.C1CCC(CC1)P(C2CCCCC2)C3CCCCC3"
+ },
+ {
+  "cas": "3375-31-3",
+  "cid": 167845,
+  "title": "palladium(II) acetate",
+  "formula": "C4H6O4Pd",
+  "smiles": "CC(=O)[O-].CC(=O)[O-].[Pd+2]"
+ },
+ {
+  "cas": "51364-51-3",
+  "cid": 9811564,
+  "title": "Bis(dibenzylideneacetone)palladium",
+  "formula": "C51H42O3Pd2",
+  "smiles": "C1=CC=C(C=C1)/C=C/C(=O)/C=C/C2=CC=CC=C2.C1=CC=C(C=C1)/C=C/C(=O)/C=C/C2=CC=CC=C2.C1=CC=C(C=C1)/C=C/C(=O)/C=C/C2=CC=CC=C2.[Pd].[Pd]"
+ },
+ {
+  "cas": "52462-29-0",
+  "cid": 10908223,
+  "title": "Dichloro(p-cymene)ruthenium(II) dimer",
+  "formula": "C20H28Cl4Ru2",
+  "smiles": "CC1=CC=C(C=C1)C(C)C.CC1=CC=C(C=C1)C(C)C.Cl[Ru]Cl.Cl[Ru]Cl"
+ },
+ {
+  "cas": "64443-05-6",
+  "cid": 11068737,
+  "title": "tetrakis(acetonitrile)copper(I) hexafluorophosphate",
+  "formula": "C8H12CuF6N4P",
+  "smiles": "CC#N.CC#N.CC#N.CC#N.F[P-](F)(F)(F)(F)F.[Cu+]"
+ },
+ {
+  "cas": "676525-77-2",
+  "cid": 60146995,
+  "title": "(4,4'-Di-tert-butyl-2,2'-bipyridine)bis((2-pyridinyl)phenyl)iridium(III) Hexafluorophosphate",
+  "formula": "C40H40F6IrN4P",
+  "smiles": "CC(C)(C)C1=CC(=NC=C1)C2=NC=CC(=C2)C(C)(C)C.C1=CC=C([C-]=C1)C2=CC=CC=N2.C1=CC=C([C-]=C1)C2=CC=CC=N2.F[P-](F)(F)(F)(F)F.[Ir+3]"
+ },
+ {
+  "cas": "72287-26-4",
+  "cid": 71310626,
+  "title": "(1,1'-Bis(diphenylphosphino)ferrocene)dichloropalladium",
+  "formula": "C34H28Cl2FeP2Pd",
+  "smiles": "[CH-]1C=CC=C1P(C2=CC=CC=C2)C3=CC=CC=C3.[CH-]1C=CC=C1P(C2=CC=CC=C2)C3=CC=CC=C3.Cl[Pd]Cl.[Fe+2]"
+ },
+ {
+  "cas": "870987-63-6",
+  "cid": 53260182,
+  "title": "(4,4'-Di-tert-butyl-2,2'-bipyridine)bis[3,5-difluoro-2-[5-trifluoromethyl-2-pyridinyl-kappaN)phenyl-kappaC]iridium(III) Hexafluorophosphate",
+  "formula": "C42H34F16IrN4P",
+  "smiles": "CC(C)(C)C1=CC(=NC=C1)C2=NC=CC(=C2)C(C)(C)C.C1=CC(=NC=C1C(F)(F)F)C2=C(C=C(C=[C-]2)F)F.C1=CC(=NC=C1C(F)(F)F)C2=C(C=C(C=[C-]2)F)F.F[P-](F)(F)(F)(F)F.[Ir+3]"
+ },
+ {
+  "cas": "94928-86-6",
+  "cid": 11388194,
+  "title": "Ir(ppy)3",
+  "formula": "C33H24IrN3",
+  "smiles": "C1=CC=C([C-]=C1)C2=CC=CC=N2.C1=CC=C([C-]=C1)C2=CC=CC=N2.C1=CC=C([C-]=C1)C2=CC=CC=N2.[Ir+3]"
+ }
+]

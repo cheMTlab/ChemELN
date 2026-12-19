@@ -42,6 +42,25 @@ def _is_molblock(text: str) -> bool:
     return "M  END" in text or "V2000" in text or "V3000" in text
 
 
+def _metal_complex(text: str) -> Chem.Mol | None:
+    """A structure with a transition metal, read as a complex: bonds to the metal classified
+    (dative/covalent), loose ligands of a PubChem record bonded back (see metals, reconnect)."""
+    from . import metals
+
+    probe = metals.parse_unsanitised(text or "")
+    if probe is None or not probe.GetNumAtoms() or not metals.has_metals(probe):
+        return None
+    if not metals.has_metal_bonds(probe):
+        from .reconnect import needs_reconnect
+
+        if not needs_reconnect(probe):
+            return None
+    try:
+        return metals.prepare(probe).mol
+    except ValueError:
+        return None  # RDKit's own reading (and its error message) then
+
+
 def mol_from_input(text: str) -> Chem.Mol:
     """Parse SMILES or an MDL molfile. Raises InvalidStructure.
 
@@ -49,6 +68,9 @@ def mol_from_input(text: str) -> Chem.Mol:
     empty. If a client trimmed that empty line away, we retry with it restored.
     """
     text = unwrap(text)
+    metal = _metal_complex(text)
+    if metal is not None:
+        return metal
     if _is_molblock(text or ""):
         mol = Chem.MolFromMolBlock(text) or Chem.MolFromMolBlock("\n" + text.lstrip("\r\n"))
     else:
@@ -85,7 +107,9 @@ class StructureInfo:
 
 def analyse(text: str) -> StructureInfo:
     mol = mol_from_input(text)
-    inchi = Chem.MolToInchi(mol) or ""
+    from . import metals
+
+    inchi = metals.inchi(mol)
     return StructureInfo(
         smiles=Chem.MolToSmiles(mol),
         inchi=inchi,
@@ -93,8 +117,12 @@ def analyse(text: str) -> StructureInfo:
         formula=rdMolDescriptors.CalcMolFormula(mol),
         mw=round(Descriptors.MolWt(mol), 4),
         exact_mass=round(Descriptors.ExactMolWt(mol), 6),
-        molfile=text if _is_molblock(text) else Chem.MolToMolBlock(mol),
+        molfile=(text if _is_molblock(text) and not _has_dative(mol) else Chem.MolToMolBlock(mol)),
     )
+
+
+def _has_dative(mol: Chem.Mol) -> bool:
+    return any(b.GetBondType() == Chem.BondType.DATIVE for b in mol.GetBonds())
 
 
 def has_substructure(smiles: str, query: Chem.Mol) -> bool:

@@ -10,7 +10,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, Descriptors, rdDepictor, rdMolDescriptors
 from rdkit.Chem.rdDistGeom import ETKDGv3
 
-from .rdkit_utils import InvalidStructure, unwrap
+from .rdkit_utils import InvalidStructure, _metal_complex, unwrap
 
 NL = chr(10)
 _XYZ_LINE = re.compile(r"\s*[A-Za-z]{1,3}(\s+[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?){3}\s*$")
@@ -86,6 +86,8 @@ def read_any(text: str, fmt: str = "auto", charge: int | None = None) -> list[Ch
         if not mols:
             raise InvalidStructure("No molecules found in the ChemDraw (CDXML) data.")
         return mols
+    if fmt in ("auto", "smiles", "mol", "sdf") and (metal := _metal_complex(text)) is not None:
+        return [metal]
     if fmt == "inchi" or (fmt == "auto" and t.startswith("InChI=")):
         m = Chem.MolFromInchi(t)
         if m is None:
@@ -128,11 +130,25 @@ class Geometry:
     conformers: int
 
 
-def embed_3d(mol: Chem.Mol, n_conf: int = 10, seed: int = 42, torsions=None) -> Geometry:
-    """Lowest-energy conformer from ETKDGv3 + MMFF94 (UFF fallback).
+def embed_3d(
+    mol: Chem.Mol, n_conf: int = 10, seed: int = 42, torsions=None, metal_aware: bool = True
+) -> Geometry:
+    """Lowest-energy conformer from ETKDGv3 + MMFF94 (UFF fallback). A metal complex is built on
+    its coordination geometry and optimised with GFN-FF instead (see metal3d).
 
     torsions: [(a, b, c, d, min°, max°)] kept during the force-field optimisation (s-cis /
     s-trans of a diene or enone, Z/E of an amide, as drawn)."""
+    from . import metals as _metals
+
+    if metal_aware and _metals.has_metal_bonds(mol):
+        from . import metal3d
+
+        built = metal3d.build(mol, seed=seed)
+        out = built.mol
+        out.SetProp(
+            "_metal_check", "ok" if built.check["ok"] else "; ".join(built.check["problems"][:3])
+        )
+        return Geometry(out, None, built.method, 1)
     mh = Chem.AddHs(mol, addCoords=False)
     params = ETKDGv3()
     params.randomSeed = seed
@@ -153,7 +169,7 @@ def embed_3d(mol: Chem.Mol, n_conf: int = 10, seed: int = 42, torsions=None) -> 
         # centre instead: such conformers are not the drawn molecule and are dropped
         good = [k for k, cid in enumerate(ids) if same_stereo(mh, mol, cid)]
         if not good:
-            return embed_3d(mol, n_conf, seed)  # the drawn conformations cannot be kept
+            return embed_3d(mol, n_conf, seed, metal_aware=metal_aware)  # cannot be kept
         ids = [ids[k] for k in good]
         energies = [energies[k] for k in good]
         res = [(0, e) for e in energies]
@@ -342,6 +358,30 @@ def crest_command(charge: int, mult: int, opts: dict) -> str:
     return f"crest molecule.xyz --gfn2 --chrg {charge} --uhf {uhf}{solv} --ewin {ewin} -T {nprocs}"
 
 
+def _metals_mod():
+    from . import metals
+
+    return metals
+
+
+def _metal_and_species(m: Chem.Mol) -> dict:
+    """Metals (oxidation state, coordination) and, for a salt, the one-species description."""
+    from . import metals, species
+
+    out: dict = {}
+    try:
+        if metals.has_metals(m):
+            out["metals"] = metals.describe(m)
+        if len(Chem.GetMolFrags(m)) > 1:
+            sp = species.describe_species(Chem.MolToSmiles(m))
+            out["species"] = {
+                k: sp[k] for k in ("display", "charge", "balanced", "warning", "is_salt")
+            }
+    except Exception:  # noqa: BLE001, S110
+        pass
+    return out
+
+
 def describe(
     text: str, fmt: str = "auto", *, outputs: tuple = ("ids",), opts: dict | None = None
 ) -> dict:
@@ -379,8 +419,8 @@ def describe(
                 "smiles": Chem.MolToSmiles(m),
                 "isomeric_smiles": Chem.MolToSmiles(m, isomericSmiles=True),
                 "kekule_smiles": Chem.MolToSmiles(Chem.Mol(m), kekuleSmiles=True),
-                "inchi": Chem.MolToInchi(m),
-                "inchikey": Chem.MolToInchiKey(m),
+                "inchi": _metals_mod().inchi(m),
+                "inchikey": Chem.InchiToInchiKey(_metals_mod().inchi(m) or "") or "",
                 "formula": rdMolDescriptors.CalcMolFormula(m),
                 "mw": round(Descriptors.MolWt(m), 4),
                 "exact_mass": round(Descriptors.ExactMolWt(m), 5),
@@ -393,6 +433,7 @@ def describe(
                 "tpsa": round(rdMolDescriptors.CalcTPSA(m), 2),
                 "logp": round(Descriptors.MolLogP(m), 2),
                 "molfile": stereo.editor_molblock(m),
+                **_metal_and_species(m),
             }
             for m in mols
         ],
@@ -446,5 +487,11 @@ def describe(
             res["xtb"] = xtb_command(charge, mult, opts.get("xtb") or {})
         if "crest" in outputs:
             res["crest"] = crest_command(charge, mult, opts.get("crest") or {})
-        res["sdf3d"] = Chem.MolToMolBlock(geo.mol)
+        if geo.mol.HasProp("_metal_check"):
+            from . import metal3d
+
+            res["sdf3d"] = metal3d.viewer_molblock(geo.mol)  # dative bonds drawn as bonds
+            res["geometry"]["metal_check"] = geo.mol.GetProp("_metal_check")
+        else:
+            res["sdf3d"] = Chem.MolToMolBlock(geo.mol)
     return res

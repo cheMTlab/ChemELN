@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { errorText, post } from '../api/client'
 import type { StudioResult } from '../api/modules'
 import { createEditor, registerDefaultEditors, type StructureEditor } from '../chem/editor'
-import { attachChemPaste, PICTURE_HINT } from '../chem/paste'
+import { addToDrawing, attachChemPaste, PICTURE_HINT } from '../chem/paste'
 
 interface Props {
   opened: boolean
@@ -76,7 +76,8 @@ export default function StructureEditorModal({
       async (text) => {
         try {
           const r = await post<StudioResult>('/api/chem/studio/', { structure: text, outputs: ['ids'] })
-          if (r.molecules[0]) await editorRef.current?.setMolfile(r.molecules[0].molfile)
+          // added next to what is drawn, never in place of it
+          if (r.molecules[0] && editorRef.current) await addToDrawing(editorRef.current, r.molecules[0].molfile)
           setError(null)
         } catch (e) {
           setError(errorText(e))

@@ -265,3 +265,72 @@ def analyse_structure(request):
             "existing_id": str(existing.id) if existing else None,
         }
     )
+
+
+class SpeciesInput(serializers.Serializer):
+    structure = serializers.CharField(trim_whitespace=False, help_text="SMILES or molfile")
+
+
+@extend_schema(request=SpeciesInput, responses=serializers.DictField())
+@api_view(["POST"])
+def species(request):
+    """One species of several parts (a salt, a complex with counter-ions, a hydrate): display,
+    formula, molar mass, charge balance and its parts (see chemistry.species)."""
+    from . import species as sp
+
+    ser = SpeciesInput(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        return Response(sp.describe_species(ser.validated_data["structure"]))
+    except rdkit_utils.InvalidStructure as exc:
+        raise ValidationError({"structure": str(exc)}) from exc
+
+
+class MetalsInput(serializers.Serializer):
+    structure = serializers.CharField(trim_whitespace=False, help_text="SMILES or molfile")
+    oxidation_states = serializers.DictField(
+        child=serializers.IntegerField(min_value=-4, max_value=9),
+        required=False,
+        help_text="metal atom index → oxidation state to set",
+    )
+
+
+@extend_schema(request=MetalsInput, responses=serializers.DictField())
+@api_view(["POST"])
+def metal_complex(request):
+    """A drawing with metals read as a complex: each metal's oxidation state, d-electron count,
+    coordination number and geometry, the charge and formula; optionally set oxidation states
+    (the metal's charge follows). Returns the normalised molfile for the editor."""
+    from rdkit import Chem
+    from rdkit.Chem import Descriptors, rdMolDescriptors
+
+    from . import metals
+    from .stereo import editor_molblock
+
+    ser = MetalsInput(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        reading = metals.prepare(rdkit_utils.unwrap(ser.validated_data["structure"]))
+    except ValueError as exc:
+        raise ValidationError({"structure": str(exc)}) from exc
+    mol = reading.mol
+    for key, value in (ser.validated_data.get("oxidation_states") or {}).items():
+        try:
+            mol = metals.set_oxidation_state(mol, int(key), value)
+        except (ValueError, IndexError, RuntimeError) as exc:
+            raise ValidationError({"oxidation_states": f"atom {key}: {exc}"}) from exc
+    try:
+        molfile = editor_molblock(mol)
+    except Exception:  # noqa: BLE001 - a layout problem never blocks the answer
+        molfile = Chem.MolToMolBlock(mol)
+    return Response(
+        {
+            "smiles": Chem.MolToSmiles(mol),
+            "molfile": molfile,
+            "formula": rdMolDescriptors.CalcMolFormula(mol),
+            "mw": round(Descriptors.MolWt(mol), 4),
+            "charge": Chem.GetFormalCharge(mol),
+            "metals": metals.describe(mol),
+            "notes": reading.notes,
+        }
+    )

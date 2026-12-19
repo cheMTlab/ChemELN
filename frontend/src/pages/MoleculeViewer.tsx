@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import { post } from '../api/client'
 import type { StudioResult } from '../api/modules'
 import { createEditor, registerDefaultEditors, type StructureEditor } from '../chem/editor'
-import { attachChemPaste, PICTURE_HINT } from '../chem/paste'
+import { addToDrawing, attachChemPaste, PICTURE_HINT } from '../chem/paste'
 import { useApp } from '../components/context'
 import { notifyError } from '../components/pickers'
 import { Stage, type StageModel } from './studio/MolStage'
@@ -54,18 +54,12 @@ export default function MoleculeViewer() {
       post<StudioResult>('/api/chem/studio/', { structure, outputs: ['ids', 'xyz'] }),
     onMutate: () => { busy.current = true },
     onSettled: () => { busy.current = false },
-    onSuccess: async (r, v) => {
+    onSuccess: async (r) => {
       setProblem('')
       const m = r.molecules[0]
       const data = r.sdf3d || r.xyz
       if (!data) return
       setLive({ name: m?.formula || 'drawing', data, format: r.sdf3d ? 'sdf' : 'xyz' })
-      if (v.fromText && m && editor.current) {
-        try {
-          await editor.current.setMolfile(m.molfile)
-          last.current = await editor.current.getMolfile()
-        } catch { /* drawing stays */ }
-      }
     },
     onError: (e, v) => { if (v.fromText) notifyError(e); else setProblem((e as Error).message) },
   })
@@ -89,7 +83,23 @@ export default function MoleculeViewer() {
   // ChemDraw paste straight into the editor area
   useEffect(() => {
     if (!host || !ready) return
-    return attachChemPaste(host, (t) => build.mutate({ structure: t, fromText: true }), () => notifyError(new Error(PICTURE_HINT)))
+    // the pasted structure joins the drawing (never replaces it); the 3D view follows the whole
+    return attachChemPaste(
+      host,
+      async (t) => {
+        try {
+          const r = await post<StudioResult>('/api/chem/studio/', { structure: t, outputs: ['ids'] })
+          const ed = editor.current
+          if (!ed || !r.molecules[0]) return
+          const all = await addToDrawing(ed, r.molecules[0].molfile)
+          last.current = all
+          build.mutate({ structure: all, fromText: true })
+        } catch (e) {
+          notifyError(e)
+        }
+      },
+      () => notifyError(new Error(PICTURE_HINT)),
+    )
   }, [host, ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const showNow = async () => {

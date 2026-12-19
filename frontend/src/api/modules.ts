@@ -798,12 +798,27 @@ export interface StudioMolecule {
   tpsa: number
   logp: number
   molfile: string
+  /** one entry per metal (complexes only) */
+  metals?: MetalInfo[]
+  /** a salt or other species of several parts, described as one */
+  species?: { display: string; charge: number; balanced: boolean; warning: string; is_salt: boolean }
+}
+export interface MetalInfo {
+  index: number
+  symbol: string
+  oxidation_state: number
+  /** e.g. "iron(II)" */
+  stock: string
+  d_electrons: number | null
+  coordination_number: number
+  hapto: number[]
+  geometry: string | null
 }
 export interface StudioResult {
   molecules: StudioMolecule[]
   charge: number
   multiplicity: number
-  geometry?: { method: string; energy_kcal: number | null; conformers: number; atoms: number }
+  geometry?: { method: string; energy_kcal: number | null; conformers: number; atoms: number; metal_check?: string }
   /** the structure came from an XYZ file: its coordinates are the geometry, as given */
   imported_xyz?: boolean
   xyz?: string

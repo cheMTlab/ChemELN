@@ -22,6 +22,8 @@ urlpatterns = [
     path("", include(router.urls)),
     path("chem/analyse/", views.analyse_structure, name="analyse-structure"),
     path("chem/depict/", views.depict_many, name="depict-many"),
+    path("chem/species/", views.species, name="species"),
+    path("chem/metal-complex/", views.metal_complex, name="metal-complex"),
     path("chem/studio/", studio_views.studio, name="structure-studio"),
     path("chem/edit-structure/", studio_views.edit_structure, name="edit-structure"),
     path("chem/dihedral-scan/", studio_views.dihedral_scan, name="dihedral-scan"),
