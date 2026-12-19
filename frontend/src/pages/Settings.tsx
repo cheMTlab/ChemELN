@@ -33,6 +33,7 @@ export function BottleStatuses() {
     <Card withBorder>
       <Title order={4} mb={4}>Bottle statuses</Title>
       <Text size="sm" c="dimmed" mb="sm">Everyone can set a bottle's status. Rename the built-in ones, add your own, or hide those your lab does not use. "Almost finished (automatic)" is set by the system below 10% left.</Text>
+      <Table.ScrollContainer minWidth={560}>
       <Table verticalSpacing={4}>
         <Table.Thead><Table.Tr><Table.Th>Label</Table.Th><Table.Th>Colour</Table.Th><Table.Th>People can pick it</Table.Th><Table.Th>Counts as stock</Table.Th><Table.Th>Shown</Table.Th><Table.Th /></Table.Tr></Table.Thead>
         <Table.Tbody>
@@ -56,6 +57,7 @@ export function BottleStatuses() {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       <Group mt="sm" gap="xs" align="end">
         <TextInput size="xs" label="New status" placeholder="e.g. Quarantined, Needs re-test" value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} />
         <Button size="xs" leftSection={<IconPlus size={14} />} disabled={!draft.label.trim()} loading={add.isPending} onClick={() => add.mutate()}>Add</Button>
@@ -132,6 +134,7 @@ export function Backups() {
       </Group>
       <Text size="xs" mt={6}>Last backup: {d?.last_backup_at ? fmtDateTime(d.last_backup_at) : 'none yet'}{list.data?.folder ? ` · saved in ${list.data.folder}` : ''}</Text>
       {!!list.data?.backups.length && (
+        <Table.ScrollContainer minWidth={560}>
         <Table mt="sm" fz="sm">
           <Table.Tbody>
             {list.data.backups.map((b) => (
@@ -143,6 +146,7 @@ export function Backups() {
             ))}
           </Table.Tbody>
         </Table>
+        </Table.ScrollContainer>
       )}
     </Card>
   )

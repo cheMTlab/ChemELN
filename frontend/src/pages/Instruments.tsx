@@ -62,6 +62,7 @@ export default function Instruments() {
             <SegmentedControl size="xs" value={status} onChange={setStatus} data={[{ value: 'pending', label: 'To assign' }, { value: 'assigned', label: 'Assigned' }, { value: 'ignored', label: 'Ignored' }]} />
           </Group>
           <Card padding={0}>
+            <Table.ScrollContainer minWidth={560}>
             <Table>
               <Table.Thead>
                 <Table.Tr>
@@ -95,6 +96,7 @@ export default function Instruments() {
                 ))}
               </Table.Tbody>
             </Table>
+            </Table.ScrollContainer>
             {inbox.data?.count === 0 && <Text c="dimmed" p="lg" size="sm">Nothing here.</Text>}
           </Card>
         </Grid.Col>

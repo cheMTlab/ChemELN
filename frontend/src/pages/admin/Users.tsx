@@ -81,6 +81,7 @@ function UserList() {
         <TextInput placeholder="Search name or email" value={q} onChange={(e) => setQ(e.target.value)} />
         <Button onClick={() => setEdit('new')}>Add user</Button>
       </Group>
+      <Table.ScrollContainer minWidth={560}>
       <Table striped highlightOnHover>
         <Table.Thead>
           <Table.Tr>
@@ -128,6 +129,7 @@ function UserList() {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       <Drawer
         opened={edit !== null}
         onClose={() => setEdit(null)}
@@ -326,6 +328,7 @@ function Members({ groupId, canManage }: { groupId: string; canManage: boolean }
   })
   return (
     <Stack>
+      <Table.ScrollContainer minWidth={560}>
       <Table>
         <Table.Thead>
           <Table.Tr>
@@ -364,6 +367,7 @@ function Members({ groupId, canManage }: { groupId: string; canManage: boolean }
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       {canManage ? (
         <Group align="end">
           <TextInput label="Add by email" value={email} onChange={(e) => setEmail(e.target.value)} w={280} />
@@ -394,6 +398,7 @@ const MATRIX: [string, string, string, string, string, string][] = [
 
 function Matrix() {
   return (
+    <Table.ScrollContainer minWidth={560}>
     <Table withTableBorder withColumnBorders>
       <Table.Thead>
         <Table.Tr>
@@ -414,5 +419,6 @@ function Matrix() {
         ))}
       </Table.Tbody>
     </Table>
+    </Table.ScrollContainer>
   )
 }
