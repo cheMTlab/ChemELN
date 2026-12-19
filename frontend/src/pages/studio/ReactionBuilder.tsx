@@ -341,6 +341,7 @@ export default function ReactionBuilder() {
           <Group gap={6} mb={6}><IconBulb size={16} /><Text fw={600} size="sm">Reactivity analysis</Text></Group>
           {!analysis ? <Alert color="gray" p="xs">Waiting for the optimisations and descriptors of A and B…</Alert> : (
             <Stack gap="xs">
+              <Table.ScrollContainer minWidth={420}>
               <Table fz="xs" verticalSpacing={3} withColumnBorders>
                 <Table.Thead><Table.Tr><Table.Th /><Table.Th ta="right">IP (eV)</Table.Th><Table.Th ta="right">EA (eV)</Table.Th><Table.Th ta="right">μ</Table.Th><Table.Th ta="right">η</Table.Th><Table.Th ta="right">ω</Table.Th><Table.Th>Most reactive (f⁻ / f⁺ / f⁰)</Table.Th></Table.Tr></Table.Thead>
                 <Table.Tbody>
@@ -357,6 +358,7 @@ export default function ReactionBuilder() {
                   })}
                 </Table.Tbody>
               </Table>
+              </Table.ScrollContainer>
               <Text size="sm">
                 Electrons flow from <b>{analysis.donor}</b> to <b>{analysis.donor === 'A' ? 'B' : 'A'}</b> (ΔN = {Math.abs(analysis.dN).toFixed(3)} e); Δω = {analysis.dOmega.toFixed(2)} eV: a <b>{analysis.polar}</b> reaction.
                 Dominant interaction <b>{analysis.dominant}</b> (gaps {analysis.gapAB.toFixed(2)} vs {analysis.gapBA.toFixed(2)} eV){concerted ? (analysis.dominant.startsWith('HOMO(A)') ? ': normal electron demand if A is the diene.' : ': inverse electron demand if A is the diene.') : '.'}

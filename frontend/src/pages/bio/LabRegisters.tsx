@@ -56,6 +56,7 @@ function Register({ url, noun, fields, columns, defaults, search }: {
         <Button onClick={() => setOpen('new')}>New {noun}</Button>
       </Group>
       <Card padding={0}>
+        <Table.ScrollContainer minWidth={560}>
         <Table highlightOnHover>
           <Table.Thead><Table.Tr>{columns.map((c) => <Table.Th key={c.label}>{c.label}</Table.Th>)}</Table.Tr></Table.Thead>
           <Table.Tbody>
@@ -66,6 +67,7 @@ function Register({ url, noun, fields, columns, defaults, search }: {
             ))}
           </Table.Tbody>
         </Table>
+        </Table.ScrollContainer>
         {!list.data?.results.length && <Text c="dimmed" p="lg">Nothing here yet.</Text>}
       </Card>
       <Drawer opened={!!open} onClose={() => setOpen(null)} position="right" size="lg" title={open === 'new' ? `New ${noun}` : open ? String(open.code ?? open.name ?? noun) : ''}>
@@ -197,6 +199,7 @@ export function Recipes() {
       <Grid.Col span={{ base: 12, md: 4 }}>
         <Group mb="sm"><TextInput placeholder="Search recipes" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} /><Button onClick={() => setOpen(blank())}>New</Button></Group>
         <Card padding={0}>
+          <Table.ScrollContainer minWidth={560}>
           <Table highlightOnHover>
             <Table.Tbody>
               {list.data?.results.map((r) => (
@@ -206,6 +209,7 @@ export function Recipes() {
               ))}
             </Table.Tbody>
           </Table>
+          </Table.ScrollContainer>
           {!list.data?.results.length && <Text c="dimmed" p="lg">No recipes yet.</Text>}
         </Card>
       </Grid.Col>
@@ -244,6 +248,7 @@ function RecipeEditor({ recipe, target, setTarget, onSaved, onDeleted }: { recip
           <NumberInput label="Make this volume (mL)" min={0.001} value={target} onChange={(x) => setTarget(Number(x) || 0)} w={200} />
           {[50, 100, 250, 500, 1000].map((n) => <Button key={n} size="xs" variant={target === n ? 'filled' : 'light'} onClick={() => setTarget(n)}>{n >= 1000 ? `${n / 1000} L` : `${n} mL`}</Button>)}
         </Group>
+        <Table.ScrollContainer minWidth={560}>
         <Table>
           <Table.Thead><Table.Tr><Table.Th>Component</Table.Th><Table.Th w={110}>Amount</Table.Th><Table.Th w={110}>Unit</Table.Th><Table.Th>For {target >= 1000 ? `${target / 1000} L` : `${target} mL`}</Table.Th><Table.Th w={30} /></Table.Tr></Table.Thead>
           <Table.Tbody>
@@ -258,6 +263,7 @@ function RecipeEditor({ recipe, target, setTarget, onSaved, onDeleted }: { recip
             ))}
           </Table.Tbody>
         </Table>
+        </Table.ScrollContainer>
         <Button variant="subtle" size="xs" leftSection={<IconPlus size={14} />} w="fit-content" onClick={() => setV({ ...v, components: [...comps, { name: '', amount: null, unit: 'g' }] })}>Add a component</Button>
         <Text size="xs" c="dimmed">Masses and volumes scale with the volume; concentrations (M, mM, %, X) stay the same. Make up to {target} mL with water.</Text>
         <Group grow>
@@ -326,6 +332,7 @@ export function CellCulture() {
             </Group>
           </Card>
           <Card padding={0}>
+            <Table.ScrollContainer minWidth={560}>
             <Table>
               <Table.Thead><Table.Tr><Table.Th>Date</Table.Th><Table.Th>P</Table.Th><Table.Th>Split</Table.Th><Table.Th>Confl.</Table.Th><Table.Th>Medium / flask</Table.Th><Table.Th>Myco.</Table.Th><Table.Th>Frozen</Table.Th><Table.Th>By</Table.Th><Table.Th /></Table.Tr></Table.Thead>
               <Table.Tbody>
@@ -341,6 +348,7 @@ export function CellCulture() {
                 ))}
               </Table.Tbody>
             </Table>
+            </Table.ScrollContainer>
             {!rows.length && <Text c="dimmed" p="lg">No passages logged for this line yet.</Text>}
           </Card>
         </>

@@ -52,6 +52,7 @@ export default function MethodsSettings() {
         Levels of theory this server can use. xtb's levels run every calculation; the others run what their capabilities say
         (single points, optimisations) and appear in the method pickers only for those.
       </Text>
+      <Table.ScrollContainer minWidth={560}>
       <Table fz="sm" verticalSpacing={4}>
         <Table.Thead><Table.Tr><Table.Th>Method</Table.Th><Table.Th>Runs</Table.Th><Table.Th>Status</Table.Th><Table.Th>Cite</Table.Th>{q.data?.can_edit && <Table.Th />}</Table.Tr></Table.Thead>
         <Table.Tbody>
@@ -79,6 +80,7 @@ export default function MethodsSettings() {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
 
       {log && (
         <Alert color={log.ok ? 'teal' : 'red'} title={`${log.name}: water test ${log.ok ? 'passed' : 'failed'}`} withCloseButton onClose={() => setLog(null)}>

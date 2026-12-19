@@ -24,6 +24,7 @@ export default function LinkedCalculations({ experiment }: { experiment: string 
   }
   return (
     <>
+      <Table.ScrollContainer minWidth={560}>
       <Table striped withTableBorder fz="sm">
         <Table.Thead>
           <Table.Tr><Table.Th>Calculation</Table.Th><Table.Th>What</Table.Th><Table.Th>Result</Table.Th><Table.Th>Method</Table.Th><Table.Th /></Table.Tr>
@@ -57,6 +58,7 @@ export default function LinkedCalculations({ experiment }: { experiment: string 
           })}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       <Button mt="xs" size="compact-xs" variant="light" component={Link} to="/studio">Open the comp-chem studio</Button>
     </>
   )

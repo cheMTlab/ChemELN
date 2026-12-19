@@ -59,6 +59,7 @@ function Contents({ storage, q }: { storage: string; q: string }) {
   if (!rows.length) return res.isLoading ? null : <Text size="xs" c="dimmed">Nothing stored here.</Text>
   return (
     <div style={{ maxHeight: 260, overflow: 'auto' }}>
+      <Table.ScrollContainer minWidth={320}>
       <Table fz="xs" verticalSpacing={2}>
         <Table.Tbody>
           {sorted.slice(0, 60).map((c) => {
@@ -73,6 +74,7 @@ function Contents({ storage, q }: { storage: string; q: string }) {
           })}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       {rows.length > 60 && <Text size="xs" c="dimmed">…and {rows.length - 60} more</Text>}
     </div>
   )

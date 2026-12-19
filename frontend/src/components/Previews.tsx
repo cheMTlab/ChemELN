@@ -55,6 +55,7 @@ function CampaignBody({ id }: { id: string }) {
           <Text size="xs" c="dimmed" mt={2}>{camp.variables.map((v) => `${v.name} ${fmtVal(best.factors[v.id])}${v.unit && v.kind !== 'categorical' ? ` ${v.unit}` : ''}`).join(' · ')}</Text>
         </Box>
       )}
+      <Table.ScrollContainer minWidth={320}>
       <Table fz="xs" verticalSpacing={3} horizontalSpacing={6} withRowBorders={false} striped>
         <Table.Thead>
           <Table.Tr>
@@ -73,6 +74,7 @@ function CampaignBody({ id }: { id: string }) {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       {all.length > shown.length && <Text size="10px" c="dimmed">… and {all.length - shown.length} more runs (sorted by {resp?.name ?? 'run number'})</Text>}
     </Stack>
   )

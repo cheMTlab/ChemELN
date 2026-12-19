@@ -186,6 +186,7 @@ function NeighbourTable({ workflow, scanId }: { workflow: string; scanId: string
   return (
     <Box>
       <Text size="sm" fw={600} mb={2}>Each barrier from the minimum next to it</Text>
+      <Table.ScrollContainer minWidth={420}>
       <Table fz="xs" verticalSpacing={3} withRowBorders={false}>
         <Table.Thead>
           <Table.Tr><Table.Th>Transition state</Table.Th><Table.Th>From the minimum at</Table.Th><Table.Th ta="right">ΔE‡</Table.Th><Table.Th ta="right">ΔG‡ (quasi-harmonic)</Table.Th></Table.Tr>
@@ -201,6 +202,7 @@ function NeighbourTable({ workflow, scanId }: { workflow: string; scanId: string
           )))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       <Text size="10px" c="dimmed">kcal/mol. The minima on either side are the nearest ground states you labelled going down and going up in angle (the circle wraps round): the barrier to turn that way out of that rotamer.</Text>
     </Box>
   )

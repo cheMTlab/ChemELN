@@ -203,6 +203,7 @@ export function StudyResults({ workflow }: { workflow: string }) {
         </Group>
       </Card>
 
+      <Table.ScrollContainer minWidth={420}>
       <Table fz="xs" verticalSpacing={4} highlightOnHover>
         <Table.Thead>
           <Table.Tr><Table.Th>Structure</Table.Th><Table.Th>Check</Table.Th><Table.Th ta="right">ΔE</Table.Th><Table.Th ta="right">ΔH</Table.Th><Table.Th ta="right">ΔG</Table.Th><Table.Th /></Table.Tr>
@@ -232,6 +233,7 @@ export function StudyResults({ workflow }: { workflow: string }) {
           ))}
         </Table.Tbody>
       </Table>
+      </Table.ScrollContainer>
       {shown?.xyz && <StudyStructure id={shown.id} xyz={shown.xyz} />}
       <Text size="10px" c="dimmed">
         Relative to the lowest ground state; the lowest TS sets ΔE‡/ΔH‡/ΔG‡. {qh ? `Quasi-harmonic: Grimme qRRHO entropy and Head-Gordon enthalpy below ${cutoff || 100} cm⁻¹ (GoodVibes defaults). ` : 'Rigid-rotor harmonic oscillator. '}

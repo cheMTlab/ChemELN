@@ -166,6 +166,7 @@ export function Enzymes() {
           <Button onClick={() => setOpen('new')}>New enzyme</Button>
         </Group>
         <Card padding={0}>
+          <Table.ScrollContainer minWidth={560}>
           <Table highlightOnHover>
             <Table.Thead>
               <Table.Tr><Table.Th>Code</Table.Th><Table.Th>Enzyme</Table.Th><Table.Th>EC</Table.Th><Table.Th>Activity</Table.Th><Table.Th>Storage</Table.Th></Table.Tr>
@@ -195,6 +196,7 @@ export function Enzymes() {
               ))}
             </Table.Tbody>
           </Table>
+          </Table.ScrollContainer>
           {!list.data?.results.length && <Text c="dimmed" p="lg">No enzymes here.</Text>}
         </Card>
       </Grid.Col>
@@ -330,6 +332,7 @@ export function PlasmidTrackingView({ plasmidId, onOpen }: { plasmidId: string; 
       </Card>
       <Card>
         <Text fw={600} mb="sm">Stocks</Text>
+        <Table.ScrollContainer minWidth={560}>
         <Table>
           <Table.Tbody>
             {d.stocks.map((s) => (
@@ -342,6 +345,7 @@ export function PlasmidTrackingView({ plasmidId, onOpen }: { plasmidId: string; 
             ))}
           </Table.Tbody>
         </Table>
+        </Table.ScrollContainer>
         {!d.stocks.length && <Text size="sm" c="dimmed">No stocks: add a DNA prep or glycerol stock in Samples.</Text>}
       </Card>
       <Card>
