@@ -82,11 +82,21 @@
   white-space: nowrap;
   vertical-align: middle;
 }
-.badge-status-draft { background: #f2f2f7 !important; color: #636366 !important; }
-.badge-status-in_progress { background: #e7f0ff !important; color: #0058b9 !important; }
-.badge-status-completed { background: #e6f7ec !important; color: #1b7a3a !important; }
-.badge-status-discarded { background: #fdecec !important; color: #b42318 !important; }
-.badge-signed { background: #e3f6f3 !important; color: #0b7a6c !important; }
+/* Status pills follow the palette too: a light tint of the status colour behind a darker shade of it (the colours
+   are the --ct-status-* variables below, which the chosen palette sets) */
+.badge-status-draft { --pill: var(--ct-status-draft); }
+.badge-status-in_progress { --pill: var(--ct-status-in_progress); }
+.badge-status-completed { --pill: var(--ct-status-completed); }
+.badge-status-discarded { --pill: var(--ct-status-discarded); }
+.badge-signed { --pill: var(--ct-status-signed); }
+.badge-status-draft,
+.badge-status-in_progress,
+.badge-status-completed,
+.badge-status-discarded,
+.badge-signed {
+  background: color-mix(in srgb, var(--pill) 12%, #fff) !important;
+  color: color-mix(in srgb, var(--pill) 72%, #000) !important;
+}
 /* Status dots: draft grey, in progress blue, completed green, discarded red; signed green with a tick. The colours
    are CSS variables the chosen palette (account settings) sets on :root; colour-blind-safe palettes also set
    data-status-shapes="on" on <html>, and each dot then carries a symbol. */
