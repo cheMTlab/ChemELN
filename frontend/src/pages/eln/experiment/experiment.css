@@ -295,3 +295,8 @@ div.scheme-mol { cursor: default; }
 .experiment-template { margin: 10px 0 0; font-size: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .experiment-template label { font-size: 30px; font-weight: 600; }
 .experiment-template select { font-size: 18px; padding: 8px 12px; border: 1px solid #d2d2d7; border-radius: 8px; background: #fff; min-height: 42px; }
+
+/* A salt or ion pair in the reagent table: what it is made of, and a warning when the charges do not balance */
+.species-note { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; font-size: 12px; }
+.species-display { color: #6e6e73; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.species-warning { color: #a15c00; }
